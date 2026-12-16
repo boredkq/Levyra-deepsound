@@ -128,6 +128,16 @@ data class VideoSourceUiState(
 )
 
 @Immutable
+data class SoundCloudFinderState(
+    val visible: Boolean = false,
+    val sourceTrack: Track? = null,
+    val query: String = "",
+    val loading: Boolean = false,
+    val results: List<Track> = emptyList(),
+    val error: String? = null
+)
+
+@Immutable
 data class QueuePlaylistDraft(
     val sourceSpaceId: String,
     val tracks: List<Track>
@@ -369,7 +379,8 @@ data class LevyraUiState(
     val showListeningRecap: Boolean = false,
     val listeningRecapPeriod: ListeningRecapPeriod = ListeningRecapPeriod.Days30,
     val listeningRecap: ListeningRecapSummary = ListeningRecapSummary(period = ListeningRecapPeriod.Days30),
-    val listeningRecapLoading: Boolean = false
+    val listeningRecapLoading: Boolean = false,
+    val soundCloudFinder: SoundCloudFinderState = SoundCloudFinderState()
 )
 
 data class MiniPlayerStudioState(

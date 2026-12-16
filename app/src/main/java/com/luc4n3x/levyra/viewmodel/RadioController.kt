@@ -2,6 +2,7 @@ package com.luc4n3x.levyra.viewmodel
 
 import com.luc4n3x.levyra.data.ListeningPulseStore
 import com.luc4n3x.levyra.data.YoutubeMusicRepository
+import com.luc4n3x.levyra.data.runCatchingPreservingCancellation
 import com.luc4n3x.levyra.domain.LevyraMixKind
 import com.luc4n3x.levyra.domain.LevyraMixRanker
 import com.luc4n3x.levyra.domain.LevyraMixSummary
@@ -415,7 +416,10 @@ internal class RadioController(
                     .take(MIX_SURPRISE_ANCHORS)
                 val radio = ArrayList<Track>(MIX_RADIO_LIMIT * MIX_SURPRISE_ANCHORS)
                 for (anchor in anchors) {
-                    radio.addAll(radioFor(anchor, MIX_RADIO_LIMIT))
+                    val anchorTracks = runCatchingPreservingCancellation {
+                        radioFor(anchor, MIX_RADIO_LIMIT)
+                    }.getOrDefault(emptyList())
+                    radio.addAll(anchorTracks)
                 }
                 radio + snapshot.exploreFreshTracks + snapshot.homeResonanceTracks
             }

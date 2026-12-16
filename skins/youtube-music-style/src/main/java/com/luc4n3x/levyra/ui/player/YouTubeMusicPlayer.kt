@@ -124,7 +124,7 @@ private fun YouTubeMusicLandscapeDeck(
     }
 }
 
-private val YouTubeMusicTabOrder = listOf("queue", "lyrics", "comments", "save", "share", "mix", "download")
+private val YouTubeMusicTabOrder = listOf("queue", "lyrics", "soundcloud", "comments", "save", "share", "mix", "download")
 private val YouTubeMusicPillShape = androidx.compose.foundation.shape.RoundedCornerShape(50)
 
 internal fun youTubeMusicPlayerExtraActions(
@@ -229,7 +229,7 @@ private fun YouTubeMusicPlayerTabs(dockActions: List<PlayerDockAction>, modifier
                         label.uppercase(locale), style = MaterialTheme.typography.labelMedium,
                         color = if (action.active) Color.White else Color.White.copy(alpha = 0.78f),
                         fontWeight = if (action.active) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
                     )
                 }
             }

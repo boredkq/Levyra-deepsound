@@ -56,16 +56,14 @@ class FavoritesStore(context: Context) {
     fun save(tracks: List<Track>) {
         runBlocking(Dispatchers.IO) {
             favoritesStoreMutationMutex.withLock {
-                val source = tracks.firstOrNull()?.sourceId() ?: SourceId.YOUTUBE
-                saveForSourceInternal(source, tracks)
+                savePartitionedInternal(tracks)
             }
         }
     }
 
     suspend fun saveSuspending(tracks: List<Track>) = withContext(Dispatchers.IO) {
         favoritesStoreMutationMutex.withLock {
-            val source = tracks.firstOrNull()?.sourceId() ?: SourceId.YOUTUBE
-            saveForSourceInternal(source, tracks)
+            savePartitionedInternal(tracks)
         }
     }
 
@@ -87,12 +85,25 @@ class FavoritesStore(context: Context) {
                 val current = loadInternal(failOnReadError = true)
                 return@withLock FavoriteAddition(current, emptyList())
             }
-            val targetSource = tracks.first().sourceId()
-            val current = loadInternal(targetSource, failOnReadError = true)
-            val added = missingFavoriteTracks(current, tracks)
-            val updated = added + current
-            if (added.isNotEmpty()) saveForSourceInternal(targetSource, updated)
-            FavoriteAddition(updated, added)
+            val grouped = tracks.groupBy { it.sourceId() }
+            if (grouped.size == 1) {
+                val (targetSource, partitionTracks) = grouped.entries.first()
+                val current = loadInternal(targetSource, failOnReadError = true)
+                val added = missingFavoriteTracks(current, partitionTracks)
+                val updated = added + current
+                if (added.isNotEmpty()) saveForSourceInternal(targetSource, updated)
+                return@withLock FavoriteAddition(updated, added)
+            }
+            val allAdded = mutableListOf<Track>()
+            grouped.forEach { (targetSource, partitionTracks) ->
+                val current = loadInternal(targetSource, failOnReadError = true)
+                val added = missingFavoriteTracks(current, partitionTracks)
+                if (added.isNotEmpty()) {
+                    saveForSourceInternal(targetSource, added + current)
+                    allAdded.addAll(added)
+                }
+            }
+            FavoriteAddition(loadInternal(SourceId.HYBRID, failOnReadError = true), allAdded)
         }
     }
 
@@ -108,7 +119,7 @@ class FavoritesStore(context: Context) {
                 when (targetSource) {
                     SourceId.YANDEX -> track.copy(source = "yandex_music")
                     SourceId.SOUNDCLOUD -> track.copy(source = "soundcloud")
-                    SourceId.YOUTUBE -> track.copy(source = "youtube")
+                    SourceId.YOUTUBE, SourceId.HYBRID -> track.copy(source = "youtube")
                 }
             } else track
 
@@ -130,7 +141,7 @@ class FavoritesStore(context: Context) {
                 when (targetSource) {
                     SourceId.YANDEX -> track.copy(source = "yandex_music")
                     SourceId.SOUNDCLOUD -> track.copy(source = "soundcloud")
-                    SourceId.YOUTUBE -> track.copy(source = "youtube")
+                    SourceId.YOUTUBE, SourceId.HYBRID -> track.copy(source = "youtube")
                 }
             } else track
             val updated = favoriteTracksWithMembership(current, normalizedTrack, favorite)
@@ -157,13 +168,14 @@ class FavoritesStore(context: Context) {
     internal fun observeMembership(source: SourceId? = null): Flow<FavoriteMembership> = dao.observeIdentities()
         .onStart { favoritesStoreMutationMutex.withLock { loadInternal(source ?: SourceId.YOUTUBE) } }
         .map { rows ->
-            val matching = if (source != null) {
+            val matching = if (source != null && source != SourceId.HYBRID) {
                 rows.filter { row ->
                     when (source) {
                         SourceId.YANDEX -> row.id.startsWith("yandex:") || row.source.equals("yandex_music", ignoreCase = true)
                         SourceId.SOUNDCLOUD -> row.id.startsWith("soundcloud:") || row.source.equals("soundcloud", ignoreCase = true)
                         SourceId.YOUTUBE -> !row.id.startsWith("yandex:") && !row.id.startsWith("soundcloud:") &&
                             !row.source.equals("yandex_music", ignoreCase = true) && !row.source.equals("soundcloud", ignoreCase = true)
+                        SourceId.HYBRID -> true
                     }
                 }
             } else {
@@ -175,12 +187,34 @@ class FavoritesStore(context: Context) {
 
     suspend fun toggleFavorites(tracks: List<Track>, fallbackSource: SourceId = SourceId.YOUTUBE): List<Track> = withContext(Dispatchers.IO) {
         favoritesStoreMutationMutex.withLock {
-            if (tracks.isEmpty()) return@withContext emptyList()
-            val targetSource = tracks.firstOrNull()?.sourceId() ?: fallbackSource
-            val current = loadInternal(targetSource)
-            val updated = toggleFavoriteTracks(current, tracks)
-            if (updated != current) saveForSourceInternal(targetSource, updated)
-            updated
+            if (tracks.isEmpty()) return@withLock emptyList()
+            val grouped = tracks.groupBy { it.sourceId() }
+            if (grouped.size == 1) {
+                val (targetSource, partitionTracks) = grouped.entries.first()
+                val current = loadInternal(targetSource)
+                val updated = toggleFavoriteTracks(current, partitionTracks)
+                if (updated != current) saveForSourceInternal(targetSource, updated)
+                return@withLock if (fallbackSource == SourceId.HYBRID) loadInternal(SourceId.HYBRID) else updated
+            }
+            val allCurrent = loadInternal(SourceId.HYBRID)
+            val shouldAdd = !areAllFavoriteTracks(allCurrent, tracks)
+            grouped.forEach { (targetSource, partitionTracks) ->
+                val current = loadInternal(targetSource)
+                val targetsByKey = LinkedHashMap<FavoriteTrackKey, Track>()
+                partitionTracks.forEach { track -> targetsByKey.putIfAbsent(favoriteTrackKey(track), track) }
+                if (targetsByKey.isEmpty()) return@forEach
+                val updated = if (shouldAdd) {
+                    targetsByKey.values + current.filterNot { favoriteTrackKey(it) in targetsByKey }
+                } else {
+                    current.filterNot { favoriteTrackKey(it) in targetsByKey }
+                }
+                if (updated != current) saveForSourceInternal(targetSource, updated)
+            }
+            if (fallbackSource == SourceId.HYBRID) {
+                loadInternal(SourceId.HYBRID)
+            } else {
+                loadInternal(fallbackSource)
+            }
         }
     }
 
@@ -191,20 +225,70 @@ class FavoritesStore(context: Context) {
         rememberTimestampSnapshot(allEntities.associate { it.id to it.createdAt })
         if (allEntities.isNotEmpty()) {
             completeLegacyMigration()
-            return allEntities.filter { it.sourceId() == source }.map { it.toTrack() }
+            return if (source == SourceId.HYBRID) {
+                allEntities.map { it.toTrack() }
+            } else {
+                allEntities.filter { it.sourceId() == source }.map { it.toTrack() }
+            }
         }
         if (legacyPrefs.getBoolean(MIGRATION_COMPLETE_KEY, false)) return emptyList()
 
         val legacy = loadLegacyForMigration() ?: return emptyList()
         saveForSourceInternal(SourceId.YOUTUBE, legacy, allEntities)
         completeLegacyMigration()
-        return if (source == SourceId.YOUTUBE) legacy else emptyList()
+        return if (source == SourceId.YOUTUBE || source == SourceId.HYBRID) legacy else emptyList()
     }
 
     private suspend fun loadTimestampsInternal(source: SourceId = SourceId.YOUTUBE): Map<String, Long> {
         return runCatching {
-            dao.all().filter { it.sourceId() == source }.associate { it.id to it.createdAt }
+            val all = dao.all()
+            val matching = if (source == SourceId.HYBRID) all else all.filter { it.sourceId() == source }
+            matching.associate { it.id to it.createdAt }
         }.getOrDefault(emptyMap())
+    }
+
+    private suspend fun savePartitionedInternal(tracks: List<Track>) {
+        if (tracks.isEmpty()) {
+            saveForSourceInternal(SourceId.YOUTUBE, emptyList())
+            return
+        }
+        val grouped = tracks.groupBy { it.sourceId() }
+        if (grouped.size == 1) {
+            val (source, partitionTracks) = grouped.entries.first()
+            saveForSourceInternal(source, partitionTracks)
+            return
+        }
+        try {
+            val allEntities = dao.all()
+            val touchedSources = grouped.keys
+            val otherEntities = allEntities.filter { it.sourceId() !in touchedSources }
+            val existingTimestamps = allEntities.associate { it.id to it.createdAt }
+            val now = System.currentTimeMillis()
+            val newEntities = tracks.mapIndexed { index, track ->
+                val timestamp = existingTimestamps[track.id]?.takeIf { it > 0L } ?: (now - index)
+                normalizeTrackSource(track, track.sourceId()).toFavoriteTrackEntity(timestamp)
+            }
+            val combined = otherEntities + newEntities
+            dao.replaceAll(combined)
+            val generation = favoritesTimestampGeneration.incrementAndGet()
+            timestampSnapshot = FavoriteTimestampSnapshot(
+                generation = generation,
+                values = combined.associate { it.id to it.createdAt }
+            )
+            completeLegacyMigration()
+        } catch (error: Throwable) {
+            Timber.w(error, "Favorite tracks partitioned save failed")
+            throw error
+        }
+    }
+
+    private fun normalizeTrackSource(track: Track, targetSource: SourceId): Track {
+        if (track.source.isNotBlank()) return track
+        return when (targetSource) {
+            SourceId.YANDEX -> track.copy(source = "yandex_music")
+            SourceId.SOUNDCLOUD -> track.copy(source = "soundcloud")
+            SourceId.YOUTUBE, SourceId.HYBRID -> track.copy(source = "youtube")
+        }
     }
 
     private fun currentTimestampSnapshot(): Map<String, Long>? {
@@ -229,18 +313,17 @@ class FavoritesStore(context: Context) {
     ) {
         try {
             val allEntities = currentEntities ?: dao.all()
-            val otherEntities = allEntities.filter { it.sourceId() != source }
+            val otherEntities = if (source == SourceId.HYBRID) {
+                emptyList()
+            } else {
+                allEntities.filter { it.sourceId() != source }
+            }
             val existingTimestamps = allEntities.associate { it.id to it.createdAt }
             val now = System.currentTimeMillis()
             val newEntities = tracks.mapIndexed { index, track ->
                 val timestamp = (carriedTimestamps[track.id] ?: existingTimestamps[track.id])?.takeIf { it > 0L } ?: (now - index)
-                val normalizedTrack = when {
-                    track.source.isNotBlank() -> track
-                    source == SourceId.YANDEX -> track.copy(source = "yandex_music")
-                    source == SourceId.SOUNDCLOUD -> track.copy(source = "soundcloud")
-                    else -> track.copy(source = "youtube")
-                }
-                normalizedTrack.toFavoriteTrackEntity(timestamp)
+                val effectiveSource = if (source == SourceId.HYBRID) track.sourceId() else source
+                normalizeTrackSource(track, effectiveSource).toFavoriteTrackEntity(timestamp)
             }
             val combined = otherEntities + newEntities
             dao.replaceAll(combined)

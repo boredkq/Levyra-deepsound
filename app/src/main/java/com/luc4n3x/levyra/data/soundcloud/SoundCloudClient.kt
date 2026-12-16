@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -215,14 +216,26 @@ internal class SoundCloudClient(
 
     suspend fun getTrack(trackId: String): SoundCloudTrack? = withContext(Dispatchers.IO) {
         var id = getClientId()
-        val url = "https://api-v2.soundcloud.com/tracks/$trackId?client_id=$id"
+        var track = getTrackWithId(trackId, id)
+        if (track == null) {
+            cachedClientId = null
+            id = FALLBACK_CLIENT_ID
+            track = getTrackWithId(trackId, id)
+        }
+        track
+    }
+
+    private fun getTrackWithId(trackId: String, clientId: String): SoundCloudTrack? {
+        val url = "https://api-v2.soundcloud.com/tracks/$trackId?client_id=$clientId"
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).get().build()
-        try {
+        return try {
             httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
+                if (response.code == 401 || !response.isSuccessful) return null
                 val json = JSONObject(response.body?.string().orEmpty())
                 parseTrack(json)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }

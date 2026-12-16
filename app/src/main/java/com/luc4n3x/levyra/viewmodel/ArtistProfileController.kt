@@ -92,8 +92,12 @@ internal class ArtistProfileController(
             )
         }
         placeholder?.let(::refreshArtistMotionArtwork)
-        val isCustomSourceRequest = normalizedBrowseId.startsWith("yandex:artist:") ||
-            uiState.value.interfaceSettings.activeSource == SourceId.YANDEX
+        val activeSource = uiState.value.interfaceSettings.activeSource
+        val isCustomSourceRequest = when (activeSource) {
+            SourceId.YANDEX -> true
+            SourceId.HYBRID -> normalizedBrowseId.startsWith("yandex:artist:")
+            else -> normalizedBrowseId.startsWith("yandex:artist:")
+        }
         artistJob = scope.launch {
             if (isCustomSourceRequest) {
                 val customProfile = runCatchingPreservingCancellation {
@@ -146,14 +150,36 @@ internal class ArtistProfileController(
                 val profile = profileDeferred.await()
                 if (!isActive) return@coroutineScope
                 if (profile == null) {
+                    val hybridCustomProfile = if (
+                        activeSource == SourceId.HYBRID &&
+                        !normalizedBrowseId.startsWith("UC")
+                    ) {
+                        runCatchingPreservingCancellation {
+                            resolveCustomArtistProfile(normalizedBrowseId, clean)
+                        }.onFailure { Timber.w(it, "Hybrid custom artist fallback failed for %s", clean) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    if (!isActive) return@coroutineScope
                     biographyDeferred.cancel()
                     appleBiographyDeferred.cancel()
-                    uiState.update {
-                        it.copy(
-                            artistLoading = false,
-                            artistError = ARTIST_PROFILE_UNAVAILABLE_ERROR,
-                            artistProfile = null
-                        )
+                    if (hybridCustomProfile != null) {
+                        uiState.update {
+                            it.copy(
+                                artistLoading = false,
+                                artistError = null,
+                                artistProfile = hybridCustomProfile
+                            )
+                        }
+                        refreshArtistMotionArtwork(hybridCustomProfile, keepCurrent = true)
+                    } else {
+                        uiState.update {
+                            it.copy(
+                                artistLoading = false,
+                                artistError = ARTIST_PROFILE_UNAVAILABLE_ERROR,
+                                artistProfile = null
+                            )
+                        }
                     }
                     return@coroutineScope
                 }

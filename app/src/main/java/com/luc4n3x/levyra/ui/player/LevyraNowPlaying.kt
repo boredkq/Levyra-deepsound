@@ -636,7 +636,7 @@ private fun LevyraNowPlayingContent(
             }
         }
         val headerCenter: @Composable () -> Unit = {
-            if (track != null && (track.videoUrl.isNotBlank() || track.counterpartVideoId.isNotBlank())) {
+            if (canShowVideoModeSwitch(track)) {
                 modeSwitchContent?.invoke()
             } else {
                 PlayerSourceEyebrow(
@@ -1138,7 +1138,9 @@ private fun LevyraNowPlayingContent(
             remember(
                 playerIcons,
                 activeTrack.id,
+                activeTrack.source,
                 state.showLyrics,
+                state.soundCloudFinder.visible,
                 state.isVideoMode,
                 state.isOfflineExporting,
                 isDownloaded,
@@ -1168,6 +1170,12 @@ private fun LevyraNowPlayingContent(
                         { downloadRemovalTrackId = activeTrack.id }
                     } else {
                         viewModel::exportCurrentTrack
+                    },
+                    soundCloudActive = state.soundCloudFinder.visible,
+                    onSoundCloud = if (canShowSoundCloudFinder(activeTrack, localMode)) {
+                        { viewModel.openSoundCloudFinder(activeTrack) }
+                    } else {
+                        null
                     }
                 ).let { actions -> if (localMode) actions.filterNot { it.key == "download" } else actions }
                 baseActions + if (!localMode && com.luc4n3x.levyra.ui.theme.LevyraIsYouTubeMusic) {
@@ -1266,7 +1274,7 @@ private fun LevyraNowPlayingContent(
             status = { errorContent?.invoke() },
             headerTrailing = headerTrailing,
             modeSwitch = {
-                if (track != null && (track.videoUrl.isNotBlank() || track.counterpartVideoId.isNotBlank())) modeSwitchContent?.invoke()
+                if (canShowVideoModeSwitch(track)) modeSwitchContent?.invoke()
             },
             lyricsPreview = track?.takeIf { (LevyraIsSpotify || com.luc4n3x.levyra.ui.theme.LevyraIsMono) && state.lyrics.isNotEmpty() }?.let { current ->
                 PlayerLyricsPreview(current.id, state.lyrics, state.lyricsSynced, state.positionMs, viewModel::openLyrics)
@@ -1302,7 +1310,12 @@ private fun LevyraNowPlayingContent(
                         onShare = { shareTrack(playerContext, track, strings) },
                         onQueue = viewModel::openQueue,
                         onLyrics = viewModel::openLyrics,
-                        similar = similarSongsContent
+                        similar = similarSongsContent,
+                        onSoundCloud = if (canShowSoundCloudFinder(track, playerLocalMode)) {
+                            { viewModel.openSoundCloudFinder(track) }
+                        } else {
+                            null
+                        }
                     ),
                     modifier = deckModifier
                 )
@@ -1894,7 +1907,8 @@ private fun LevyraNowPlayingContent(
         }
 
         val sheetOpen = showActions || showArtistPicker || storySharePositionMs != null || showTechnicalAudioInfo ||
-            showTrackCredits || showAudioRouteCenter || showDeck || showArtworkPreview || downloadRemovalTrackId != null
+            showTrackCredits || showAudioRouteCenter || showDeck || showArtworkPreview ||
+            downloadRemovalTrackId != null || state.soundCloudFinder.visible
         val currentSheetOpenChange by rememberUpdatedState(onSheetOpenChange)
         LaunchedEffect(sheetOpen) { currentSheetOpenChange(sheetOpen) }
         DisposableEffect(Unit) { onDispose { currentSheetOpenChange(false) } }
@@ -1964,6 +1978,14 @@ private fun LevyraNowPlayingContent(
                     } else {
                         viewModel.openArtist(track)
                     }
+                },
+                onFindInSoundCloud = if (canShowSoundCloudFinder(track, playerLocalMode)) {
+                    {
+                        showActions = false
+                        viewModel.openSoundCloudFinder(track)
+                    }
+                } else {
+                    null
                 }
             )
             PlayerActionsSheet(
@@ -2181,6 +2203,15 @@ private fun LevyraNowPlayingContent(
             )
         }
 
+        if (state.soundCloudFinder.visible) {
+            SoundCloudFinderSheet(
+                state = state.soundCloudFinder,
+                onQueryChange = viewModel::searchSoundCloudFinder,
+                onPlayTrack = viewModel::playSoundCloudFinderTrack,
+                onDismiss = viewModel::closeSoundCloudFinder
+            )
+        }
+
         playlistDialogContent?.invoke()
     }
 }
@@ -2362,6 +2393,25 @@ private fun PlayerLiveRadioTransport(
     }
 }
 
+internal fun canShowVideoModeSwitch(track: Track?): Boolean =
+    track != null &&
+        !track.isLiveRadio() &&
+        !com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() &&
+        (
+            track.videoUrl.isNotBlank() ||
+                track.counterpartVideoId.isNotBlank() ||
+                track.id.startsWith("yandex:") ||
+                track.source == "yandex_music" ||
+                track.id.startsWith("soundcloud:") ||
+                track.source == "soundcloud"
+            )
+
+private fun canShowSoundCloudFinder(track: Track, localMode: Boolean): Boolean =
+    !localMode &&
+        !track.isLiveRadio() &&
+        !track.id.startsWith("soundcloud:") &&
+        track.source != "soundcloud"
+
 private fun playerDockActions(
     icons: PlayerActionIcons,
     strings: LevyraStrings,
@@ -2374,7 +2424,9 @@ private fun playerDockActions(
     onLyrics: () -> Unit,
     onQueue: () -> Unit,
     onOpenDeck: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    soundCloudActive: Boolean = false,
+    onSoundCloud: (() -> Unit)? = null
 ): List<PlayerDockAction> {
     return buildList {
         add(
@@ -2421,6 +2473,17 @@ private fun playerDockActions(
                 onClick = onDownload
             )
         )
+        if (onSoundCloud != null) {
+            add(
+                PlayerDockAction(
+                    key = "soundcloud",
+                    icon = icons.soundCloud,
+                    label = "SoundCloud",
+                    active = soundCloudActive,
+                    onClick = onSoundCloud
+                )
+            )
+        }
     }
 }
 
@@ -2520,7 +2583,8 @@ private fun playerSheetActions(
     onOpenArtist: () -> Unit,
     hasMixChapters: Boolean,
     onMixChapters: () -> Unit,
-    onNightListening: () -> Unit
+    onNightListening: () -> Unit,
+    onFindInSoundCloud: (() -> Unit)? = null
 ): List<PlayerSheetAction> {
     val sleepActive = state.sleepTimerMinutes > 0 || state.sleepTimerEndOfTrack
     val sleepAction = PlayerSheetAction(
@@ -2609,6 +2673,15 @@ private fun playerSheetActions(
             enabled = canStartRadio,
             onClick = onStartRadio
         ),
+        onFindInSoundCloud?.let { findInSoundCloud ->
+            PlayerSheetAction(
+                key = "soundcloud",
+                icon = icons.soundCloud,
+                label = "Найти в SoundCloud",
+                value = "Без цензуры",
+                onClick = findInSoundCloud
+            )
+        },
         PlayerSheetAction(
             key = "share",
             icon = icons.share,

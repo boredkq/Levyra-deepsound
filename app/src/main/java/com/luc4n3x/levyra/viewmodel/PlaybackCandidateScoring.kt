@@ -8,6 +8,8 @@ import com.luc4n3x.levyra.data.recordingIdentityMatch
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.YoutubeMusicVideoType
 import com.luc4n3x.levyra.domain.videoViewCountBonus
+import com.luc4n3x.levyra.feature.providers.isSoundCloudOriginTrack
+import com.luc4n3x.levyra.feature.providers.isYandexOriginTrack
 
 internal fun isPlaybackCandidateCompatible(target: Track, candidate: Track): Boolean {
     when (recordingIdentityMatch(target.isrc, candidate.isrc)) {
@@ -129,8 +131,11 @@ internal fun videoPlaybackCandidateScore(
         YoutubeMusicVideoType.isVideo(type) -> 1_000
         else -> 0
     }
-    val officialChannel = target.artistBrowseIds.isNotEmpty() &&
-        candidate.artistBrowseIds.any { it in target.artistBrowseIds }
+    val seedYoutubeArtists = target.artistBrowseIds.filterNot {
+        it.startsWith("yandex:") || it.startsWith("soundcloud:")
+    }
+    val officialChannel = seedYoutubeArtists.isNotEmpty() &&
+        candidate.artistBrowseIds.any { it in seedYoutubeArtists }
     val uploadTitles = listOfNotNull(candidate.title, evidence?.title)
     val audioOnlyUpload = uploadTitles.any(PLAYBACK_AUDIO_ONLY_MARKER::containsMatchIn)
     val fanUpload = uploadTitles.any(::isUnofficialUploadTitle) && !isUnofficialUploadTitle(target.title)
@@ -150,6 +155,7 @@ internal fun Track.forModeResolution(): Track =
 
 internal fun Track.withPreservedAudioIdentity(source: Track): Track {
     if (audioVideoId.isNotBlank()) return this
+    if (isYandexOriginTrack(source) || isSoundCloudOriginTrack(source)) return this
     val audioId = source.audioVideoId.trim().ifBlank {
         youtubePlayableTrack(source)?.audioVideoId?.trim().orEmpty()
     }

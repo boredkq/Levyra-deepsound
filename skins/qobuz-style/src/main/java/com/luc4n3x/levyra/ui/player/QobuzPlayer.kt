@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lyrics
@@ -165,11 +166,13 @@ private fun QobuzPlayerTabs(track: Track, slots: PlayerDeckSlots) {
     val strings = LocalLevyraStrings.current
     val actions = slots.dockActions(track)
     val lyrics = actions.firstOrNull { it.key == "lyrics" }
+    val soundCloud = actions.firstOrNull { it.key == "soundcloud" }
     val queue = actions.firstOrNull { it.key == "queue" }
     val panel = slots.artistPanel?.takeIf { it.trackId == track.id }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
         panel?.let { QobuzTabButton(Icons.Outlined.AutoAwesome, strings.related, false, it.onOpenArtist) }
         lyrics?.let { QobuzTabButton(Icons.Outlined.Lyrics, it.label, it.active, it.onClick) }
+        soundCloud?.let { QobuzTabButton(Icons.Outlined.Cloud, it.label, it.active, it.onClick) }
         panel?.let { QobuzTabButton(Icons.Outlined.Info, LevyraQobuzSkinStrings.forCode(strings.code).credits, false, it.onCredits) }
         queue?.let { QobuzTabButton(Icons.AutoMirrored.Outlined.QueueMusic, it.label, it.active, it.onClick) }
     }

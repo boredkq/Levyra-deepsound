@@ -7,11 +7,13 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Airplay
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -76,7 +78,8 @@ internal data class PlayerActionIcons(
     val mixChapters: ImageVector,
     val credits: ImageVector,
     val album: ImageVector,
-    val artist: ImageVector
+    val artist: ImageVector,
+    val soundCloud: ImageVector
 ) {
     fun favorite(isFavorite: Boolean): ImageVector = if (isFavorite) favoriteOn else favoriteOff
 
@@ -112,7 +115,8 @@ internal val LevyraPlayerActionIcons = PlayerActionIcons(
     mixChapters = Icons.AutoMirrored.Rounded.ListAlt,
     credits = Icons.Rounded.Groups,
     album = Icons.Rounded.Album,
-    artist = Icons.Rounded.Person
+    artist = Icons.Rounded.Person,
+    soundCloud = Icons.Rounded.Cloud
 )
 
 internal val AppleMusicPlayerActionIcons = LevyraPlayerActionIcons.copy(
@@ -126,7 +130,8 @@ internal val AppleMusicPlayerActionIcons = LevyraPlayerActionIcons.copy(
     downloadPending = Icons.Rounded.ArrowCircleDown,
     downloaded = Icons.Rounded.DownloadForOffline,
     output = Icons.Rounded.Airplay,
-    share = Icons.Rounded.IosShare
+    share = Icons.Rounded.IosShare,
+    soundCloud = Icons.Outlined.Cloud
 )
 
 internal val PlayerIcons: PlayerActionIcons

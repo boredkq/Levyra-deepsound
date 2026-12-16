@@ -12,7 +12,8 @@ import com.luc4n3x.levyra.domain.Track
 enum class SourceId(val label: String) {
     YOUTUBE("YouTube Music"),
     YANDEX("Яндекс Музыка"),
-    SOUNDCLOUD("SoundCloud");
+    SOUNDCLOUD("SoundCloud"),
+    HYBRID("Гибрид");
 
     companion object {
         /** Case-insensitive name lookup; null, blank or unrecognized input resolves to [YOUTUBE]. */
@@ -20,6 +21,8 @@ enum class SourceId(val label: String) {
             entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: YOUTUBE
     }
 }
+
+fun SourceId.includes(origin: SourceId): Boolean = this == SourceId.HYBRID || this == origin
 
 /** Resolves the authoritative [SourceId] this track belongs to. */
 fun Track.sourceId(): SourceId = when {

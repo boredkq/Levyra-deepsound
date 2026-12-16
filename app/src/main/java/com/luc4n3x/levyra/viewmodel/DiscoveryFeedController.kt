@@ -53,22 +53,24 @@ internal class DiscoveryFeedController(
     private val searchActiveSource: suspend (query: String, limit: Int) -> List<Track>? = { _, _ -> null }
 ) {
     internal suspend fun loadCustomDailyTracks(seeds: List<Track>, limit: Int): List<Track>? {
-        if (uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE) return null
+        val activeSource = uiState.value.interfaceSettings.activeSource
+        if (activeSource != SourceId.YANDEX && activeSource != SourceId.HYBRID) return null
         return runCatchingPreservingCancellation { fetchCustomDailyDiscovery(seeds, limit) }.getOrNull()
     }
 
     internal fun discoveryProfile(): com.luc4n3x.levyra.feature.discovery.DiscoveryTasteProfile {
         val snapshot = uiState.value
         val activeSource = snapshot.interfaceSettings.activeSource
+        val matchesActive: (Track) -> Boolean = { activeSource == SourceId.HYBRID || it.sourceId() == activeSource }
         val market = com.luc4n3x.levyra.domain.LevyraContentLocales.forLanguage(snapshot.languageCode).chartCountry
         return com.luc4n3x.levyra.feature.discovery.DiscoveryTasteProfile.from(
             languageCode = snapshot.languageCode,
             market = market,
-            recentListens = snapshot.recentListens.filter { it.sourceId() == activeSource },
-            favorites = snapshot.favorites.filter { it.sourceId() == activeSource },
+            recentListens = snapshot.recentListens.filter(matchesActive),
+            favorites = snapshot.favorites.filter(matchesActive),
             playlistTracks = snapshot.playlists.asSequence()
                 .flatMap { it.tracks.asSequence() }
-                .filter { it.sourceId() == activeSource }
+                .filter(matchesActive)
                 .take(DISCOVERY_PLAYLIST_SIGNAL_LIMIT)
                 .toList(),
             followedArtists = snapshot.followedArtists.map { it.name },
@@ -96,13 +98,35 @@ internal class DiscoveryFeedController(
 
     internal suspend fun chartDiscoverySeeds(market: String): List<Track> = withContext(Dispatchers.IO) {
         val snapshot = uiState.value
-        if (snapshot.interfaceSettings.activeSource == SourceId.YANDEX) {
+        val activeSource = snapshot.interfaceSettings.activeSource
+        if (activeSource == SourceId.YANDEX) {
             return@withContext runCatchingPreservingCancellation { fetchCustomChartTracks() }
                 .getOrNull()
                 .orEmpty()
                 .take(CHART_DISCOVERY_SEEDS)
         }
         val language = snapshot.languageCode
+        if (activeSource == SourceId.HYBRID) {
+            return@withContext coroutineScope {
+                val customDeferred = async {
+                    runCatchingPreservingCancellation { fetchCustomChartTracks() }
+                        .getOrNull()
+                        .orEmpty()
+                        .take(CHART_DISCOVERY_SEEDS)
+                }
+                val ytDeferred = async {
+                    runCatchingPreservingCancellation { chartsRepository.topSongs(market, CHART_DISCOVERY_SEEDS) }.getOrNull().orEmpty()
+                        .mapNotNull { track ->
+                            if (com.luc4n3x.levyra.data.PlaybackSourceIdentity.sourceVideoId(track).isNotBlank()) {
+                                track
+                            } else {
+                                runCatchingPreservingCancellation { repository.search("${track.artist} ${track.title}", 1, language).firstOrNull() }.getOrNull()
+                            }
+                        }
+                }
+                blendDiscoveryTracks(customDeferred.await(), ytDeferred.await(), CHART_DISCOVERY_SEEDS)
+            }
+        }
         runCatchingPreservingCancellation { chartsRepository.topSongs(market, CHART_DISCOVERY_SEEDS) }.getOrNull().orEmpty()
             .mapNotNull { track ->
                 if (com.luc4n3x.levyra.data.PlaybackSourceIdentity.sourceVideoId(track).isNotBlank()) {
@@ -116,36 +140,70 @@ internal class DiscoveryFeedController(
     internal fun discoverySources(): com.luc4n3x.levyra.feature.discovery.DiscoverySources =
         com.luc4n3x.levyra.feature.discovery.DiscoverySources(
             similarToTrack = { seed ->
-                if (uiState.value.interfaceSettings.activeSource == SourceId.YANDEX) {
-                    fetchCustomRadio(seed, DISCOVERY_SOURCE_LIMIT).orEmpty()
-                } else {
-                    fetchCustomRadio(seed, DISCOVERY_SOURCE_LIMIT)
-                        ?: repository.radio(seed, uiState.value.languageCode, limit = DISCOVERY_SOURCE_LIMIT, diversify = true)
+                val activeSource = uiState.value.interfaceSettings.activeSource
+                when {
+                    activeSource == SourceId.YANDEX ->
+                        fetchCustomRadio(seed, DISCOVERY_SOURCE_LIMIT).orEmpty()
+                    activeSource == SourceId.HYBRID && seed.sourceId() == SourceId.YOUTUBE ->
+                        repository.radio(seed, uiState.value.languageCode, limit = DISCOVERY_SOURCE_LIMIT, diversify = true)
+                    activeSource == SourceId.HYBRID ->
+                        fetchCustomRadio(seed, DISCOVERY_SOURCE_LIMIT)
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: repository.radio(seed, uiState.value.languageCode, limit = DISCOVERY_SOURCE_LIMIT, diversify = true)
+                    else ->
+                        fetchCustomRadio(seed, DISCOVERY_SOURCE_LIMIT)
+                            ?: repository.radio(seed, uiState.value.languageCode, limit = DISCOVERY_SOURCE_LIMIT, diversify = true)
                 }
             },
             newMusic = { market, language ->
-                if (uiState.value.interfaceSettings.activeSource == SourceId.YANDEX) {
-                    val snapshot = uiState.value
-                    val seeds = discoveryProfile().seeds.ifEmpty {
-                        (snapshot.favorites + snapshot.homeSections.flatMap { it.tracks })
-                            .filter { it.sourceId() == SourceId.YANDEX && it.title.isNotBlank() }
-                            .distinctBy(Track::id)
-                            .take(CHART_DISCOVERY_SEEDS)
+                val activeSource = uiState.value.interfaceSettings.activeSource
+                when (activeSource) {
+                    SourceId.YANDEX -> {
+                        val seeds = yandexDailySeeds()
+                        fetchCustomDailyDiscovery(seeds, DISCOVERY_SOURCE_LIMIT)
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: fetchCustomChartTracks().orEmpty()
                     }
-                    fetchCustomDailyDiscovery(seeds, DISCOVERY_SOURCE_LIMIT)
-                        ?.takeIf { it.isNotEmpty() }
-                        ?: fetchCustomChartTracks().orEmpty()
-                } else {
-                    discoveryNewMusic(market, language)
+                    SourceId.HYBRID -> coroutineScope {
+                        val seeds = yandexDailySeeds()
+                        val customDeferred = async {
+                            runCatchingPreservingCancellation {
+                                fetchCustomDailyDiscovery(seeds, DISCOVERY_SOURCE_LIMIT)
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?: fetchCustomChartTracks()
+                            }.getOrNull().orEmpty()
+                        }
+                        val ytDeferred = async {
+                            runCatchingPreservingCancellation { discoveryNewMusic(market, language) }
+                                .getOrDefault(emptyList())
+                        }
+                        val merged = blendDiscoveryTracks(
+                            customDeferred.await(),
+                            ytDeferred.await(),
+                            DISCOVERY_SOURCE_LIMIT * 2
+                        )
+                        if (merged.isEmpty()) throw IllegalStateException("No new music available")
+                        merged
+                    }
+                    else -> discoveryNewMusic(market, language)
                 }
             },
             followedReleases = { discoveryFollowedReleases() },
             similarArtistTracks = { artist -> discoveryArtistTracks(artist) },
             regional = { market ->
-                if (uiState.value.interfaceSettings.activeSource == SourceId.YANDEX) {
-                    fetchCustomChartTracks().orEmpty()
-                } else {
-                    fetchCustomChartTracks() ?: chartsRepository.topSongs(market, DISCOVERY_REGIONAL_LIMIT)
+                when (uiState.value.interfaceSettings.activeSource) {
+                    SourceId.YANDEX -> fetchCustomChartTracks().orEmpty()
+                    SourceId.HYBRID -> coroutineScope {
+                        val customDeferred = async {
+                            runCatchingPreservingCancellation { fetchCustomChartTracks() }.getOrNull().orEmpty()
+                        }
+                        val ytDeferred = async {
+                            runCatchingPreservingCancellation { chartsRepository.topSongs(market, DISCOVERY_REGIONAL_LIMIT) }
+                                .getOrDefault(emptyList())
+                        }
+                        blendDiscoveryTracks(customDeferred.await(), ytDeferred.await(), DISCOVERY_REGIONAL_LIMIT)
+                    }
+                    else -> fetchCustomChartTracks() ?: chartsRepository.topSongs(market, DISCOVERY_REGIONAL_LIMIT)
                 }
             },
             editorial = { language ->
@@ -306,9 +364,10 @@ internal class DiscoveryFeedController(
             val isDirectExternalOrigin =
                 track.id.startsWith("yandex:") || track.source == "yandex_music" ||
                     track.id.startsWith("soundcloud:") || track.source == "soundcloud"
+            val activeSource = uiState.value.interfaceSettings.activeSource
             val matched = when {
                 isDirectExternalOrigin -> track
-                uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE ->
+                activeSource != SourceId.YOUTUBE && activeSource != SourceId.HYBRID ->
                     matchActiveSourceCandidate(track) ?: youtubePlayableTrack(track) ?: matchDiscoveryCandidate(track)
                 else -> youtubePlayableTrack(track) ?: matchDiscoveryCandidate(track)
             } ?: return@withTimeoutOrNull null
@@ -340,6 +399,41 @@ internal class DiscoveryFeedController(
             .maxByOrNull { it.second }
             ?.first
             ?: candidates.firstOrNull { isPlaybackCandidateCompatible(track, it) }
+    }
+
+    private fun yandexDailySeeds(): List<Track> {
+        val snapshot = uiState.value
+        return discoveryProfile().seeds
+            .filter { it.sourceId() == SourceId.YANDEX }
+            .ifEmpty {
+                (snapshot.favorites + snapshot.homeSections.flatMap { it.tracks })
+                    .filter { it.sourceId() == SourceId.YANDEX && it.title.isNotBlank() }
+                    .distinctBy(Track::id)
+                    .take(CHART_DISCOVERY_SEEDS)
+            }
+    }
+
+    private fun blendDiscoveryTracks(
+        custom: List<Track>,
+        primary: List<Track>,
+        limit: Int
+    ): List<Track> {
+        if (custom.isEmpty()) return primary.take(limit)
+        if (primary.isEmpty()) return custom.take(limit)
+        val merged = ArrayList<Track>(limit)
+        val seenKeys = HashSet<String>(limit * 2)
+        fun tryAdd(track: Track) {
+            if (merged.size >= limit) return
+            val key = LevyraPersonalOrbit.identityKey(track).ifBlank { "id:${track.id}" }
+            if (seenKeys.add(key)) merged.add(track)
+        }
+        var i = 0
+        var j = 0
+        while (merged.size < limit && (i < custom.size || j < primary.size)) {
+            if (i < custom.size) tryAdd(custom[i++])
+            if (j < primary.size) tryAdd(primary[j++])
+        }
+        return merged
     }
 
     private suspend fun matchDiscoveryCandidate(track: Track): Track? {

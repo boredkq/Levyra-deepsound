@@ -21,6 +21,7 @@ import com.luc4n3x.levyra.ui.albumSuggestionsSupported
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.ui.i18n.moreByArtist
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -31,6 +32,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 internal class AlbumDetailController(
@@ -65,13 +67,20 @@ internal class AlbumDetailController(
             val languageCode = uiState.value.languageCode
             val activeSource = uiState.value.interfaceSettings.activeSource
             val isYandexAlbum = album.browseId.startsWith("yandex:album:")
-            val useProviderRouter = providerRouter != null && (isYandexAlbum || activeSource != SourceId.YOUTUBE)
+            val useProviderRouterFirst = providerRouter != null &&
+                (isYandexAlbum || (activeSource != SourceId.YOUTUBE && activeSource != SourceId.HYBRID))
             val providerResult = runCatchingPreservingCancellation {
-                if (useProviderRouter) {
-                    providerRouter?.albumDetail(album, languageCode)
-                        ?: if (isYandexAlbum) null else repository.albumDetail(album, languageCode)
-                } else {
-                    repository.albumDetail(album, languageCode)
+                when {
+                    useProviderRouterFirst ->
+                        providerRouter?.albumDetail(album, languageCode)
+                            ?: if (isYandexAlbum) null else repository.albumDetail(album, languageCode)
+                    activeSource == SourceId.HYBRID -> {
+                        val ytDetail = repository.albumDetail(album, languageCode)
+                        if (!ytDetail?.tracks.isNullOrEmpty()) ytDetail
+                        else providerRouter?.albumDetail(album, languageCode) ?: ytDetail
+                    }
+                    else ->
+                        repository.albumDetail(album, languageCode)
                 }
             }.onFailure { Timber.w(it, "Album detail lookup failed") }
             val providerDetail = providerResult.getOrNull()
@@ -143,16 +152,21 @@ internal class AlbumDetailController(
         val activeSource = uiState.value.interfaceSettings.activeSource
         albumFavoriteJob = scope.launch {
             val updated = favoriteMutationMutex.withLock {
-                favoritesStore.toggleFavorites(tracks, activeSource).also { favorites ->
-                    val timestamps = favoritesStore.loadTimestampsSuspending(activeSource)
-                    uiState.update { state ->
-                        state.copy(
-                            favorites = favorites,
-                            favoriteIds = favorites.map { favorite -> favorite.id }.toSet(),
-                            favoriteTimestamps = timestamps
-                        )
-                    }
+                val mutated = favoritesStore.toggleFavorites(tracks, activeSource)
+                val visibleFavorites = if (activeSource == SourceId.HYBRID) {
+                    withContext(Dispatchers.IO) { favoritesStore.load(SourceId.HYBRID) }
+                } else {
+                    mutated
                 }
+                val timestamps = favoritesStore.loadTimestampsSuspending(activeSource)
+                uiState.update { state ->
+                    state.copy(
+                        favorites = visibleFavorites,
+                        favoriteIds = visibleFavorites.map { favorite -> favorite.id }.toSet(),
+                        favoriteTimestamps = timestamps
+                    )
+                }
+                visibleFavorites
             }
             clearTrackDislikes(tracks.filter { track -> areAllFavoriteTracks(updated, listOf(track)) })
             refreshForgottenFavorites()
@@ -171,9 +185,12 @@ internal class AlbumDetailController(
     private suspend fun refreshAlbumSuggestions(detail: AlbumDetail, languageCode: String) {
         val album = detail.album
         val strings = LevyraStrings.forCode(languageCode)
-        val isYandexContext = album.browseId.startsWith("yandex:album:") ||
-            album.artistBrowseId.startsWith("yandex:artist:") ||
-            uiState.value.interfaceSettings.activeSource == SourceId.YANDEX
+        val activeSource = uiState.value.interfaceSettings.activeSource
+        val isYandexContext = when (activeSource) {
+            SourceId.YANDEX -> true
+            SourceId.HYBRID -> album.browseId.startsWith("yandex:album:")
+            else -> album.browseId.startsWith("yandex:album:") || album.artistBrowseId.startsWith("yandex:artist:")
+        }
         val (profile, similar) = coroutineScope {
             val profile = async {
                 val browseId = album.artistBrowseId

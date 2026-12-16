@@ -98,6 +98,7 @@ private val EmberSpecStyle = TextStyle(fontFeatureSettings = "tnum")
 private const val EmberActionLyrics = "lyrics"
 private const val EmberActionQueue = "queue"
 private const val EmberActionDownload = "download"
+private const val EmberActionSoundCloud = "soundcloud"
 private const val EmberActionDeck = "visual-mode"
 
 @Composable
@@ -312,20 +313,35 @@ private fun EmberActions(
     val dockActions = slots.dockActions(track)
     val byKey = dockActions.associateBy { it.key }
     val highlight = tone.playerMix(Color.White, 0.3f)
+    val hasSoundCloud = byKey[EmberActionSoundCloud] != null
+    val touchSize = if (hasSoundCloud) 42.dp else LevyraPlayerDesign.MinimumTouchTarget
+    val iconSize = if (hasSoundCloud) 24.dp else 28.dp
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        byKey[EmberActionQueue]?.let { EmberIconAction(it.icon, it.label, surfaces.content, onClick = it.onClick) }
+        byKey[EmberActionQueue]?.let {
+            EmberIconAction(it.icon, it.label, surfaces.content, touchSize = touchSize, iconSize = iconSize, onClick = it.onClick)
+        }
         byKey[EmberActionLyrics]?.let {
-            EmberIconAction(it.icon, it.label, if (it.active) highlight else surfaces.content, toggled = it.active, onClick = it.onClick)
+            EmberIconAction(
+                it.icon,
+                it.label,
+                if (it.active) highlight else surfaces.content,
+                toggled = it.active,
+                touchSize = touchSize,
+                iconSize = iconSize,
+                onClick = it.onClick
+            )
         }
         EmberIconAction(
             icon = Icons.Rounded.Shuffle,
             label = strings.shuffle,
             tint = if (shuffleOn) highlight else surfaces.content,
             toggled = shuffleOn,
+            touchSize = touchSize,
+            iconSize = iconSize,
             onClick = onShuffle
         )
         EmberIconAction(
@@ -334,18 +350,34 @@ private fun EmberActions(
             tint = surfaces.content,
             toggled = isFavorite,
             haptic = LevyraHapticAction.Confirm,
+            touchSize = touchSize,
+            iconSize = iconSize,
             onClick = onToggleFavorite
         )
+        byKey[EmberActionSoundCloud]?.let {
+            EmberIconAction(
+                it.icon,
+                it.label,
+                if (it.active) highlight else surfaces.content,
+                touchSize = touchSize,
+                iconSize = iconSize,
+                onClick = it.onClick
+            )
+        }
         byKey[EmberActionDownload]?.let {
             EmberIconAction(
                 it.icon,
                 it.label,
                 if (it.active) highlight else surfaces.content,
                 enabled = it.enabled && !it.busy,
+                touchSize = touchSize,
+                iconSize = iconSize,
                 onClick = it.onClick
             )
         }
-        byKey[EmberActionDeck]?.let { EmberIconAction(it.icon, it.label, surfaces.content, onClick = it.onClick) }
+        byKey[EmberActionDeck]?.let {
+            EmberIconAction(it.icon, it.label, surfaces.content, touchSize = touchSize, iconSize = iconSize, onClick = it.onClick)
+        }
     }
 }
 
@@ -357,11 +389,13 @@ private fun EmberIconAction(
     toggled: Boolean? = null,
     enabled: Boolean = true,
     haptic: LevyraHapticAction = LevyraHapticAction.Transport,
+    touchSize: Dp = LevyraPlayerDesign.MinimumTouchTarget,
+    iconSize: Dp = 28.dp,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(LevyraPlayerDesign.MinimumTouchTarget)
+            .size(touchSize)
             .clip(CircleShape)
             .levyraPressable(
                 onClick = onClick,
@@ -376,7 +410,7 @@ private fun EmberIconAction(
             },
         contentAlignment = Alignment.Center
     ) {
-        PlayerIcon(icon, if (enabled) tint else tint.copy(alpha = 0.4f), Modifier.size(28.dp))
+        PlayerIcon(icon, if (enabled) tint else tint.copy(alpha = 0.4f), Modifier.size(iconSize))
     }
 }
 

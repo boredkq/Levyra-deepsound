@@ -181,6 +181,9 @@ internal class HomeFeedController(
     @Volatile private var homeAtTop = true
     @Volatile private var homeScrollInProgress = false
 
+    private fun SourceId.supportsYouTubeHomeFeatures(): Boolean =
+        this == SourceId.YOUTUBE || this == SourceId.HYBRID
+
     fun resetForLanguageChange() {
         pendingHomeSectionsSnapshot.set(null)
         deferredHomeArtistsSnapshot.set(null)
@@ -355,7 +358,7 @@ internal class HomeFeedController(
     fun refreshHomeResonanceComments(tracks: List<Track> = uiState.value.homeResonanceTracks) {
         if (
             com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() ||
-            uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE
+            !uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()
         ) {
             homeResonanceCommentsJob?.cancel()
             return
@@ -479,7 +482,7 @@ internal class HomeFeedController(
     fun refreshHomeResonanceIfStale() {
         if (
             com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() ||
-            uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE
+            !uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()
         ) {
             homeResonanceJob?.cancel()
             return
@@ -537,6 +540,38 @@ internal class HomeFeedController(
         val activeSource = startupSnapshot.interfaceSettings.activeSource
         homeArtistsJob?.cancel()
         homeArtistsJob = scope.launch(Dispatchers.IO) {
+            if (activeSource == SourceId.HYBRID) {
+                val (customArtists, youtubeArtists) = coroutineScope {
+                    val customDeferred = async {
+                        runCatchingPreservingCancellation { host.fetchCustomHomeArtists() }.getOrNull().orEmpty()
+                    }
+                    val youtubeDeferred = async {
+                        fetchHybridYouTubeHomeArtists(startupSnapshot)
+                    }
+                    customDeferred.await() to youtubeDeferred.await()
+                }
+                if (
+                    !isActive ||
+                    uiState.value.languageCode != startupSnapshot.languageCode ||
+                    uiState.value.interfaceSettings.activeSource != activeSource
+                ) return@launch
+                val merged = mergeHomeArtists(customArtists, youtubeArtists, HOME_ARTIST_SHELF_SIZE)
+                deferredHomeArtistsSnapshot.set(null)
+                uiState.update { current ->
+                    if (
+                        current.languageCode == startupSnapshot.languageCode &&
+                        current.interfaceSettings.activeSource == activeSource
+                    ) {
+                        current.copy(
+                            homeArtists = merged.ifEmpty { current.homeArtists },
+                            homeArtistsLoading = false
+                        )
+                    } else {
+                        current
+                    }
+                }
+                return@launch
+            }
             val customArtists = runCatchingPreservingCancellation { host.fetchCustomHomeArtists() }.getOrNull()
             if (customArtists != null) {
                 if (
@@ -566,43 +601,18 @@ internal class HomeFeedController(
             }
             val chartLanguage = LevyraLanguageCatalog.normalize(startupSnapshot.languageCode)
             val chartCountry = LevyraContentLocales.forLanguage(chartLanguage).chartCountry.uppercase(java.util.Locale.ROOT)
-            val chartArtists = runCatchingPreservingCancellation {
-                com.luc4n3x.levyra.data.YoutubeMusicChartsRepository(application).topArtists(chartCountry, chartLanguage)
-            }.getOrNull().orEmpty().take(HOME_ARTIST_SHELF_SIZE)
-            if (chartArtists.size >= HOME_CHART_ARTIST_MIN) {
+            val withListeners = fetchYouTubeChartArtistsWithListeners(chartCountry, chartLanguage)
+            if (withListeners.size >= HOME_CHART_ARTIST_MIN) {
                 homeArtistsFingerprint = "chart|$chartLanguage|$chartCountry"
-                val audienceGate = Semaphore(HOME_ARTIST_RESOLUTION_CONCURRENCY)
-                val withListeners = coroutineScope {
-                    chartArtists.map { artist ->
-                        async {
-                            val listeners = audienceGate.withPermit {
-                                withTimeoutOrNull(HOME_ARTIST_FAST_TIMEOUT_MS) {
-                                    runCatchingPreservingCancellation { artistRepository.monthlyListeners(artist.browseId) }.getOrNull()
-                                }
-                            }
-                            val applePortrait = audienceGate.withPermit {
-                                withTimeoutOrNull(HOME_ARTIST_FAST_TIMEOUT_MS) {
-                                    runCatchingPreservingCancellation {
-                                        com.luc4n3x.levyra.data.AppleArtistArtworkRepository.get(application).resolveArtistPortrait(artist.name)
-                                    }.getOrNull()
-                                }
-                            }.orEmpty()
-                            val monthly = listeners.orEmpty().ifBlank {
-                                withTimeoutOrNull(HOME_ARTIST_ALTERNATIVE_AUDIENCE_TIMEOUT_MS) {
-                                    runCatchingPreservingCancellation { artistRepository.alternativeMonthlyListeners(artist.name) }.getOrNull()
-                                }.orEmpty()
-                            }
-                            artist.copy(
-                                thumbnailUrl = applePortrait.ifBlank { artist.thumbnailUrl },
-                                subscribers = monthly.ifBlank { artist.subscribers },
-                                audienceIsSubscribers = monthly.isBlank(),
-                                officialArtwork = artist.thumbnailUrl.isNotBlank()
-                            )
-                        }
-                    }.awaitAll()
-                }
                 uiState.update { current ->
-                    if (current.languageCode == startupSnapshot.languageCode) current.copy(homeArtists = withListeners, homeArtistsLoading = false) else current
+                    if (
+                        current.languageCode == startupSnapshot.languageCode &&
+                        current.interfaceSettings.activeSource == SourceId.YOUTUBE
+                    ) {
+                        current.copy(homeArtists = withListeners, homeArtistsLoading = false)
+                    } else {
+                        current
+                    }
                 }
                 persistHomeSnapshotSync(chartLanguage)
                 return@launch
@@ -658,6 +668,91 @@ internal class HomeFeedController(
             }
             persistHomeSnapshotSync(plan.languageCode)
         }
+    }
+
+    private suspend fun fetchYouTubeChartArtistsWithListeners(
+        chartCountry: String,
+        chartLanguage: String
+    ): List<ArtistHit> {
+        val chartArtists = runCatchingPreservingCancellation {
+            com.luc4n3x.levyra.data.YoutubeMusicChartsRepository(application).topArtists(chartCountry, chartLanguage)
+        }.getOrNull().orEmpty().take(HOME_ARTIST_SHELF_SIZE)
+        if (chartArtists.size < HOME_CHART_ARTIST_MIN) return emptyList()
+        val audienceGate = Semaphore(HOME_ARTIST_RESOLUTION_CONCURRENCY)
+        return coroutineScope {
+            chartArtists.map { artist ->
+                async {
+                    val listeners = audienceGate.withPermit {
+                        withTimeoutOrNull(HOME_ARTIST_FAST_TIMEOUT_MS) {
+                            runCatchingPreservingCancellation { artistRepository.monthlyListeners(artist.browseId) }.getOrNull()
+                        }
+                    }
+                    val applePortrait = audienceGate.withPermit {
+                        withTimeoutOrNull(HOME_ARTIST_FAST_TIMEOUT_MS) {
+                            runCatchingPreservingCancellation {
+                                com.luc4n3x.levyra.data.AppleArtistArtworkRepository.get(application).resolveArtistPortrait(artist.name)
+                            }.getOrNull()
+                        }
+                    }.orEmpty()
+                    val monthly = listeners.orEmpty().ifBlank {
+                        withTimeoutOrNull(HOME_ARTIST_ALTERNATIVE_AUDIENCE_TIMEOUT_MS) {
+                            runCatchingPreservingCancellation { artistRepository.alternativeMonthlyListeners(artist.name) }.getOrNull()
+                        }.orEmpty()
+                    }
+                    artist.copy(
+                        thumbnailUrl = applePortrait.ifBlank { artist.thumbnailUrl },
+                        subscribers = monthly.ifBlank { artist.subscribers },
+                        audienceIsSubscribers = monthly.isBlank(),
+                        officialArtwork = artist.thumbnailUrl.isNotBlank()
+                    )
+                }
+            }.awaitAll()
+        }
+    }
+
+    private suspend fun fetchHybridYouTubeHomeArtists(startupSnapshot: LevyraUiState): List<ArtistHit> {
+        val chartLanguage = LevyraLanguageCatalog.normalize(startupSnapshot.languageCode)
+        val chartCountry = LevyraContentLocales.forLanguage(chartLanguage).chartCountry.uppercase(java.util.Locale.ROOT)
+        val chartArtists = fetchYouTubeChartArtistsWithListeners(chartCountry, chartLanguage)
+        if (chartArtists.size >= HOME_CHART_ARTIST_MIN) return chartArtists
+        val plan = buildHomeArtistPlan(startupSnapshot)
+        val visibleArtists = visibleHomeArtists(startupSnapshot, plan)
+        val resolved = resolveHomeArtistShelf(
+            plan = plan,
+            visibleArtists = visibleArtists,
+            fingerprint = "",
+            freezeVisibleShelf = true
+        )
+        return resolved.values.take(HOME_ARTIST_SHELF_SIZE)
+    }
+
+    private fun mergeHomeArtists(
+        custom: List<ArtistHit>,
+        youtube: List<ArtistHit>,
+        limit: Int
+    ): List<ArtistHit> {
+        if (custom.isEmpty()) return youtube.take(limit)
+        if (youtube.isEmpty()) return custom.take(limit)
+        val merged = ArrayList<ArtistHit>(limit)
+        val seenNames = HashSet<String>(limit * 2)
+        val seenBrowseIds = HashSet<String>(limit * 2)
+        fun tryAdd(artist: ArtistHit) {
+            if (merged.size >= limit) return
+            val nameKey = artistIdentityKey(artist.name)
+            val browseKey = artist.browseId.trim().lowercase(java.util.Locale.ROOT)
+            if (nameKey.isNotBlank() && nameKey in seenNames) return
+            if (browseKey.isNotBlank() && browseKey in seenBrowseIds) return
+            if (nameKey.isNotBlank()) seenNames += nameKey
+            if (browseKey.isNotBlank()) seenBrowseIds += browseKey
+            merged.add(artist)
+        }
+        var i = 0
+        var j = 0
+        while (merged.size < limit && (i < custom.size || j < youtube.size)) {
+            if (i < custom.size) tryAdd(custom[i++])
+            if (j < youtube.size) tryAdd(youtube[j++])
+        }
+        return merged
     }
 
     private suspend fun buildHomeArtistPlan(startupSnapshot: LevyraUiState): HomeArtistPlan {
@@ -972,7 +1067,7 @@ internal class HomeFeedController(
         loadHomeFeed()
         host.loadCharts(uiState.value.selectedChartId)
         refreshHomeArtists()
-        if (uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE) {
+        if (uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()) {
             refreshAppleTrendingQuickPicks()
         }
     }
@@ -994,8 +1089,8 @@ internal class HomeFeedController(
             return
         }
 
-        val isYouTube = uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE
-        if (isYouTube) {
+        val supportsYouTubeFeatures = uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()
+        if (supportsYouTubeFeatures) {
             host.ensureMusicVideosLoaded()
             host.ensureExploreVideosLoaded()
         }
@@ -1099,6 +1194,31 @@ internal class HomeFeedController(
     }
 
     private suspend fun fetchHomeFeedSections(languageCode: String): List<HomeSection> {
+        if (uiState.value.interfaceSettings.activeSource == SourceId.HYBRID) {
+            return coroutineScope {
+                val customDeferred = async {
+                    try {
+                        host.fetchCustomHomeFeedSections().orEmpty()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Timber.w(error, "Hybrid custom home feed refresh failed")
+                        emptyList()
+                    }
+                }
+                val youtubeDeferred = async {
+                    try {
+                        repository.homeFeed(languageCode)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Timber.w(error, "Hybrid YouTube home feed refresh failed")
+                        emptyList()
+                    }
+                }
+                mergeHybridHomeSections(customDeferred.await(), youtubeDeferred.await())
+            }
+        }
         return try {
             host.fetchCustomHomeFeedSections() ?: repository.homeFeed(languageCode)
         } catch (error: CancellationException) {
@@ -1109,6 +1229,39 @@ internal class HomeFeedController(
         }
     }
 
+    private fun mergeHybridHomeSections(
+        customSections: List<HomeSection>,
+        youtubeSections: List<HomeSection>
+    ): List<HomeSection> {
+        val validCustom = customSections.filter { it.tracks.isNotEmpty() }
+        val validYouTube = youtubeSections.filter { it.tracks.isNotEmpty() }
+        if (validCustom.isEmpty()) return validYouTube
+        if (validYouTube.isEmpty()) return validCustom
+
+        val interleaved = ArrayList<HomeSection>(validCustom.size + validYouTube.size)
+        var i = 0
+        var j = 0
+        while (i < validCustom.size || j < validYouTube.size) {
+            if (i < validCustom.size) interleaved.add(validCustom[i++])
+            if (j < validYouTube.size) interleaved.add(validYouTube[j++])
+        }
+
+        val byTitle = LinkedHashMap<String, HomeSection>(interleaved.size)
+        for (section in interleaved) {
+            val titleKey = section.title.trim().lowercase(java.util.Locale.ROOT)
+            if (titleKey.isBlank()) continue
+            val existing = byTitle[titleKey]
+            if (existing == null) {
+                byTitle[titleKey] = section.copy(tracks = section.tracks.distinctBy(Track::id))
+            } else {
+                byTitle[titleKey] = existing.copy(
+                    tracks = (existing.tracks + section.tracks).distinctBy(Track::id)
+                )
+            }
+        }
+        return byTitle.values.toList()
+    }
+
     private suspend fun handleEmptyHomeFeed(
         languageCode: String,
         requestGeneration: Long,
@@ -1116,7 +1269,7 @@ internal class HomeFeedController(
         hasVisibleHome: Boolean
     ) {
         loadHomeAlbums(languageCode, deferUntilHomeIdle)
-        if (hasVisibleHome || uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE) {
+        if (hasVisibleHome || !uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()) {
             stopHomeLoading(languageCode)
         } else {
             loadFallbackHome(
@@ -1261,7 +1414,7 @@ internal class HomeFeedController(
         host.prefetchTop(visibleTracks, HOME_STARTUP_STREAM_PREFETCH_COUNT, respectHomeScroll = deferUntilHomeIdle)
         host.refreshOfficialMetadataBatch(visibleTracks, HOME_STARTUP_METADATA_REFRESH_COUNT, deferUntilHomeIdle)
         loadHomeAlbums(languageCode, deferUntilHomeIdle)
-        if (uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE) {
+        if (uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()) {
             refreshHomeResonanceIfStale()
         }
     }
@@ -1274,40 +1427,42 @@ internal class HomeFeedController(
             if (initialState.languageCode != languageCode) return@launch
             val activeSource = initialState.interfaceSettings.activeSource
 
-            val customAlbums = try {
-                host.fetchCustomHomeAlbums()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Timber.w(error, "Custom home albums failed")
-                null
-            }
-            if (customAlbums != null) {
-                if (
-                    !isActive ||
-                    homeAlbumsRequestGeneration.get() != requestGeneration ||
-                    uiState.value.languageCode != languageCode ||
-                    uiState.value.interfaceSettings.activeSource != activeSource
-                ) return@launch
-                val published = customAlbums.take(HOME_ALBUM_RECOMMENDATION_LIMIT)
-                uiState.update { current ->
-                    if (current.languageCode != languageCode || current.interfaceSettings.activeSource != activeSource) {
-                        current
-                    } else {
-                        current.copy(homeAlbums = published, homeAlbumsLoading = false)
-                    }
+            if (activeSource != SourceId.HYBRID) {
+                val customAlbums = try {
+                    host.fetchCustomHomeAlbums()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Timber.w(error, "Custom home albums failed")
+                    null
                 }
-                return@launch
-            }
-            if (activeSource != SourceId.YOUTUBE) {
-                uiState.update { current ->
-                    if (current.languageCode == languageCode && current.homeAlbumsLoading) {
-                        current.copy(homeAlbumsLoading = false)
-                    } else {
-                        current
+                if (customAlbums != null) {
+                    if (
+                        !isActive ||
+                        homeAlbumsRequestGeneration.get() != requestGeneration ||
+                        uiState.value.languageCode != languageCode ||
+                        uiState.value.interfaceSettings.activeSource != activeSource
+                    ) return@launch
+                    val published = customAlbums.take(HOME_ALBUM_RECOMMENDATION_LIMIT)
+                    uiState.update { current ->
+                        if (current.languageCode != languageCode || current.interfaceSettings.activeSource != activeSource) {
+                            current
+                        } else {
+                            current.copy(homeAlbums = published, homeAlbumsLoading = false)
+                        }
                     }
+                    return@launch
                 }
-                return@launch
+                if (activeSource != SourceId.YOUTUBE) {
+                    uiState.update { current ->
+                        if (current.languageCode == languageCode && current.homeAlbumsLoading) {
+                            current.copy(homeAlbumsLoading = false)
+                        } else {
+                            current
+                        }
+                    }
+                    return@launch
+                }
             }
 
             if (initialState.homeAlbums.isEmpty()) {
@@ -1333,7 +1488,8 @@ internal class HomeFeedController(
                 if (
                     !isActive ||
                     homeAlbumsRequestGeneration.get() != requestGeneration ||
-                    uiState.value.languageCode != languageCode
+                    uiState.value.languageCode != languageCode ||
+                    uiState.value.interfaceSettings.activeSource != activeSource
                 ) return@launch
             }
             val seeds = host.albumRecommendationSeeds(uiState.value).let { candidates ->
@@ -1349,25 +1505,58 @@ internal class HomeFeedController(
             } else {
                 HOME_ALBUM_REMOTE_CONCURRENCY
             }
-            val albums = try {
-                repository.homeAlbums(
-                    languageCode = languageCode,
-                    limit = remoteLimit,
-                    seeds = seeds,
-                    concurrency = remoteConcurrency
-                )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Timber.w(error, "Personalized home albums failed")
-                emptyList()
+            val (customHybridAlbums, albums) = if (activeSource == SourceId.HYBRID) {
+                coroutineScope {
+                    val customDeferred = async {
+                        try {
+                            host.fetchCustomHomeAlbums().orEmpty()
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Timber.w(error, "Hybrid custom home albums failed")
+                            emptyList()
+                        }
+                    }
+                    val youtubeDeferred = async {
+                        try {
+                            repository.homeAlbums(
+                                languageCode = languageCode,
+                                limit = remoteLimit,
+                                seeds = seeds,
+                                concurrency = remoteConcurrency
+                            )
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Timber.w(error, "Hybrid personalized home albums failed")
+                            emptyList()
+                        }
+                    }
+                    customDeferred.await() to youtubeDeferred.await()
+                }
+            } else {
+                val ytAlbums = try {
+                    repository.homeAlbums(
+                        languageCode = languageCode,
+                        limit = remoteLimit,
+                        seeds = seeds,
+                        concurrency = remoteConcurrency
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Timber.w(error, "Personalized home albums failed")
+                    emptyList()
+                }
+                emptyList<AlbumHit>() to ytAlbums
             }
             if (
                 !isActive ||
                 homeAlbumsRequestGeneration.get() != requestGeneration ||
-                uiState.value.languageCode != languageCode
+                uiState.value.languageCode != languageCode ||
+                uiState.value.interfaceSettings.activeSource != activeSource
             ) return@launch
-            if (albums.isEmpty()) {
+            if (albums.isEmpty() && customHybridAlbums.isEmpty()) {
                 uiState.update { current ->
                     if (current.languageCode == languageCode && current.homeAlbumsLoading) {
                         current.copy(homeAlbumsLoading = false)
@@ -1381,12 +1570,21 @@ internal class HomeFeedController(
             val latestState = uiState.value
             val latestInstantAlbums = host.instantAlbumRecommendations(latestState)
             val rankedAlbums = withContext(Dispatchers.Default) {
-                host.rankAlbumRecommendations(
-                    remote = albums,
-                    instant = latestInstantAlbums,
-                    state = latestState,
-                    limit = HOME_ALBUM_RECOMMENDATION_LIMIT
-                ).ifEmpty { latestInstantAlbums.take(HOME_ALBUM_RECOMMENDATION_LIMIT) }
+                val rankedYouTube = if (albums.isNotEmpty()) {
+                    host.rankAlbumRecommendations(
+                        remote = albums,
+                        instant = latestInstantAlbums,
+                        state = latestState,
+                        limit = HOME_ALBUM_RECOMMENDATION_LIMIT
+                    ).ifEmpty { latestInstantAlbums.take(HOME_ALBUM_RECOMMENDATION_LIMIT) }
+                } else {
+                    emptyList()
+                }
+                if (activeSource == SourceId.HYBRID) {
+                    mergeHomeAlbums(customHybridAlbums, rankedYouTube, HOME_ALBUM_RECOMMENDATION_LIMIT)
+                } else {
+                    rankedYouTube
+                }
             }
             if (rankedAlbums.isEmpty()) {
                 uiState.update { current ->
@@ -1399,28 +1597,60 @@ internal class HomeFeedController(
                 return@launch
             }
 
-            withContext(Dispatchers.IO) {
-                preferences.saveHomeAlbums(rankedAlbums, languageCode)
+            if (activeSource == SourceId.YOUTUBE) {
+                withContext(Dispatchers.IO) {
+                    preferences.saveHomeAlbums(rankedAlbums, languageCode)
+                }
             }
             if (deferUntilHomeIdle && uiState.value.homeAlbums != rankedAlbums) awaitHomeUiIdle()
             if (
                 !isActive ||
                 homeAlbumsRequestGeneration.get() != requestGeneration ||
-                uiState.value.languageCode != languageCode
+                uiState.value.languageCode != languageCode ||
+                uiState.value.interfaceSettings.activeSource != activeSource
             ) return@launch
 
             uiState.update { current ->
-                if (current.languageCode != languageCode) current
+                if (current.languageCode != languageCode || current.interfaceSettings.activeSource != activeSource) current
                 else if (current.homeAlbums == rankedAlbums && !current.homeAlbumsLoading) current
                 else current.copy(homeAlbums = rankedAlbums, homeAlbumsLoading = false)
             }
         }
     }
 
+    private fun mergeHomeAlbums(
+        custom: List<AlbumHit>,
+        youtube: List<AlbumHit>,
+        limit: Int
+    ): List<AlbumHit> {
+        if (custom.isEmpty()) return youtube.take(limit)
+        if (youtube.isEmpty()) return custom.take(limit)
+        val merged = ArrayList<AlbumHit>(limit)
+        val seenBrowseIds = HashSet<String>(limit * 2)
+        val seenTitles = HashSet<String>(limit * 2)
+        fun tryAdd(album: AlbumHit) {
+            if (merged.size >= limit) return
+            val browseKey = album.browseId.trim().lowercase(java.util.Locale.ROOT)
+            val titleKey = "${album.title.trim().lowercase(java.util.Locale.ROOT)}|${album.artist.trim().lowercase(java.util.Locale.ROOT)}"
+            if (browseKey.isNotBlank() && browseKey in seenBrowseIds) return
+            if (titleKey != "|" && titleKey in seenTitles) return
+            if (browseKey.isNotBlank()) seenBrowseIds += browseKey
+            if (titleKey != "|") seenTitles += titleKey
+            merged.add(album)
+        }
+        var i = 0
+        var j = 0
+        while (merged.size < limit && (i < custom.size || j < youtube.size)) {
+            if (i < custom.size) tryAdd(custom[i++])
+            if (j < youtube.size) tryAdd(youtube[j++])
+        }
+        return merged
+    }
+
     fun refreshAppleTrendingQuickPicks() {
         if (
             com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() ||
-            uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE
+            !uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()
         ) {
             appleTrendingJob?.cancel()
             return
@@ -1454,7 +1684,7 @@ internal class HomeFeedController(
         requestGeneration: Long,
         deferUntilHomeIdle: Boolean
     ) {
-        if (uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE) {
+        if (!uiState.value.interfaceSettings.activeSource.supportsYouTubeHomeFeatures()) {
             stopHomeLoading(languageCode)
             return
         }
@@ -1521,8 +1751,10 @@ internal class HomeFeedController(
                 cacheReport = repository.cacheReport()
             )
         }
-        withContext(Dispatchers.IO) {
-            preferences.saveHomeSections(listOf(fallbackSection), languageCode)
+        if (uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE) {
+            withContext(Dispatchers.IO) {
+                preferences.saveHomeSections(listOf(fallbackSection), languageCode)
+            }
         }
         persistHomeSnapshot()
         val startupPlan = homeStartupWorkPlan()

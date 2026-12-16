@@ -19,6 +19,7 @@ import com.luc4n3x.levyra.domain.excludedArtistKeyOf
 import com.luc4n3x.levyra.domain.isExcludableArtist
 import com.luc4n3x.levyra.feature.jam.JamRole
 import com.luc4n3x.levyra.feature.radio.isLiveRadio
+import com.luc4n3x.levyra.feature.source.SourceId
 import com.luc4n3x.levyra.feature.source.sourceId
 import com.luc4n3x.levyra.player.queue.PersistentQueueEngine
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
@@ -208,8 +209,18 @@ internal class FavoritesController(
             val updated = runCatchingPreservingCancellation { favoritesStore.replaceFavorite(original, replacement) }
                 .onFailure { error -> Timber.w(error, "Favorite replacement failed") }
                 .getOrNull() ?: return
-            val timestamps = favoritesStore.loadTimestampsSuspending(trackSource)
-            if (activeSource == trackSource) {
+            if (activeSource == SourceId.HYBRID) {
+                val visibleFavorites = withContext(Dispatchers.IO) { favoritesStore.load(SourceId.HYBRID) }
+                val visibleTimestamps = favoritesStore.loadTimestampsSuspending(SourceId.HYBRID)
+                uiState.update { state ->
+                    state.copy(
+                        favorites = visibleFavorites,
+                        favoriteIds = visibleFavorites.map { favorite -> favorite.id }.toSet(),
+                        favoriteTimestamps = visibleTimestamps
+                    )
+                }
+            } else if (activeSource == trackSource) {
+                val timestamps = favoritesStore.loadTimestampsSuspending(trackSource)
                 uiState.update { state ->
                     state.copy(
                         favorites = updated,
@@ -260,26 +271,40 @@ internal class FavoritesController(
         val activeSource = uiState.value.interfaceSettings.activeSource
         val trackSource = track.sourceId()
         scope.launch {
-            val (updated, isFavorite) = favoriteMutationMutex.withLock {
+            val (published, isFavorite) = favoriteMutationMutex.withLock {
                 val updated = favoritesStore.toggleFavorite(track)
-                val timestamps = favoritesStore.loadTimestampsSuspending(trackSource)
                 val isFavorite = areAllFavoriteTracks(updated, listOf(track))
-                if (activeSource == trackSource) {
+                val visibleFavorites = if (activeSource == SourceId.HYBRID) {
+                    val merged = withContext(Dispatchers.IO) { favoritesStore.load(SourceId.HYBRID) }
+                    val mergedTimestamps = favoritesStore.loadTimestampsSuspending(SourceId.HYBRID)
                     uiState.update { state ->
                         state.copy(
-                            favorites = updated,
-                            favoriteIds = updated.map { favorite -> favorite.id }.toSet(),
-                            favoriteTimestamps = timestamps
+                            favorites = merged,
+                            favoriteIds = merged.map { favorite -> favorite.id }.toSet(),
+                            favoriteTimestamps = mergedTimestamps
                         )
                     }
+                    merged
+                } else {
+                    if (activeSource == trackSource) {
+                        val timestamps = favoritesStore.loadTimestampsSuspending(trackSource)
+                        uiState.update { state ->
+                            state.copy(
+                                favorites = updated,
+                                favoriteIds = updated.map { favorite -> favorite.id }.toSet(),
+                                favoriteTimestamps = timestamps
+                            )
+                        }
+                    }
+                    updated
                 }
-                updated to isFavorite
+                visibleFavorites to isFavorite
             }
             if (isFavorite) clearTrackDislikes(listOf(track))
             refreshForgottenFavorites()
             LevyraArtworkCache.preloadPriority(
                 application.applicationContext,
-                updated,
+                published,
                 6
             )
             recordSmartFavorite(track, isFavorite)
@@ -307,16 +332,21 @@ internal class FavoritesController(
         val activeSource = uiState.value.interfaceSettings.activeSource
         scope.launch {
             val updated = favoriteMutationMutex.withLock {
-                favoritesStore.toggleFavorites(cleanTracks, activeSource).also { favorites ->
-                    val timestamps = favoritesStore.loadTimestampsSuspending(activeSource)
-                    uiState.update { state ->
-                        state.copy(
-                            favorites = favorites,
-                            favoriteIds = favorites.map { favorite -> favorite.id }.toSet(),
-                            favoriteTimestamps = timestamps
-                        )
-                    }
+                val mutated = favoritesStore.toggleFavorites(cleanTracks, activeSource)
+                val visibleFavorites = if (activeSource == SourceId.HYBRID) {
+                    withContext(Dispatchers.IO) { favoritesStore.load(SourceId.HYBRID) }
+                } else {
+                    mutated
                 }
+                val timestamps = favoritesStore.loadTimestampsSuspending(activeSource)
+                uiState.update { state ->
+                    state.copy(
+                        favorites = visibleFavorites,
+                        favoriteIds = visibleFavorites.map { favorite -> favorite.id }.toSet(),
+                        favoriteTimestamps = timestamps
+                    )
+                }
+                visibleFavorites
             }
             clearTrackDislikes(cleanTracks.filter { track -> areAllFavoriteTracks(updated, listOf(track)) })
             refreshForgottenFavorites()
@@ -340,18 +370,34 @@ internal class FavoritesController(
         val activeSource = uiState.value.interfaceSettings.activeSource
         likeAllJob = scope.launch {
             val copy = LevyraStrings.forCode(uiState.value.languageCode).likeAllCopy()
-            val addition = try {
+            val (addedTracks, visibleFavorites) = try {
                 favoriteMutationMutex.withLock {
-                    favoritesStore.addMissingFavorites(candidates).also { result ->
-                        val timestamps = favoritesStore.loadTimestampsSuspending(activeSource)
-                        uiState.update { state ->
-                            state.copy(
-                                favorites = result.favorites,
-                                favoriteIds = result.favorites.map { favorite -> favorite.id }.toSet(),
-                                favoriteTimestamps = timestamps
-                            )
-                        }
+                    val groups = if (activeSource == SourceId.HYBRID) {
+                        candidates.groupBy { it.sourceId() }.values.toList()
+                    } else {
+                        listOf(candidates)
                     }
+                    var latestFavorites = emptyList<Track>()
+                    val allAdded = ArrayList<Track>()
+                    for (group in groups) {
+                        val result = favoritesStore.addMissingFavorites(group)
+                        latestFavorites = result.favorites
+                        allAdded.addAll(result.added)
+                    }
+                    val visible = if (activeSource == SourceId.HYBRID) {
+                        withContext(Dispatchers.IO) { favoritesStore.load(SourceId.HYBRID) }
+                    } else {
+                        latestFavorites
+                    }
+                    val timestamps = favoritesStore.loadTimestampsSuspending(activeSource)
+                    uiState.update { state ->
+                        state.copy(
+                            favorites = visible,
+                            favoriteIds = visible.map { favorite -> favorite.id }.toSet(),
+                            favoriteTimestamps = timestamps
+                        )
+                    }
+                    allAdded to visible
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -360,23 +406,23 @@ internal class FavoritesController(
                 uiState.update { it.copy(offlineExportMessage = copy.failed) }
                 return@launch
             }
-            if (addition.added.isEmpty()) {
+            if (addedTracks.isEmpty()) {
                 uiState.update { it.copy(offlineExportMessage = copy.alreadyLiked) }
                 return@launch
             }
-            clearTrackDislikes(addition.added)
+            clearTrackDislikes(addedTracks)
             refreshForgottenFavorites()
             LevyraArtworkCache.preloadPriority(
                 application.applicationContext,
-                addition.favorites,
+                visibleFavorites,
                 6
             )
-            addition.added.forEach { track ->
+            addedTracks.forEach { track ->
                 recordSmartFavorite(track, true)
                 autoDownloadFavorite(track, true)
                 syncExternalFavorite(track, true)
             }
-            uiState.update { it.copy(offlineExportMessage = copy.liked(addition.added.size)) }
+            uiState.update { it.copy(offlineExportMessage = copy.liked(addedTracks.size)) }
         }
     }
 

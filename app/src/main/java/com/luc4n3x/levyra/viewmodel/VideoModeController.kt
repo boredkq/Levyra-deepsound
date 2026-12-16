@@ -20,6 +20,8 @@ import com.luc4n3x.levyra.domain.audioPartnerForAdaptiveRung
 import com.luc4n3x.levyra.domain.hasVideoPlaybackPayload
 import com.luc4n3x.levyra.domain.withSelectedVideoQuality
 import com.luc4n3x.levyra.feature.providers.LevyraProviderRouter
+import com.luc4n3x.levyra.feature.providers.isSoundCloudOriginTrack
+import com.luc4n3x.levyra.feature.providers.isYandexOriginTrack
 import com.luc4n3x.levyra.feature.radio.isLiveRadio
 import com.luc4n3x.levyra.player.LevyraPlayer
 import com.luc4n3x.levyra.player.isTransientNetworkFailure
@@ -246,24 +248,35 @@ internal class VideoModeController(
     suspend fun preferredVideoPlaybackTrack(track: Track): Track? =
         videoPlaybackSources(track).firstOrNull()
 
-    fun videoSourceKey(track: Track): String =
-        track.audioVideoId.trim()
+    fun videoSourceKey(track: Track): String {
+        if (isYandexOriginTrack(track) || isSoundCloudOriginTrack(track)) {
+            return track.id.trim().ifBlank { playbackIdentity(track) }
+        }
+        return track.audioVideoId.trim()
             .takeIf(YOUTUBE_PLAYABLE_VIDEO_ID::matches)
             .orEmpty()
             .ifBlank { PlaybackSourceIdentity.sourceVideoId(track) }
             .ifBlank { playbackIdentity(track) }
+    }
 
     fun videoSourceSeed(track: Track): Track =
         audioModeOrigin()?.takeIf { it.id == track.id } ?: track
 
-    private suspend fun videoSourceDiscovery(track: Track, key: String): VideoSourceDiscovery =
-        verifiedVideoIdentityCache[key]
-            ?: discoverVideoSources(track, PlaybackSourceIdentity.sourceVideoId(track)).also { found ->
+    private suspend fun videoSourceDiscovery(track: Track, key: String): VideoSourceDiscovery {
+        val sourceId = if (isYandexOriginTrack(track) || isSoundCloudOriginTrack(track)) {
+            ""
+        } else {
+            PlaybackSourceIdentity.sourceVideoId(track)
+        }
+        return verifiedVideoIdentityCache[key]
+            ?: discoverVideoSources(track, sourceId).also { found ->
                 if (found.ranked.isNotEmpty()) verifiedVideoIdentityCache[key] = found
             }
+    }
 
     private suspend fun videoPlaybackSources(track: Track, forceDiscovery: Boolean = false): List<Track> {
-        val sourceId = PlaybackSourceIdentity.sourceVideoId(track)
+        val nonYoutubeOrigin = isYandexOriginTrack(track) || isSoundCloudOriginTrack(track)
+        val sourceId = if (nonYoutubeOrigin) "" else PlaybackSourceIdentity.sourceVideoId(track)
         val key = videoSourceKey(track)
         val choice = videoSourceChoices.get(key)
         val ranked = if (choice != null && !forceDiscovery && !verifiedVideoIdentityCache.containsKey(key)) {
@@ -292,6 +305,7 @@ internal class VideoModeController(
         val webQuery = "${track.artist} $queryTitle official video".trim()
         return coroutineScope {
             val watch = async(Dispatchers.IO) {
+                if (sourceId.isBlank()) return@async null
                 withTimeoutOrNull(VIDEO_IDENTITY_LOOKUP_TIMEOUT_MS) {
                     repository.getWatchPlaylist(track, languageCode, limit = 3)
                 }
@@ -359,9 +373,15 @@ internal class VideoModeController(
                 if (!attempted.add(youtubeVideoId(source.videoUrl))) continue
                 val baseTrack = source.withPreservedAudioIdentity(track).forModeResolution()
                 try {
-                    return preserveNativeSampleClip(track, withContext(Dispatchers.IO) {
+                    val resolved = withContext(Dispatchers.IO) {
                         resolver.cached(baseTrack, true) ?: providerRouter.resolve(baseTrack, true)
-                    })
+                    }
+                    val preserved = if ((isYandexOriginTrack(track) || isSoundCloudOriginTrack(track)) && track.source.isNotBlank()) {
+                        resolved.copy(id = track.id, source = track.source)
+                    } else {
+                        resolved
+                    }
+                    return preserveNativeSampleClip(track, preserved)
                 } catch (error: Throwable) {
                     if (error is CancellationException || isTransientNetworkFailure(error)) throw error
                     resolver.invalidate(baseTrack, true)
@@ -446,10 +466,15 @@ internal fun Track.withVerifiedVideoCandidate(candidate: Track, sourceId: String
     val targetVideoTyped = videoType.contains("OMV", ignoreCase = true) ||
         videoType.contains("UGC", ignoreCase = true)
     if (!targetVideoTyped && videoId == sourceId.trim()) return null
+    val preservedAudioId = if (isYandexOriginTrack(this) || isSoundCloudOriginTrack(this)) {
+        ""
+    } else {
+        audioVideoId.ifBlank { sourceId }
+    }
     return copy(
         videoUrl = "https://www.youtube.com/watch?v=$videoId",
         counterpartVideoId = videoId,
         videoType = candidate.videoType,
-        audioVideoId = audioVideoId.ifBlank { sourceId }
+        audioVideoId = preservedAudioId
     )
 }

@@ -607,10 +607,20 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
             override suspend fun candidatePool(): List<MixLabCandidate> {
                 val current = _state.value
                 val activeSource = current.interfaceSettings.activeSource
+                val favorites = if (activeSource == SourceId.HYBRID) {
+                    current.favorites
+                } else {
+                    current.favorites.filter { it.sourceId() == activeSource }
+                }
+                val charts = if (activeSource == SourceId.HYBRID) {
+                    current.charts
+                } else {
+                    current.charts.filter { it.sourceId() == activeSource }
+                }
                 return MixLabCandidateSource.assemble(
-                    favorites = current.favorites.filter { it.sourceId() == activeSource },
+                    favorites = favorites,
                     homeSections = current.homeSections,
-                    charts = current.charts.filter { it.sourceId() == activeSource },
+                    charts = charts,
                     followedArtistsStore = followedArtistsStore,
                     listeningPulseStore = listeningPulseStore
                 )
@@ -621,8 +631,12 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
             override suspend fun canonicalSources(): List<Track> {
                 val current = _state.value
                 val activeSource = current.interfaceSettings.activeSource
-                return current.favorites.filter { it.sourceId() == activeSource } +
-                    current.charts.filter { it.sourceId() == activeSource }
+                return if (activeSource == SourceId.HYBRID) {
+                    current.favorites + current.charts
+                } else {
+                    current.favorites.filter { it.sourceId() == activeSource } +
+                        current.charts.filter { it.sourceId() == activeSource }
+                }
             }
 
             override suspend fun saveAsPlaylist(name: String, tracks: List<Track>): String {
@@ -826,6 +840,7 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
     private val relaySession = RelaySessionController(viewModelScope, application, preferences, relayBridge)
     val relayState: StateFlow<RelayState> = relaySession.state
     private var sourceLibraryJob: Job? = null
+    private var soundCloudFinderJob: Job? = null
     private val yandexConnectionLock = Any()
     @Volatile private var lastYandexConnectHandledAtMs: Long = 0L
     @Volatile private var lastYandexDisconnectHandledAtMs: Long = 0L
@@ -977,28 +992,35 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
             seed: Track,
             excludeIds: Set<String>,
             limit: Int
-        ): List<Track>? = when (_state.value.interfaceSettings.activeSource) {
-            com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> {
-                val seedId = seed.id
-                    .takeIf { it.startsWith("yandex:") || seed.source == "yandex_music" }
-                    ?.removePrefix("yandex:")
-                yandexMusicProvider.radioTracks(
-                    seedTrackId = seedId,
-                    excludeIds = excludeIds,
-                    limit = limit
-                )
+        ): List<Track>? {
+            val targetSource = when (val active = _state.value.interfaceSettings.activeSource) {
+                SourceId.HYBRID -> seed.sourceId()
+                else -> active
             }
-            com.luc4n3x.levyra.feature.source.SourceId.SOUNDCLOUD -> {
-                val seedId = seed.id
-                    .takeIf { it.startsWith("soundcloud:") || seed.source == "soundcloud" }
-                    ?.removePrefix("soundcloud:")
-                soundCloudProvider.radioTracks(
-                    seedTrackId = seedId,
-                    excludeIds = excludeIds,
-                    limit = limit
-                )
+            return when (targetSource) {
+                SourceId.YANDEX -> {
+                    val seedId = seed.id
+                        .takeIf { it.startsWith("yandex:") || seed.source == "yandex_music" }
+                        ?.removePrefix("yandex:")
+                    yandexMusicProvider.radioTracks(
+                        seedTrackId = seedId,
+                        excludeIds = excludeIds,
+                        limit = limit
+                    )
+                }
+                SourceId.SOUNDCLOUD -> {
+                    val seedId = seed.id
+                        .takeIf { it.startsWith("soundcloud:") || seed.source == "soundcloud" }
+                        ?.removePrefix("soundcloud:")
+                    soundCloudProvider.radioTracks(
+                        seedTrackId = seedId,
+                        excludeIds = excludeIds,
+                        limit = limit
+                    )
+                }
+                SourceId.YOUTUBE,
+                SourceId.HYBRID -> null
             }
-            com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE -> null
         }
 
         override suspend fun searchTracks(query: String, limit: Int): List<Track>? =
@@ -1385,20 +1407,48 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
                     SourceId.YANDEX -> yandexMusicProvider.loadHomeSections()
                     SourceId.SOUNDCLOUD -> soundCloudProvider.loadHomeSections()
                     SourceId.YOUTUBE -> null
+                    SourceId.HYBRID -> coroutineScope {
+                        val yandexDeferred = if (yandexMusicProvider.isAuthorized()) {
+                            async {
+                                runCatchingPreservingCancellation {
+                                    yandexMusicProvider.loadHomeSections()
+                                }.getOrDefault(emptyList())
+                            }
+                        } else {
+                            null
+                        }
+                        val soundCloudDeferred = async {
+                            runCatchingPreservingCancellation {
+                                soundCloudProvider.loadHomeSections()
+                            }.getOrDefault(emptyList())
+                        }
+                        val combined = yandexDeferred?.await().orEmpty() + soundCloudDeferred.await()
+                        combined.ifEmpty { null }
+                    }
                 }
 
             override suspend fun fetchCustomHomeAlbums(): List<AlbumHit>? =
-                if (_state.value.interfaceSettings.activeSource == SourceId.YANDEX) {
-                    yandexMusicProvider.loadNewReleaseAlbums()
-                } else {
-                    null
+                when (_state.value.interfaceSettings.activeSource) {
+                    SourceId.YANDEX -> yandexMusicProvider.loadNewReleaseAlbums()
+                    SourceId.HYBRID -> if (yandexMusicProvider.isAuthorized()) {
+                        yandexMusicProvider.loadNewReleaseAlbums()
+                    } else {
+                        null
+                    }
+                    SourceId.YOUTUBE,
+                    SourceId.SOUNDCLOUD -> null
                 }
 
             override suspend fun fetchCustomHomeArtists(): List<ArtistHit>? =
-                if (_state.value.interfaceSettings.activeSource == SourceId.YANDEX) {
-                    yandexMusicProvider.loadHomeArtists()
-                } else {
-                    null
+                when (_state.value.interfaceSettings.activeSource) {
+                    SourceId.YANDEX -> yandexMusicProvider.loadHomeArtists()
+                    SourceId.HYBRID -> if (yandexMusicProvider.isAuthorized()) {
+                        yandexMusicProvider.loadHomeArtists()
+                    } else {
+                        null
+                    }
+                    SourceId.YOUTUBE,
+                    SourceId.SOUNDCLOUD -> null
                 }
         }
     )
@@ -2068,7 +2118,8 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
     private var coldStartRefreshJob: Job? = null
 
     private fun scheduleColdStartRefresh(initialTracks: List<Track>) {
-        if (_state.value.interfaceSettings.activeSource == SourceId.YANDEX) {
+        val startupSource = _state.value.interfaceSettings.activeSource
+        if (startupSource == SourceId.YANDEX) {
             coldStartRefreshJob?.cancel()
             onActiveSourceChanged(SourceId.YANDEX)
             val coldStartJob = SupervisorJob(viewModelScope.coroutineContext[Job])
@@ -2093,6 +2144,41 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
         val coldStartJob = SupervisorJob(viewModelScope.coroutineContext[Job])
         coldStartRefreshJob = coldStartJob
         val coldStartScope = viewModelScope + coldStartJob
+
+        if (startupSource == SourceId.HYBRID) {
+            onActiveSourceChanged(SourceId.HYBRID, preserveCachedFeed = true)
+            coldStartScope.launch(Dispatchers.IO) {
+                delay(playbackWarmPlan.delayMs)
+                awaitHomeUiIdle(startupPlan)
+                resolver.warmNetwork()
+                if (!playbackPlan.lowRam && !playbackPlan.powerConstrained) {
+                    resolver.warmPlaybackSecurity()
+                }
+                val hot = (orbitSeed.take(1) + initialTracks.take(playbackWarmPlan.trackCount))
+                    .filter { it.id.isNotBlank() || it.videoUrl.isNotBlank() || it.title.isNotBlank() }
+                    .distinctBy { playbackIdentity(it) }
+                    .take(playbackWarmPlan.trackCount)
+                warmTracks(
+                    tracks = hot,
+                    concurrency = playbackWarmPlan.concurrency,
+                    delayStepMs = playbackPlan.staggerMs,
+                    prime = true,
+                    respectHomeScroll = true
+                )
+            }
+            coldStartScope.launch {
+                delay(startupPlan.homeFeedStartDelayMs)
+                homeFeed.homeFeedJob?.join()
+                homeFeed.refreshHomeResonanceIfStale()
+                homeFeed.refreshAppleTrendingQuickPicks()
+            }
+            coldStartScope.launch {
+                delay(3_200L)
+                awaitHomeUiIdle(startupPlan)
+                checkForUpdates(silent = true)
+            }
+            return
+        }
 
         coldStartScope.launch(Dispatchers.IO) {
             delay(playbackWarmPlan.delayMs)
@@ -2177,7 +2263,8 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         radarJob?.cancel()
-        if (_state.value.interfaceSettings.activeSource == SourceId.YANDEX) {
+        val activeSource = _state.value.interfaceSettings.activeSource
+        if (activeSource == SourceId.YANDEX) {
             radarJob = viewModelScope.launch {
                 if (deferUntilHomeIdle) awaitHomeUiIdle(homeStartupWorkPlan())
                 val entries = runCatchingPreservingCancellation {
@@ -2195,22 +2282,35 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
+        val isHybridWithYandex = activeSource == SourceId.HYBRID && yandexMusicProvider.isAuthorized()
         val followed = _state.value.followedArtists
-        if (followed.isEmpty()) {
+        if (followed.isEmpty() && !isHybridWithYandex) {
             _state.update { it.copy(releaseRadar = emptyList(), similarArtists = emptyList()) }
             return
         }
         radarJob = viewModelScope.launch {
+            val startupPlan = homeStartupWorkPlan()
+            val yandexDeferred = if (isHybridWithYandex) {
+                async {
+                    if (deferUntilHomeIdle) awaitHomeUiIdle(startupPlan)
+                    runCatchingPreservingCancellation {
+                        yandexMusicProvider.loadReleaseRadarEntries()
+                    }.onFailure { error ->
+                        Timber.w(error, "Yandex release radar refresh failed in hybrid mode")
+                    }.getOrDefault(emptyList())
+                }
+            } else {
+                null
+            }
             val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val entries = mutableListOf<ReleaseRadarEntry>()
             val similar = LinkedHashMap<String, com.luc4n3x.levyra.domain.ArtistHit>()
-            val startupPlan = homeStartupWorkPlan()
             val artistLimit = if (deferUntilHomeIdle) startupPlan.releaseRadarArtistCount else 8
             val releaseLimit = if (deferUntilHomeIdle) startupPlan.releasesPerArtist else 8
             followed.take(artistLimit).forEach { artist ->
                 if (deferUntilHomeIdle) awaitHomeUiIdle(startupPlan)
                 val profile = runCatching { artistRepository.profile(artist.browseId, artist.name) }.getOrNull() ?: return@forEach
-                if (!isActive) return@launch
+                if (!isActive || _state.value.interfaceSettings.activeSource != activeSource) return@launch
                 (profile.albums + profile.singles).take(releaseLimit).forEach { release ->
                     val year = release.year.toIntOrNull()
                     entries += ReleaseRadarEntry(
@@ -2227,13 +2327,16 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             }
+            val yandexEntries = yandexDeferred?.await().orEmpty()
+            if (!isActive || _state.value.interfaceSettings.activeSource != activeSource) return@launch
             if (deferUntilHomeIdle) awaitHomeUiIdle()
-            val sorted = entries
+            val sorted = (entries + yandexEntries)
                 .distinctBy { it.release.browseId.ifBlank { "${it.artistName}|${it.release.title}" } }
                 .sortedByDescending { it.release.year.toIntOrNull() ?: 0 }
                 .take(20)
             val similarArtists = similar.values.take(12).toList()
             _state.update { current ->
+                if (current.interfaceSettings.activeSource != activeSource) return@update current
                 val nextRadar = sorted.ifEmpty { current.releaseRadar }
                 val nextSimilarArtists = similarArtists.ifEmpty { current.similarArtists }
                 if (current.releaseRadar == nextRadar && current.similarArtists == nextSimilarArtists) current
@@ -3083,8 +3186,13 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     val baseTrack = audioModeSource(track)?.forModeResolution()
                         ?: throw IllegalStateException("Nessuna sorgente YouTube riproducibile per ${track.title}")
+                    val useDirectProvider = isNonYoutubeAudioTrack(baseTrack)
                     preserveNativeSampleClip(track, withContext(Dispatchers.IO) {
-                        resolver.cached(baseTrack, false) ?: providerRouter.resolve(baseTrack, false)
+                        if (useDirectProvider) {
+                            providerRouter.resolve(baseTrack, false)
+                        } else {
+                            resolver.cached(baseTrack, false) ?: providerRouter.resolve(baseTrack, false)
+                        }
                     })
                 }
                 if (!isActive || transitionId != streamTransitionId) return@launch
@@ -3266,8 +3374,26 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun audioModeSource(track: Track): Track? =
-        audioPlaybackTrack(audioModeOrigin?.takeIf { it.id == track.id } ?: track)
+    private fun isNonYoutubeAudioTrack(track: Track): Boolean =
+        track.id.startsWith("yandex:") ||
+            track.source == "yandex_music" ||
+            track.id.startsWith("soundcloud:") ||
+            track.source == "soundcloud"
+
+    private fun audioModeSource(track: Track): Track? {
+        val origin = audioModeOrigin?.takeIf { it.id == track.id } ?: track
+        if (isNonYoutubeAudioTrack(origin)) {
+            return origin.copy(
+                videoUrl = "",
+                counterpartVideoId = "",
+                videoType = "",
+                audioVideoId = "",
+                videoStreamUrl = "",
+                playbackManifest = null
+            )
+        }
+        return audioPlaybackTrack(origin)
+    }
 
     private fun audioPlaybackTrack(track: Track): Track? {
         val preference = _state.value.interfaceSettings.musicVideoPreference
@@ -3303,6 +3429,7 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
     private fun prefetchAlternateMode(track: Track, activeVideoMode: Boolean) {
         alternateModePrefetchJob?.cancel()
         if (track.source.equals("Offline", true)) return
+        if (activeVideoMode && isNonYoutubeAudioTrack(track)) return
         alternateModePrefetchJob = viewModelScope.launch(Dispatchers.IO) {
             val targetVideoMode = !activeVideoMode
             val selectedSource = if (targetVideoMode) videoController.preferredVideoPlaybackTrack(track) else audioModeSource(track)
@@ -3317,6 +3444,132 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
                     .onFailure { Timber.d(it, "alternate audio warmup skipped") }
             }
         }
+    }
+
+    private fun cleanSoundCloudFinderQuery(track: Track): String {
+        val noiseRegex = Regex(
+            pattern = """[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyric\s*video|clean\s*(?:version|edit)?|radio\s*edit|censored)\s*[\)\]\}]""",
+            option = RegexOption.IGNORE_CASE
+        )
+        val whitespaceRegex = Regex("""\s+""")
+        val cleanTitle = track.title
+            .replace(noiseRegex, " ")
+            .replace(whitespaceRegex, " ")
+            .trim()
+            .ifBlank { track.title.trim() }
+        return "${track.artist.trim()} $cleanTitle".trim()
+    }
+
+    fun openSoundCloudFinder(track: Track? = null) {
+        val target = track ?: _state.value.currentTrack ?: return
+        val initialQuery = cleanSoundCloudFinderQuery(target)
+        _state.update {
+            it.copy(
+                soundCloudFinder = SoundCloudFinderState(
+                    visible = true,
+                    sourceTrack = target,
+                    query = initialQuery,
+                    loading = true,
+                    results = emptyList(),
+                    error = null
+                )
+            )
+        }
+        searchSoundCloudFinder(initialQuery)
+    }
+
+    fun searchSoundCloudFinder(query: String) {
+        val cleanQuery = query.trim()
+        soundCloudFinderJob?.cancel()
+        if (cleanQuery.isEmpty()) {
+            _state.update {
+                it.copy(
+                    soundCloudFinder = it.soundCloudFinder.copy(
+                        query = query,
+                        loading = false,
+                        results = emptyList(),
+                        error = null
+                    )
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                soundCloudFinder = it.soundCloudFinder.copy(
+                    query = query,
+                    loading = true,
+                    error = null
+                )
+            )
+        }
+        soundCloudFinderJob = viewModelScope.launch {
+            val outcome = runCatchingPreservingCancellation {
+                withContext(Dispatchers.IO) {
+                    soundCloudProvider.searchTracks(cleanQuery, limit = 20)
+                }
+            }
+            if (!isActive) return@launch
+            outcome.fold(
+                onSuccess = { results ->
+                    _state.update { state ->
+                        if (!state.soundCloudFinder.visible || state.soundCloudFinder.query.trim() != cleanQuery) {
+                            state
+                        } else {
+                            state.copy(
+                                soundCloudFinder = state.soundCloudFinder.copy(
+                                    loading = false,
+                                    results = results,
+                                    error = if (results.isEmpty()) "Ничего не найдено в SoundCloud" else null
+                                )
+                            )
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    Timber.w(error, "SoundCloud finder search failed for %s", cleanQuery)
+                    _state.update { state ->
+                        if (!state.soundCloudFinder.visible || state.soundCloudFinder.query.trim() != cleanQuery) {
+                            state
+                        } else {
+                            state.copy(
+                                soundCloudFinder = state.soundCloudFinder.copy(
+                                    loading = false,
+                                    results = emptyList(),
+                                    error = error.message?.takeIf { it.isNotBlank() }
+                                        ?: "Не удалось выполнить поиск в SoundCloud"
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    fun closeSoundCloudFinder() {
+        soundCloudFinderJob?.cancel()
+        soundCloudFinderJob = null
+        _state.update { it.copy(soundCloudFinder = SoundCloudFinderState()) }
+    }
+
+    fun playSoundCloudFinderTrack(track: Track, preservePosition: Boolean = false) {
+        val resumePosMs = if (preservePosition) {
+            val currentPos = player.positionMs.coerceAtLeast(0L)
+            if (track.durationMs > 0L) {
+                currentPos.coerceAtMost((track.durationMs - 4_000L).coerceAtLeast(0L))
+            } else {
+                currentPos
+            }
+        } else {
+            0L
+        }
+        closeSoundCloudFinder()
+        if (_state.value.isVideoMode || _state.value.pendingVideoMode != null) {
+            _state.update { it.copy(isVideoMode = false, pendingVideoMode = null) }
+        }
+        pendingSeekMs = resumePosMs
+        playAudioFrom(listOf(track), track, startPositionMs = resumePosMs)
     }
 
     fun toggleAudioNormalization() = playbackPreferences.toggleAudioNormalization()
@@ -4294,8 +4547,9 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
     fun onYandexAccountConnected() {
         val now = SystemClock.elapsedRealtime()
         val shouldProceed = synchronized(yandexConnectionLock) {
+            val active = _state.value.interfaceSettings.activeSource
             val duplicate = now - lastYandexConnectHandledAtMs < 1_500L &&
-                _state.value.interfaceSettings.activeSource == SourceId.YANDEX
+                (active == SourceId.HYBRID || active == SourceId.YANDEX)
             if (duplicate) {
                 false
             } else {
@@ -4310,18 +4564,26 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
             if (current.youtubeMusicIntroPending) current.copy(youtubeMusicIntroPending = false) else current
         }
         val currentSettings = _state.value.interfaceSettings
-        if (currentSettings.activeSource != SourceId.YANDEX) {
-            setInterfaceSettings(currentSettings.copy(activeSource = SourceId.YANDEX))
-        } else {
-            onActiveSourceChanged(SourceId.YANDEX)
+        when (currentSettings.activeSource) {
+            SourceId.YOUTUBE -> {
+                setInterfaceSettings(currentSettings.copy(activeSource = SourceId.HYBRID))
+            }
+            SourceId.HYBRID,
+            SourceId.YANDEX -> {
+                onActiveSourceChanged(currentSettings.activeSource)
+            }
+            SourceId.SOUNDCLOUD -> {
+                setInterfaceSettings(currentSettings.copy(activeSource = SourceId.HYBRID))
+            }
         }
     }
 
     fun onYandexAccountDisconnected() {
         val now = SystemClock.elapsedRealtime()
         val shouldProceed = synchronized(yandexConnectionLock) {
+            val active = _state.value.interfaceSettings.activeSource
             val duplicate = now - lastYandexDisconnectHandledAtMs < 1_500L &&
-                _state.value.interfaceSettings.activeSource != SourceId.YANDEX
+                active != SourceId.YANDEX && active != SourceId.HYBRID
             if (duplicate) {
                 false
             } else {
@@ -4333,8 +4595,14 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
         if (!shouldProceed) return
         yandexMusicProvider.invalidateCaches()
         val currentSettings = _state.value.interfaceSettings
-        if (currentSettings.activeSource == SourceId.YANDEX) {
-            setInterfaceSettings(currentSettings.copy(activeSource = SourceId.YOUTUBE))
+        when (currentSettings.activeSource) {
+            SourceId.YANDEX -> {
+                setInterfaceSettings(currentSettings.copy(activeSource = SourceId.YOUTUBE))
+            }
+            SourceId.HYBRID -> {
+                onActiveSourceChanged(SourceId.HYBRID)
+            }
+            else -> Unit
         }
     }
 
@@ -4356,9 +4624,10 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
      * `state.favorites`/`state.playlists`, so swapping them here switches the whole UI with no
      * layout change. Yandex is read-only this milestone (see [isLocalLibraryWritable]).
      */
-    private fun onActiveSourceChanged(source: SourceId) {
+    private fun onActiveSourceChanged(source: SourceId, preserveCachedFeed: Boolean = false) {
         sourceLibraryJob?.cancel()
         cancelCrossSourceFeedJobs()
+        searchController.engine.reset()
         sourceLibraryJob = viewModelScope.launch {
             when (source) {
                 SourceId.YANDEX -> {
@@ -4443,6 +4712,92 @@ class LevyraViewModel(application: Application) : AndroidViewModel(application) 
                     }.getOrDefault(emptyList())
                     if (_state.value.interfaceSettings.activeSource != SourceId.YANDEX) return@launch
                     personalOrbit.refreshOrbitForActiveSource(orbitDiscovery)
+                }
+                SourceId.HYBRID -> {
+                    yandexMusicProvider.invalidateCaches()
+                    val cachedFavorites = withContext(Dispatchers.IO) { favoritesStore.load(SourceId.HYBRID) }
+                    val cachedTimestamps = withContext(Dispatchers.IO) {
+                        favoritesStore.loadTimestampsSuspending(SourceId.HYBRID)
+                    }
+                    val cachedPlaylists = playlistStore.loadAll(SourceId.HYBRID)
+                    val playlistTags = playlistStore.allTags()
+                    if (_state.value.interfaceSettings.activeSource != SourceId.HYBRID) return@launch
+                    _state.update {
+                        it.copy(
+                            favorites = cachedFavorites,
+                            favoriteIds = cachedFavorites.map { track -> track.id }.toSet(),
+                            favoriteTimestamps = cachedTimestamps,
+                            playlists = cachedPlaylists,
+                            playlistTags = playlistTags,
+                            quickPickSeeds = it.quickPickSeeds.ifEmpty {
+                                LevyraStartupCatalog.quickPickSeeds(it.languageCode)
+                            },
+                            homeSections = if (preserveCachedFeed) it.homeSections else emptyList(),
+                            homeAlbums = if (preserveCachedFeed) it.homeAlbums else emptyList(),
+                            homeAlbumsLoading = if (preserveCachedFeed) it.homeAlbums.isEmpty() else true,
+                            homeArtists = if (preserveCachedFeed) it.homeArtists else emptyList(),
+                            homeArtistsLoading = if (preserveCachedFeed) it.homeArtists.isEmpty() else true,
+                            charts = if (preserveCachedFeed) it.charts else emptyList(),
+                            isLoadingCharts = if (preserveCachedFeed) it.charts.isEmpty() else true,
+                            releaseRadar = if (preserveCachedFeed) it.releaseRadar else emptyList(),
+                            similarSongs = if (preserveCachedFeed) it.similarSongs else emptyList(),
+                            similarSongsLoading = false,
+                            personalOrbitTracks = if (preserveCachedFeed) it.personalOrbitTracks else emptyList(),
+                            tracks = if (preserveCachedFeed) it.tracks else emptyList()
+                        )
+                    }
+                    favoritesController.refreshForgottenFavorites()
+                    favoritesController.observeFavoriteStore()
+                    personalOrbit.refreshOrbitForActiveSource()
+
+                    homeFeed.loadHomeFeed(deferUntilHomeIdle = false)
+                    homeFeed.refreshHomeArtists()
+                    loadCharts(_state.value.selectedChartId)
+                    loadReleaseRadar(deferUntilHomeIdle = true)
+
+                    if (yandexMusicProvider.isAuthorized()) {
+                        val library = runCatchingPreservingCancellation {
+                            yandexMusicProvider.loadLibrary()
+                        }.onFailure { error ->
+                            Timber.w(error, "Yandex library load failed in hybrid mode")
+                        }.getOrNull()
+                        if (_state.value.interfaceSettings.activeSource != SourceId.HYBRID) return@launch
+
+                        if (library != null) {
+                            if (library.favorites.isNotEmpty()) {
+                                withContext(Dispatchers.IO) {
+                                    favoritesStore.saveForSource(SourceId.YANDEX, library.favorites)
+                                }
+                            }
+                            val mergedFavorites = withContext(Dispatchers.IO) {
+                                favoritesStore.load(SourceId.HYBRID)
+                            }
+                            val mergedTimestamps = withContext(Dispatchers.IO) {
+                                favoritesStore.loadTimestampsSuspending(SourceId.HYBRID)
+                            }
+                            val localPlaylists = playlistStore.loadAll(SourceId.HYBRID)
+                            val mergedPlaylists = (localPlaylists + library.playlists).distinctBy { it.id }
+                            if (_state.value.interfaceSettings.activeSource != SourceId.HYBRID) return@launch
+                            _state.update {
+                                it.copy(
+                                    favorites = mergedFavorites,
+                                    favoriteIds = mergedFavorites.map { track -> track.id }.toSet(),
+                                    favoriteTimestamps = mergedTimestamps,
+                                    playlists = mergedPlaylists
+                                )
+                            }
+                            favoritesController.refreshForgottenFavorites()
+
+                            val orbitDiscovery = runCatchingPreservingCancellation {
+                                yandexMusicProvider.loadOrbitDiscoveryTracks(
+                                    seedTracks = library.favorites.take(5),
+                                    limit = 24
+                                )
+                            }.getOrDefault(emptyList())
+                            if (_state.value.interfaceSettings.activeSource != SourceId.HYBRID) return@launch
+                            personalOrbit.refreshOrbitForActiveSource(orbitDiscovery)
+                        }
+                    }
                 }
                 SourceId.SOUNDCLOUD,
                 SourceId.YOUTUBE -> {

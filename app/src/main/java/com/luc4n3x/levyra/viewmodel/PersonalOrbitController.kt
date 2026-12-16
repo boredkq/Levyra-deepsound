@@ -39,7 +39,8 @@ internal class PersonalOrbitController(
     private var smartOrbitApplied = false
     @Volatile private var smartOrbitAppliedSource: SourceId? = null
 
-    private fun Track.matchesSource(source: SourceId): Boolean = sourceId() == source
+    private fun Track.matchesSource(source: SourceId): Boolean =
+        source == SourceId.HYBRID || sourceId() == source
 
     suspend fun reloadPool() {
         smartOrbitMutex.withLock { smartOrbitPool = smartOrbitStore.load() }
@@ -55,7 +56,8 @@ internal class PersonalOrbitController(
         if (matchingRelated.isEmpty()) return
         scope.launch(Dispatchers.IO) {
             recordRelated(seed, matchingRelated)
-            if (uiState.value.interfaceSettings.activeSource == seedSource) {
+            val activeSource = uiState.value.interfaceSettings.activeSource
+            if (activeSource == SourceId.HYBRID || activeSource == seedSource) {
                 refreshSmartOrbit()
             }
         }

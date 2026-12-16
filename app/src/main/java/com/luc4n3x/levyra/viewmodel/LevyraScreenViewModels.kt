@@ -695,6 +695,11 @@ class PlayerViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::pla
     fun setReactiveAuraPreset(preset: ReactiveAuraPreset) = root.setReactiveAuraPreset(preset)
     fun setReactiveAuraIntensity(intensity: Int) = root.setReactiveAuraIntensity(intensity)
     fun setPlayerVolumeBar(visible: Boolean) = root.setPlayerVolumeBar(visible)
+    fun openSoundCloudFinder(track: Track? = null) = root.openSoundCloudFinder(track)
+    fun searchSoundCloudFinder(query: String) = root.searchSoundCloudFinder(query)
+    fun closeSoundCloudFinder() = root.closeSoundCloudFinder()
+    fun playSoundCloudFinderTrack(track: Track, preservePosition: Boolean = false) =
+        root.playSoundCloudFinderTrack(track, preservePosition)
 }
 
 class LevyraScreenViewModelFactory internal constructor(
@@ -731,7 +736,11 @@ internal fun buildStableHomeRenderSnapshot(
     freezeContent: Boolean,
     source: YoutubeMusicHomeSource = YoutubeMusicHomeSource.Standard
 ): HomeRenderSnapshot {
-    val effectiveSource = if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+    val activeSource = state.interfaceSettings.activeSource
+    val effectiveSource = if (
+        activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE ||
+        activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
+    ) {
         source
     } else {
         YoutubeMusicHomeSource.Standard
@@ -743,18 +752,26 @@ internal fun buildStableHomeRenderSnapshot(
     } else {
         sourcedState
     }
+    val orbitPending = effectiveSource == YoutubeMusicHomeSource.Pending &&
+        activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE
     return buildHomeRenderSnapshot(visibleState, previous)
-        .copy(orbitPending = effectiveSource == YoutubeMusicHomeSource.Pending, sourceKey = sourceKey)
+        .copy(orbitPending = orbitPending, sourceKey = sourceKey)
 }
 
 internal fun buildHomeRenderSnapshot(state: LevyraUiState, source: YoutubeMusicHomeSource): HomeRenderSnapshot {
-    val effectiveSource = if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+    val activeSource = state.interfaceSettings.activeSource
+    val effectiveSource = if (
+        activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE ||
+        activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
+    ) {
         source
     } else {
         YoutubeMusicHomeSource.Standard
     }
+    val orbitPending = effectiveSource == YoutubeMusicHomeSource.Pending &&
+        activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE
     return buildHomeRenderSnapshot(state.withYoutubeMusicHome(effectiveSource))
-        .copy(orbitPending = effectiveSource == YoutubeMusicHomeSource.Pending, sourceKey = homeSourceKey(effectiveSource))
+        .copy(orbitPending = orbitPending, sourceKey = homeSourceKey(effectiveSource))
 }
 
 private fun homeSourceKey(source: YoutubeMusicHomeSource): String = when (source) {
@@ -775,15 +792,41 @@ private fun onlyUpgradesPlaceholderArtwork(previous: List<Track>, current: List<
 }
 
 internal fun LevyraUiState.withYoutubeMusicHome(source: YoutubeMusicHomeSource): LevyraUiState {
-    if (interfaceSettings.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) return this
+    val activeSource = interfaceSettings.activeSource
+    if (
+        activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE &&
+        activeSource != com.luc4n3x.levyra.feature.source.SourceId.HYBRID
+    ) return this
+    val isHybrid = activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
     return when (source) {
         YoutubeMusicHomeSource.Standard -> this
-        YoutubeMusicHomeSource.Pending -> if (personalOrbitTracks.isEmpty()) this else copy(personalOrbitTracks = emptyList())
-        is YoutubeMusicHomeSource.Ready -> copy(
-            personalOrbitTracks = mergeYoutubeMusicOrbit(recentListens, source.home, personalOrbitTracks),
-            homeSections = source.home.sections.ifEmpty { homeSections },
-            homeAlbums = source.home.albums.ifEmpty { homeAlbums }
-        )
+        YoutubeMusicHomeSource.Pending -> if (isHybrid || personalOrbitTracks.isEmpty()) this else copy(personalOrbitTracks = emptyList())
+        is YoutubeMusicHomeSource.Ready -> {
+            val ytmOrbit = mergeYoutubeMusicOrbit(recentListens, source.home, personalOrbitTracks)
+            val mergedOrbit = if (isHybrid) {
+                (personalOrbitTracks + ytmOrbit)
+                    .distinctBy(LevyraPersonalOrbit::identityKey)
+                    .take(LevyraPersonalOrbit.DISPLAY_LIMIT)
+            } else {
+                ytmOrbit
+            }
+            val mergedSections = if (isHybrid) {
+                (homeSections + source.home.sections)
+                    .distinctBy { it.title.trim().lowercase(Locale.ROOT) }
+            } else {
+                source.home.sections.ifEmpty { homeSections }
+            }
+            val mergedAlbums = if (isHybrid) {
+                deduplicateHomeAlbums(homeAlbums + source.home.albums)
+            } else {
+                source.home.albums.ifEmpty { homeAlbums }
+            }
+            copy(
+                personalOrbitTracks = mergedOrbit,
+                homeSections = mergedSections,
+                homeAlbums = mergedAlbums
+            )
+        }
     }
 }
 
@@ -1106,7 +1149,9 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
         similarArtistCount = input.similarArtists.size,
         hasCurrentTrack = input.currentTrack != null
     )
-    val resonanceTracks = if (input.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+    val supportsResonance = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE ||
+        input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
+    val resonanceTracks = if (!supportsResonance) {
         emptyList()
     } else {
         input.cachedResonanceTracks.ifEmpty { buildHomeResonanceTracks(input) }
@@ -1261,7 +1306,10 @@ private fun buildQuickPicks(input: HomeDerivedInput): HomeSection? {
 }
 
 private fun buildHomeResonanceTracks(input: HomeDerivedInput): List<Track> {
-    if (input.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) return emptyList()
+    if (
+        input.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE &&
+        input.activeSource != com.luc4n3x.levyra.feature.source.SourceId.HYBRID
+    ) return emptyList()
     val directCommentedSectionTracks = input.homeSections
         .filter { isHomeResonanceSectionTitle(it.title, input.languageCode) }
         .flatMap { it.tracks }
@@ -1293,7 +1341,7 @@ internal fun buildHomeResonanceTracks(state: LevyraUiState): List<Track> {
 }
 
 private fun buildHomeArtistRefreshFingerprint(input: HomeDerivedInput): String {
-    val isYandex = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
+    val activeSource = input.activeSource
     val tracks = sequence {
         yieldAll(input.recentListens)
         yieldAll(input.personalOrbitTracks)
@@ -1305,32 +1353,53 @@ private fun buildHomeArtistRefreshFingerprint(input: HomeDerivedInput): String {
     return buildString {
         append(input.languageCode)
         append('|')
-        append(input.activeSource.name)
+        append(activeSource.name)
         append('|')
-        if (isYandex) {
-            append(
-                tracks
-                    .filter { isYandexOwnedTrack(it) && it.artist.isNotBlank() }
-                    .distinctBy { track ->
-                        track.artistBrowseIds.firstOrNull().orEmpty()
-                            .ifBlank { track.artist.trim() }
-                            .lowercase(Locale.ROOT)
-                    }
-                    .take(48)
-                    .joinToString(",") { track ->
-                        "${track.artist.trim()}:${track.artistBrowseIds.firstOrNull().orEmpty()}"
-                    }
-            )
-        } else {
-            append(
-                tracks
-                    .filter { it.artistBrowseIds.firstOrNull().orEmpty().isNotBlank() }
-                    .distinctBy { it.artistBrowseIds.first().lowercase() }
-                    .take(48)
-                    .joinToString(",") { track ->
-                        "${track.artist}:${track.artistBrowseIds.first()}"
-                    }
-            )
+        when (activeSource) {
+            com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> {
+                append(
+                    tracks
+                        .filter { isYandexOwnedTrack(it) && it.artist.isNotBlank() }
+                        .distinctBy { track ->
+                            track.artistBrowseIds.firstOrNull().orEmpty()
+                                .ifBlank { track.artist.trim() }
+                                .lowercase(Locale.ROOT)
+                        }
+                        .take(48)
+                        .joinToString(",") { track ->
+                            "${track.artist.trim()}:${track.artistBrowseIds.firstOrNull().orEmpty()}"
+                        }
+                )
+            }
+            com.luc4n3x.levyra.feature.source.SourceId.HYBRID -> {
+                append(
+                    tracks
+                        .filter { track ->
+                            track.artistBrowseIds.firstOrNull().orEmpty().isNotBlank() ||
+                                (isYandexOwnedTrack(track) && track.artist.isNotBlank())
+                        }
+                        .distinctBy { track ->
+                            track.artistBrowseIds.firstOrNull().orEmpty()
+                                .ifBlank { track.artist.trim() }
+                                .lowercase(Locale.ROOT)
+                        }
+                        .take(48)
+                        .joinToString(",") { track ->
+                            "${track.artist.trim()}:${track.artistBrowseIds.firstOrNull().orEmpty()}"
+                        }
+                )
+            }
+            else -> {
+                append(
+                    tracks
+                        .filter { it.artistBrowseIds.firstOrNull().orEmpty().isNotBlank() }
+                        .distinctBy { it.artistBrowseIds.first().lowercase() }
+                        .take(48)
+                        .joinToString(",") { track ->
+                            "${track.artist}:${track.artistBrowseIds.first()}"
+                        }
+                )
+            }
         }
     }
 }
@@ -1801,7 +1870,8 @@ internal data class PlayerProjection(
     val recommendationFeedback: RecommendationFeedback,
     val canPlaySimilarSongNow: Boolean,
     val canQueueSimilarSong: Boolean,
-    val playlists: List<Playlist>
+    val playlists: List<Playlist>,
+    val soundCloudFinder: SoundCloudFinderState
 )
 
 internal fun playerProjection(state: LevyraUiState): PlayerProjection = PlayerProjection(
@@ -1843,5 +1913,6 @@ internal fun playerProjection(state: LevyraUiState): PlayerProjection = PlayerPr
     recommendationFeedback = state.recommendationFeedback,
     canPlaySimilarSongNow = !state.jam.isActive || state.jam.canControlPlayback,
     canQueueSimilarSong = !state.jam.isActive || state.jam.canAddTracks,
-    playlists = state.playlists
+    playlists = state.playlists,
+    soundCloudFinder = state.soundCloudFinder
 )

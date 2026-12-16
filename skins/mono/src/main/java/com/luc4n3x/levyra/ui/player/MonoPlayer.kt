@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -123,7 +124,8 @@ internal class MonoPlayerActions(
     val onShare: () -> Unit,
     val onQueue: () -> Unit,
     val onLyrics: () -> Unit,
-    val similar: (@Composable (Track) -> Unit)?
+    val similar: (@Composable (Track) -> Unit)?,
+    val onSoundCloud: (() -> Unit)? = null
 )
 
 private val MonoHeroCorner = 10.dp
@@ -437,6 +439,9 @@ private fun MonoSecondaryRow(actions: MonoPlayerActions, modifier: Modifier = Mo
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         MonoQuietKey(PlayerIcons.output, strings.systemPlayerCopy().outputTitle, false, actions.onOutput)
         MonoQuietKey(PlayerIcons.sleepTimer, strings.sleepTimer, actions.sleepActive, actions.onSleepTimer)
+        actions.onSoundCloud?.let { onSoundCloud ->
+            MonoQuietKey(Icons.Rounded.Cloud, "SoundCloud", false, onSoundCloud)
+        }
         MonoQuietKey(PlayerIcons.share, strings.share, false, actions.onShare)
         MonoQuietKey(PlayerIcons.queue, strings.queue, false, actions.onQueue)
     }

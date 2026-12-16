@@ -66,6 +66,7 @@ class PlaylistStore(context: Context) {
                         SourceId.YANDEX -> entity.id.startsWith("yandex:")
                         SourceId.SOUNDCLOUD -> entity.id.startsWith("soundcloud:")
                         SourceId.YOUTUBE -> !entity.id.startsWith("yandex:") && !entity.id.startsWith("soundcloud:")
+                        SourceId.HYBRID -> true
                     }
                 }
                 .map { entity ->
@@ -261,7 +262,7 @@ class PlaylistStore(context: Context) {
         val id = when (source) {
             SourceId.YANDEX -> "yandex:playlist:$rawUuid"
             SourceId.SOUNDCLOUD -> "soundcloud:playlist:$rawUuid"
-            SourceId.YOUTUBE -> rawUuid
+            SourceId.YOUTUBE, SourceId.HYBRID -> rawUuid
         }
         val cover = firstTrack?.largeThumbnailUrl?.ifBlank { firstTrack.thumbnailUrl }.orEmpty()
         dao.createPlaylistWithTracks(
@@ -301,7 +302,7 @@ class PlaylistStore(context: Context) {
         val id = playlistId ?: when (source) {
             SourceId.YANDEX -> "yandex:playlist:$rawUuid"
             SourceId.SOUNDCLOUD -> "soundcloud:playlist:$rawUuid"
-            SourceId.YOUTUBE -> rawUuid
+            SourceId.YOUTUBE, SourceId.HYBRID -> rawUuid
         }
         val cleanName = name.trim().ifBlank { "Playlist" }
         val cover = cleanTracks.firstNotNullOfOrNull { track ->

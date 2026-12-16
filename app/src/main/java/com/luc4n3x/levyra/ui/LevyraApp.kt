@@ -2702,7 +2702,8 @@ fun LevyraApp(
                                             com.luc4n3x.levyra.ui.youtubemusic.youtubeMusicShelfAlbums(library, youtubeMusicCreatedLabel)
                                         }.orEmpty()
                                     }
-                                    val isYoutubeHomeSource = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE
+                                    val isYoutubeHomeSource = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE ||
+                                        state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
                                     LaunchedEffect(youtubeMusicState.active?.id, state.languageCode, youtubeMusicState.restoring, isYoutubeHomeSource) {
                                         if (isYoutubeHomeSource) {
                                             youtubeMusicViewModel.loadLibraryShelf(state.languageCode)
@@ -9080,7 +9081,9 @@ private fun HomeScreen(
                 Modifier.padding(top = LevyraHomeDesign.sectionLead(compactHome))
             )
             favoriteRadioSection(homeRadio)
-            if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+            if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE ||
+                state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
+            ) {
                 youtubeMusicHome?.let { yourMusic ->
                     item(key = "home-your-music-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                         HomeSectionLead(compactHome) {
@@ -10528,7 +10531,8 @@ private fun LazyListScope.studioHomeSections(
 ) {
     with(c) {
         val effectiveYoutubeMusicHome = youtubeMusicHome?.takeIf {
-            state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE
+            state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE ||
+                state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.HYBRID
         }
         var offlineEmitted = false
         var yourMusicEmitted = effectiveYoutubeMusicHome == null
@@ -17880,7 +17884,7 @@ private fun PlayerScreen(
         collapseActions = collapseActions,
         motionSuspended = motionSuspended,
         modeSwitchContent = {
-            if (track != null && (track.videoUrl.isNotBlank() || track.counterpartVideoId.isNotBlank())) {
+            if (com.luc4n3x.levyra.ui.player.canShowVideoModeSwitch(track)) {
                 PlayerModeSwitch(
                     isVideoMode = state.pendingVideoMode ?: state.isVideoMode,
                     onSong = viewModel::toggleVideoMode,
@@ -18620,7 +18624,7 @@ private fun SettingsOverlay(
             SettingsCategoryMeta("content", strings.settingsHubCopy[SettingsHubText.Content], "${com.luc4n3x.levyra.ui.i18n.LevyraRegionalStrings.forCode(strings.code).contentCountryTitle} · ${strings.excludedArtists}", Icons.Rounded.Interests, LevyraBlue, SettingsHubGroup.Library),
             SettingsCategoryMeta("downloads", categoryTitle(strings.downloads), "${strings.wifiOnly} · ${strings.simultaneousDownloads}", Icons.Rounded.Download, LevyraBlue, SettingsHubGroup.Library),
             SettingsCategoryMeta("backup", strings.vaultTitle, "${strings.backupNow} · ${strings.restoreBackup}", Icons.Rounded.History, LevyraBlue, SettingsHubGroup.Library),
-            SettingsCategoryMeta("music_source", "Источник музыки", "YouTube Music · Яндекс Музыка", Icons.Rounded.LibraryMusic, LevyraViolet, SettingsHubGroup.Accounts),
+            SettingsCategoryMeta("music_source", "Источник музыки", "Гибрид · YouTube · Яндекс · SoundCloud", Icons.Rounded.LibraryMusic, LevyraViolet, SettingsHubGroup.Accounts),
             SettingsCategoryMeta("youtube_music", "YouTube Music", com.luc4n3x.levyra.ui.i18n.youtubeMusicCopy(strings.code).introduction, Icons.Rounded.AccountCircle, LevyraCyan, SettingsHubGroup.Accounts),
             SettingsCategoryMeta("yandex_music", "Яндекс Музыка", "Подключение аккаунта · Моя волна · 320 kbps", Icons.Rounded.GraphicEq, LevyraCyan, SettingsHubGroup.Accounts),
             SettingsCategoryMeta("soundcloud", "SoundCloud", "Публичный доступ · Ремиксы и стриминг", Icons.Rounded.GraphicEq, LevyraPink, SettingsHubGroup.Accounts),
@@ -18910,17 +18914,20 @@ private fun SettingsOverlay(
                                 item(key = "music-source-${source.name}") {
                                     SettingsSourceOption(
                                         icon = when (source) {
+                                            com.luc4n3x.levyra.feature.source.SourceId.HYBRID -> Icons.Rounded.AutoAwesome
                                             com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> Icons.Rounded.GraphicEq
                                             com.luc4n3x.levyra.feature.source.SourceId.SOUNDCLOUD -> Icons.Rounded.Cloud
                                             else -> Icons.Rounded.AccountCircle
                                         },
                                         title = source.label,
                                         subtitle = when (source) {
+                                            com.luc4n3x.levyra.feature.source.SourceId.HYBRID -> "Яндекс Музыка + YouTube Music + SoundCloud вместе · Орбита, Открытие дня, клипы и поиск"
                                             com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> "Моя волна, библиотека, поиск Яндекса"
                                             com.luc4n3x.levyra.feature.source.SourceId.SOUNDCLOUD -> "Поиск треков, радио и потоки SoundCloud"
                                             else -> "Поиск, чарты и радио YouTube"
                                         },
                                         accent = when (source) {
+                                            com.luc4n3x.levyra.feature.source.SourceId.HYBRID -> LevyraCyan
                                             com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> LevyraCyan
                                             com.luc4n3x.levyra.feature.source.SourceId.SOUNDCLOUD -> Color(0xFFFF5500)
                                             else -> LevyraPink

@@ -515,7 +515,7 @@ private fun RowScope.FolioActionPill(
     }
 }
 
-private val FolioDockKeys = setOf("lyrics", "queue", "visual-mode")
+private val FolioDockKeys = setOf("lyrics", "queue", "soundcloud", "visual-mode")
 private val FolioPillHeight = 52.dp
 private const val FolioPillRestAlpha = 0.16f
 private const val FolioPlayWord = "PLAY"

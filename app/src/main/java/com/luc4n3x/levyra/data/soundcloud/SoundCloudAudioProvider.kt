@@ -26,6 +26,7 @@ import com.luc4n3x.levyra.feature.source.SourceLibrary
 import com.luc4n3x.levyra.feature.source.SourceLibraryProvider
 import com.luc4n3x.levyra.feature.source.SourceRadioProvider
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -126,6 +127,17 @@ internal class SoundCloudAudioProvider(
     }
 
     // ── LevyraCatalogProvider ──
+
+    suspend fun searchTracks(query: String, limit: Int = 20): List<Track> {
+        if (query.isBlank()) return emptyList()
+        return try {
+            client.search(query, limit).map(::toDomainTrack)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
 
     override suspend fun searchEverything(query: String, languageCode: String): SearchResults {
         val scTracks = client.search(query, limit = 40)

@@ -1181,9 +1181,16 @@ private fun TurntableStartButton(
 
 private const val TurntableActionQueue = "queue"
 private const val TurntableActionLyrics = "lyrics"
+private const val TurntableActionSoundCloud = "soundcloud"
 private const val TurntableActionDownload = "download"
 private const val TurntableActionDeck = "visual-mode"
-private val TurntableActionOrder = listOf(TurntableActionQueue, TurntableActionLyrics, TurntableActionDownload, TurntableActionDeck)
+private val TurntableActionOrder = listOf(
+    TurntableActionQueue,
+    TurntableActionLyrics,
+    TurntableActionSoundCloud,
+    TurntableActionDownload,
+    TurntableActionDeck
+)
 
 @Composable
 private fun TurntableActions(track: Track, slots: PlayerDeckSlots, tone: Color, surfaces: PlayerSurfaceTokens) {

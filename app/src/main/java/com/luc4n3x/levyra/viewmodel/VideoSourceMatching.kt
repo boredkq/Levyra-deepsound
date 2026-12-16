@@ -124,7 +124,10 @@ internal fun isOfficialVideoSource(seed: Track, candidate: Track, upload: VideoU
     if (titles.any { isUnofficialUploadTitle(it) || PLAYBACK_AUDIO_ONLY_MARKER.containsMatchIn(it) }) return false
     if (uploaderChannelBonus(seed, upload) >= VIDEO_OFFICIAL_CHANNEL_BONUS) return true
     if (!YoutubeMusicVideoType.isOfficialVideo(candidate.videoType)) return false
-    return seed.artistBrowseIds.isEmpty() || candidate.artistBrowseIds.any { it in seed.artistBrowseIds }
+    val seedYoutubeArtists = seed.artistBrowseIds.filterNot {
+        it.startsWith("yandex:") || it.startsWith("soundcloud:")
+    }
+    return seedYoutubeArtists.isEmpty() || candidate.artistBrowseIds.any { it in seedYoutubeArtists }
 }
 
 internal fun videoSourceQueryTitle(title: String): String = playbackTitleKey(title).ifBlank { title.trim() }

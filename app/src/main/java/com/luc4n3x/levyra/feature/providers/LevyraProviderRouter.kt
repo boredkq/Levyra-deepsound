@@ -1,10 +1,13 @@
 package com.luc4n3x.levyra.feature.providers
 
 import com.luc4n3x.levyra.data.PlaybackResolver
+import com.luc4n3x.levyra.data.PlaybackSourceIdentity
 import com.luc4n3x.levyra.data.YoutubeMusicPlaylistDetail
 import com.luc4n3x.levyra.data.YoutubeMusicRepository
 import com.luc4n3x.levyra.domain.AlbumDetail
 import com.luc4n3x.levyra.domain.AlbumHit
+import com.luc4n3x.levyra.domain.ArtistHit
+import com.luc4n3x.levyra.domain.PlaylistHit
 import com.luc4n3x.levyra.domain.SearchResults
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.hasVideoPlaybackPayload
@@ -14,6 +17,9 @@ import com.luc4n3x.levyra.player.LevyraMediaCache
 import com.luc4n3x.levyra.player.fullyCachedPlaybackTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -239,12 +245,20 @@ class LevyraProviderRouter(
     private val playbackProviders = playbackProviders.distinctBy { it.id }
 
     suspend fun searchEverything(query: String, languageCode: String): SearchResults {
+        if (activeSource() == SourceId.HYBRID) {
+            return searchHybrid(query, languageCode)
+        }
         return executeCatalog("search") { it.searchEverything(query, languageCode) }
     }
 
     suspend fun albumDetail(album: AlbumHit, languageCode: String): AlbumDetail? {
         var lastError: Throwable? = null
-        for (provider in orderedCatalogProviders()) {
+        val preferredSource = if (activeSource() == SourceId.HYBRID) {
+            if (album.browseId.startsWith("yandex:")) SourceId.YANDEX else SourceId.YOUTUBE
+        } else {
+            null
+        }
+        for (provider in orderedCatalogProviders(preferredSource)) {
             val startedAt = System.nanoTime()
             try {
                 val result = withTimeout(catalogTimeoutMs) { provider.albumDetail(album, languageCode) }
@@ -267,7 +281,12 @@ class LevyraProviderRouter(
 
     suspend fun playlist(playlistId: String, languageCode: String, limit: Int = 150): YoutubeMusicPlaylistDetail? {
         var lastError: Throwable? = null
-        for (provider in orderedCatalogProviders()) {
+        val preferredSource = if (activeSource() == SourceId.HYBRID) {
+            if (playlistId.startsWith("yandex:")) SourceId.YANDEX else SourceId.YOUTUBE
+        } else {
+            null
+        }
+        for (provider in orderedCatalogProviders(preferredSource)) {
             val startedAt = System.nanoTime()
             try {
                 val result = withTimeout(catalogTimeoutMs) { provider.playlist(playlistId, languageCode, limit) }
@@ -289,17 +308,21 @@ class LevyraProviderRouter(
     }
 
     suspend fun resolve(track: Track, videoMode: Boolean = false): Track {
-        return executePlayback("playback", playbackTimeoutMs, track) { provider ->
+        return executePlayback("playback", playbackTimeoutMs, track, videoMode = videoMode) { provider ->
             val result = provider.resolve(track, videoMode)
             if (videoMode && !result.hasVideoPlaybackPayload()) {
                 throw LevyraProviderMissException("Provider ${provider.id} privo di una traccia video")
             }
-            result
+            if (videoMode && (isYandexOriginTrack(track) || isSoundCloudOriginTrack(track)) && track.source.isNotBlank()) {
+                result.copy(id = track.id, source = track.source)
+            } else {
+                result
+            }
         }
     }
 
     suspend fun resolveForOffline(track: Track): Track {
-        return executePlayback("offline", offlinePlaybackTimeoutMs, track) { it.resolveForOffline(track) }
+        return executePlayback("offline", offlinePlaybackTimeoutMs, track, videoMode = false) { it.resolveForOffline(track) }
     }
 
     fun health(): List<LevyraProviderHealth> = healthTracker.snapshot()
@@ -310,6 +333,144 @@ class LevyraProviderRouter(
             "${item.providerId}:ok=${item.totalSuccesses},fail=${item.totalFailures},lat=${item.averageLatencyMs}ms,circuit=$circuit"
         }
     }
+
+    private suspend fun searchHybrid(query: String, languageCode: String): SearchResults {
+        val remote = catalogProviders.filter { it.sourceId != null }
+        val availableRemote = remote.filter { healthTracker.available(it.id) }.ifEmpty { remote }
+        val orderedRemote = availableRemote.sortedWith(
+            compareBy<LevyraCatalogProvider> { hybridSourceRank(it.sourceId) }
+                .thenBy { healthTracker.score(it.id, it.priority) }
+        )
+
+        var lastError: Throwable? = null
+        var anyEmptySuccess = false
+
+        if (orderedRemote.isNotEmpty()) {
+            val outcomes = coroutineScope {
+                orderedRemote.map { provider ->
+                    async {
+                        val startedAt = System.nanoTime()
+                        try {
+                            val result = withTimeout(catalogTimeoutMs) { provider.searchEverything(query, languageCode) }
+                            healthTracker.recordSuccess(provider.id, elapsedMs(startedAt))
+                            provider to Result.success(result)
+                        } catch (error: Throwable) {
+                            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                            healthTracker.recordFailure(provider.id)
+                            provider to Result.failure<SearchResults>(error)
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            val nonEmpty = mutableListOf<Pair<LevyraCatalogProvider, SearchResults>>()
+            for ((provider, outcome) in outcomes) {
+                outcome.fold(
+                    onSuccess = { result ->
+                        if (result.isEmpty) {
+                            anyEmptySuccess = true
+                        } else {
+                            nonEmpty.add(provider to result)
+                        }
+                    },
+                    onFailure = { error ->
+                        lastError = error
+                    }
+                )
+            }
+
+            if (nonEmpty.isNotEmpty()) {
+                val mergedSongs = interleaveTracks(nonEmpty.map { it.second.songs })
+                val topTrack = nonEmpty.firstNotNullOfOrNull { it.second.topTrack } ?: mergedSongs.firstOrNull()
+                val artists = mergeArtists(nonEmpty.flatMap { it.second.artists })
+                val albums = mergeAlbums(nonEmpty.flatMap { it.second.albums })
+                val playlists = mergePlaylists(nonEmpty.flatMap { it.second.playlists })
+                val videos = nonEmpty
+                    .firstOrNull { it.first.sourceId == SourceId.YOUTUBE }
+                    ?.second
+                    ?.videos
+                    .orEmpty()
+                    .ifEmpty { nonEmpty.firstNotNullOfOrNull { it.second.videos.takeIf(List<Track>::isNotEmpty) }.orEmpty() }
+                val discography = nonEmpty.firstNotNullOfOrNull { it.second.discography }
+                return SearchResults(
+                    topTrack = topTrack,
+                    songs = mergedSongs,
+                    artists = artists,
+                    albums = albums,
+                    playlists = playlists,
+                    videos = videos,
+                    discography = discography
+                )
+            }
+        }
+
+        val fallbackProviders = catalogProviders
+            .filter { it.sourceId == null }
+            .sortedBy { healthTracker.score(it.id, it.priority) }
+        for (provider in fallbackProviders) {
+            val startedAt = System.nanoTime()
+            try {
+                val result = withTimeout(catalogTimeoutMs) { provider.searchEverything(query, languageCode) }
+                healthTracker.recordSuccess(provider.id, elapsedMs(startedAt))
+                if (!result.isEmpty) return result
+                anyEmptySuccess = true
+            } catch (error: Throwable) {
+                if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                lastError = error
+                healthTracker.recordFailure(provider.id)
+            }
+        }
+
+        if (anyEmptySuccess) return SearchResults()
+        throw IOException("Nessun provider disponibile per search", lastError)
+    }
+
+    private fun hybridSourceRank(source: SourceId?): Int = when (source) {
+        SourceId.YOUTUBE -> 0
+        SourceId.YANDEX -> 1
+        SourceId.SOUNDCLOUD -> 2
+        SourceId.HYBRID -> 3
+        null -> 4
+    }
+
+    private fun interleaveTracks(lists: List<List<Track>>): List<Track> {
+        val nonEmpty = lists.filter { it.isNotEmpty() }
+        if (nonEmpty.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val merged = ArrayList<Track>(nonEmpty.sumOf { it.size })
+        val maxSize = nonEmpty.maxOf { it.size }
+        for (index in 0 until maxSize) {
+            for (list in nonEmpty) {
+                val track = list.getOrNull(index) ?: continue
+                val key = track.id.ifBlank { "${track.title.trim().lowercase()}|${track.artist.trim().lowercase()}" }
+                if (seen.add(key)) {
+                    merged.add(track)
+                }
+            }
+        }
+        return merged
+    }
+
+    private fun mergeArtists(items: List<ArtistHit>): List<ArtistHit> =
+        items.distinctBy { artist ->
+            artist.browseId.trim().ifBlank { MusicIdentityText.normalize(artist.name) }
+        }
+
+    private fun mergeAlbums(items: List<AlbumHit>): List<AlbumHit> =
+        items.distinctBy { album ->
+            album.browseId.trim().ifBlank {
+                "${MusicIdentityText.normalize(album.title)}|${MusicIdentityText.normalize(album.artist)}"
+            }
+        }
+
+    private fun mergePlaylists(items: List<PlaylistHit>): List<PlaylistHit> =
+        items.distinctBy { playlist ->
+            playlist.playlistId.trim()
+                .ifBlank { playlist.browseId.trim() }
+                .ifBlank {
+                    "${MusicIdentityText.normalize(playlist.title)}|${MusicIdentityText.normalize(playlist.author)}"
+                }
+        }
 
     private suspend fun executeCatalog(operation: String, block: suspend (LevyraCatalogProvider) -> SearchResults): SearchResults {
         var lastError: Throwable? = null
@@ -335,10 +496,11 @@ class LevyraProviderRouter(
         operation: String,
         timeoutMs: Long,
         track: Track,
+        videoMode: Boolean = false,
         block: suspend (LevyraPlaybackProvider) -> Track
     ): Track {
         var lastError: Throwable? = null
-        for (provider in orderedPlaybackProviders(track)) {
+        for (provider in orderedPlaybackProviders(track, videoMode)) {
             val startedAt = System.nanoTime()
             try {
                 val result = withTimeout(timeoutMs) { block(provider) }
@@ -357,17 +519,34 @@ class LevyraProviderRouter(
         throw IOException("Nessun provider disponibile per $operation", lastError)
     }
 
-    private fun orderedCatalogProviders(): List<LevyraCatalogProvider> {
+    private fun orderedCatalogProviders(preferredSource: SourceId? = null): List<LevyraCatalogProvider> {
         val active = activeSource()
-        val matching = catalogProviders.filter { it.sourceId == null || it.sourceId == active }
+        val matching = if (active == SourceId.HYBRID) {
+            catalogProviders
+        } else {
+            catalogProviders.filter { it.sourceId == null || it.sourceId == active }
+        }
         val base = matching.ifEmpty { catalogProviders }
+        if (preferredSource != null) {
+            val (preferred, rest) = base.partition { it.sourceId == preferredSource }
+            val (prefAvail, prefCool) = preferred.partition { healthTracker.available(it.id) }
+            val (restAvail, restCool) = rest.partition { healthTracker.available(it.id) }
+            return prefAvail.sortedBy { healthTracker.score(it.id, it.priority) } +
+                prefCool.sortedBy { healthTracker.score(it.id, it.priority) } +
+                restAvail.sortedBy { healthTracker.score(it.id, it.priority) } +
+                restCool.sortedBy { healthTracker.score(it.id, it.priority) }
+        }
         val available = base.filter { healthTracker.available(it.id) }
         val source = available.ifEmpty { base }
         return source.sortedBy { healthTracker.score(it.id, it.priority) }
     }
 
-    private fun orderedPlaybackProviders(track: Track): List<LevyraPlaybackProvider> {
-        val owning = playbackProviders.filter { it.owns(track) }
+    private fun orderedPlaybackProviders(track: Track, videoMode: Boolean = false): List<LevyraPlaybackProvider> {
+        val owning = if (videoMode && PlaybackSourceIdentity.sourceVideoId(track).isNotBlank()) {
+            playbackProviders.filter { it.id != "yandex_music" && it.id != "soundcloud" }
+        } else {
+            playbackProviders.filter { it.owns(track) }
+        }
         val base = owning.ifEmpty { playbackProviders }
         val (available, coolingDown) = base.partition { healthTracker.available(it.id) }
         return available.sortedBy { healthTracker.score(it.id, it.priority) } +

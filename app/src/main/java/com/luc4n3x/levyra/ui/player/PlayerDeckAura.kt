@@ -597,6 +597,9 @@ private fun AuraUtilityRow(actions: List<PlayerDockAction>) {
         byKey["lyrics"]?.let { action ->
             AuraIconButton(action.icon, action.label, 22.dp, if (action.active) AuraInk else AuraInkSoft, action.onClick)
         }
+        byKey["soundcloud"]?.let { action ->
+            AuraIconButton(action.icon, action.label, 22.dp, if (action.active) AuraInk else AuraInkSoft, action.onClick)
+        }
         byKey["visual-mode"]?.let { action ->
             AuraIconButton(action.icon, action.label, 22.dp, AuraInkSoft, action.onClick)
         }

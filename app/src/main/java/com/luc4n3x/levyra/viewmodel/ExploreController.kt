@@ -164,12 +164,27 @@ internal class ExploreController(
         }
         exploreJob = scope.launch {
             val results = try {
-                if (activeSource == SourceId.YANDEX) {
-                    fetchCustomMoodTracks(zone.id, 24)?.takeIf { it.isNotEmpty() }
-                        ?: fetchCustomMoodTracks(zone.query, 24)?.takeIf { it.isNotEmpty() }
-                        ?: searchActiveSource(zone.query, 24).orEmpty()
-                } else {
-                    repository.exploreZone(zone.id, zone.query, languageCode, 24)
+                when (activeSource) {
+                    SourceId.YANDEX ->
+                        fetchCustomMoodTracks(zone.id, 24)?.takeIf { it.isNotEmpty() }
+                            ?: fetchCustomMoodTracks(zone.query, 24)?.takeIf { it.isNotEmpty() }
+                            ?: searchActiveSource(zone.query, 24).orEmpty()
+                    SourceId.HYBRID -> coroutineScope {
+                        val customDeferred = async {
+                            runCatchingPreservingCancellation {
+                                fetchCustomMoodTracks(zone.id, 12)?.takeIf { it.isNotEmpty() }
+                                    ?: fetchCustomMoodTracks(zone.query, 12)
+                            }.getOrNull().orEmpty()
+                        }
+                        val ytDeferred = async {
+                            runCatchingPreservingCancellation {
+                                repository.exploreZone(zone.id, zone.query, languageCode, 24)
+                            }.getOrDefault(emptyList())
+                        }
+                        mergeExploreHybridTracks(customDeferred.await(), ytDeferred.await(), limit = 24)
+                    }
+                    else ->
+                        repository.exploreZone(zone.id, zone.query, languageCode, 24)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -187,6 +202,29 @@ internal class ExploreController(
             uiState.update { it.copy(exploreTracks = results, isExploreLoading = false) }
             refreshOfficialMetadataBatch(results, 8)
         }
+    }
+
+    private fun mergeExploreHybridTracks(
+        custom: List<Track>,
+        primary: List<Track>,
+        limit: Int
+    ): List<Track> {
+        val cap = limit.coerceAtLeast(1)
+        if (custom.isEmpty()) return primary.take(cap)
+        if (primary.isEmpty()) return custom.take(cap)
+        val output = LinkedHashMap<String, Track>(cap)
+        fun tryAdd(track: Track) {
+            if (output.size >= cap) return
+            val key = LevyraPersonalOrbit.identityKey(track).ifBlank { "id:${track.id}" }
+            output.putIfAbsent(key, track)
+        }
+        var i = 0
+        var j = 0
+        while (output.size < cap && (i < primary.size || j < custom.size)) {
+            if (i < primary.size) tryAdd(primary[i++])
+            if (j < custom.size) tryAdd(custom[j++])
+        }
+        return output.values.toList()
     }
 
     private fun mergeExploreEditorialFallback(
@@ -250,31 +288,49 @@ internal class ExploreController(
                 refreshOfficialMetadataBatch(results, 8)
                 return@launch
             }
-            val editorial = try {
-                editorialChartsRepository.exploreCollection(params, 24)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                Timber.w(error, "Spotify editorial Explore category failed")
-                null
-            }
-            val editorialTracks = editorial?.tracks.orEmpty()
-            val results = if (editorialTracks.size >= EXPLORE_EDITORIAL_MIN_TRACKS) {
-                editorialTracks
-            } else {
-                val providerTracks = try {
-                    repository.exploreCategory(params, languageCode, 24)
+            val (editorial, baseResults, customHybridTracks) = coroutineScope {
+                val customDeferred = if (activeSource == SourceId.HYBRID) {
+                    async {
+                        runCatchingPreservingCancellation {
+                            fetchCustomMoodTracks(category.title, 12)?.takeIf { it.isNotEmpty() }
+                                ?: fetchCustomMoodTracks(params, 12)
+                        }.getOrNull().orEmpty()
+                    }
+                } else {
+                    null
+                }
+                val editorialResult = try {
+                    editorialChartsRepository.exploreCollection(params, 24)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
-                    Timber.w(error, "Provider Explore category failed")
-                    emptyList()
+                    Timber.w(error, "Spotify editorial Explore category failed")
+                    null
                 }
-                mergeExploreEditorialFallback(
-                    editorial = editorialTracks,
-                    fallback = providerTracks,
-                    limit = 24
-                )
+                val editorialTracks = editorialResult?.tracks.orEmpty()
+                val ytResults = if (editorialTracks.size >= EXPLORE_EDITORIAL_MIN_TRACKS) {
+                    editorialTracks
+                } else {
+                    val providerTracks = try {
+                        repository.exploreCategory(params, languageCode, 24)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        Timber.w(error, "Provider Explore category failed")
+                        emptyList()
+                    }
+                    mergeExploreEditorialFallback(
+                        editorial = editorialTracks,
+                        fallback = providerTracks,
+                        limit = 24
+                    )
+                }
+                Triple(editorialResult, ytResults, customDeferred?.await().orEmpty())
+            }
+            val results = if (customHybridTracks.isNotEmpty()) {
+                mergeExploreHybridTracks(customHybridTracks, baseResults, limit = 24)
+            } else {
+                baseResults
             }
             if (results.isNotEmpty()) exploreCache[cacheKey] = results
             storeEditorialCategoryArtwork(params, editorial?.artworkUrl.orEmpty(), languageCode)
@@ -315,6 +371,28 @@ internal class ExploreController(
             languageCode
         } else {
             "${activeSource.name.lowercase(Locale.ROOT)}:$languageCode"
+        }
+        if (activeSource == SourceId.HYBRID) {
+            return@runCatchingPreservingCancellation coroutineScope {
+                val primaryTag = tags.firstOrNull().orEmpty()
+                val customDeferred = async {
+                    primaryTag.takeIf { it.isNotBlank() }?.let { tag ->
+                        runCatchingPreservingCancellation { fetchCustomMoodTracks(tag, 12) }.getOrNull()
+                    }.orEmpty()
+                }
+                val chartDeferred = async {
+                    lastFmGenreCharts.genreChart(
+                        tags = tags,
+                        languageCode = cacheLanguage,
+                        match = { title, artist -> repository.searchSongMatch(title, artist, languageCode) },
+                        onProgress = onProgress
+                    )
+                }
+                val chartTracks = chartDeferred.await()
+                val customTracks = customDeferred.await()
+                if (customTracks.isEmpty()) chartTracks
+                else mergeExploreHybridTracks(customTracks, chartTracks, limit = maxOf(24, chartTracks.size))
+            }
         }
         lastFmGenreCharts.genreChart(
             tags = tags,

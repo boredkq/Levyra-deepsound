@@ -34,6 +34,8 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -130,19 +132,25 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
             var hadYandexData = false
             root.state
                 .map { snapshot ->
-                    val isYandex = snapshot.interfaceSettings.activeSource == SourceId.YANDEX
-                    val hasData = isYandex && (
+                    val source = snapshot.interfaceSettings.activeSource
+                    val supportsYandex = source == SourceId.YANDEX || source == SourceId.HYBRID
+                    val hasData = supportsYandex && (
                         snapshot.favorites.any { it.sourceId() == SourceId.YANDEX } ||
                             snapshot.homeSections.any { section -> section.tracks.any { it.sourceId() == SourceId.YANDEX } }
                         )
-                    isYandex to hasData
+                    source to hasData
                 }
                 .distinctUntilChanged()
-                .collect { (isYandex, hasData) ->
-                    val transitioned = isYandex && hasData && !hadYandexData
+                .collect { (source, hasData) ->
+                    val supportsYandex = source == SourceId.YANDEX || source == SourceId.HYBRID
+                    val transitioned = supportsYandex && hasData && !hadYandexData
                     hadYandexData = hasData
-                    if (transitioned && feed.value.daily.isEmpty()) {
-                        refreshDaily()
+                    if (transitioned) {
+                        val needsYandexRefresh = feed.value.daily.isEmpty() ||
+                            (source == SourceId.HYBRID && feed.value.daily.none { it.track.sourceId() == SourceId.YANDEX })
+                        if (needsYandexRefresh) {
+                            refreshDaily()
+                        }
                     }
                 }
         }
@@ -270,11 +278,64 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
                 dailyFrom(profile.copy(seeds = chartSeeds), today)
             }
         }
+        if (activeSource == SourceId.HYBRID) {
+            val yandexSeeds = profile.seeds
+                .filter { it.sourceId() == SourceId.YANDEX }
+                .ifEmpty {
+                    (snapshot.favorites + snapshot.homeSections.flatMap { it.tracks })
+                        .filter { it.sourceId() == SourceId.YANDEX && it.title.isNotBlank() }
+                        .distinctBy(::discoveryTrackKey)
+                        .take(8)
+                }
+            val (yandexCards, standardCards) = coroutineScope {
+                val yandexDeferred = async {
+                    val customTracks = runCatchingSafely { sources.newMusic(profile.market, profile.languageCode) }
+                        .orEmpty()
+                        .filter { it.sourceId() == SourceId.YANDEX && it.title.isNotBlank() }
+                    if (customTracks.isNotEmpty()) buildCustomDailyCards(customTracks, yandexSeeds) else emptyList()
+                }
+                val standardDeferred = async {
+                    val personalSeeds = profile.seeds.ifEmpty { runCatchingSafely { root.onboardingDiscoverySeeds() }.orEmpty() }
+                    dailyFrom(profile.copy(seeds = personalSeeds), today).ifEmpty {
+                        val chartSeeds = runCatchingSafely { root.chartDiscoverySeeds(profile.market) }.orEmpty()
+                        dailyFrom(profile.copy(seeds = chartSeeds), today)
+                    }
+                }
+                yandexDeferred.await() to standardDeferred.await()
+            }
+            val blended = interleaveDailyCards(yandexCards, standardCards, CUSTOM_DAILY_LIMIT)
+            if (blended.isNotEmpty()) return@withContext blended
+        }
         val personalSeeds = profile.seeds.ifEmpty { runCatchingSafely { root.onboardingDiscoverySeeds() }.orEmpty() }
         dailyFrom(profile.copy(seeds = personalSeeds), today).ifEmpty {
             val chartSeeds = runCatchingSafely { root.chartDiscoverySeeds(profile.market) }.orEmpty()
             dailyFrom(profile.copy(seeds = chartSeeds), today)
         }
+    }
+
+    private fun interleaveDailyCards(
+        first: List<DiscoveryCard>,
+        second: List<DiscoveryCard>,
+        limit: Int
+    ): List<DiscoveryCard> {
+        if (first.isEmpty()) return second.take(limit)
+        if (second.isEmpty()) return first.take(limit)
+        val merged = ArrayList<DiscoveryCard>(limit)
+        val seenKeys = HashSet<String>(limit * 2)
+        fun tryAdd(card: DiscoveryCard) {
+            if (merged.size >= limit) return
+            val key = discoveryTrackKey(card.track)
+            if (key.isNotBlank() && seenKeys.add(key)) {
+                merged.add(card)
+            }
+        }
+        var i = 0
+        var j = 0
+        while (merged.size < limit && (i < first.size || j < second.size)) {
+            if (i < first.size) tryAdd(first[i++])
+            if (j < second.size) tryAdd(second[j++])
+        }
+        return merged
     }
 
     private fun buildCustomDailyCards(tracks: List<Track>, seeds: List<Track>): List<DiscoveryCard> {
@@ -416,14 +477,14 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
         val activeSource = interfaceSettings.activeSource
         sequenceOf(tracks, quickPickSeeds, personalOrbitTracks, charts, homeResonanceTracks, forgottenFavorites, similarSongs, recentListens, mostPlayedTracks, favorites)
             .flatten()
-            .filter { it.sourceId() == activeSource }
+            .filter { activeSource == SourceId.HYBRID || it.sourceId() == activeSource }
             .mapTo(HashSet(), ::discoveryTrackKey)
     }
 
     private fun familiarArtistKeys(): Set<String> = root.state.value.run {
         val activeSource = interfaceSettings.activeSource
         sequenceOf(recentListens, favorites, mostPlayedTracks).flatten()
-            .filter { it.sourceId() == activeSource }
+            .filter { activeSource == SourceId.HYBRID || it.sourceId() == activeSource }
             .mapTo(HashSet()) { com.luc4n3x.levyra.feature.discovery.discoveryPrimaryArtistKey(it.artist) }
     }
 
