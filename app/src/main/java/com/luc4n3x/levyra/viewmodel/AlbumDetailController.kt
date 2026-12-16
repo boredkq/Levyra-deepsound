@@ -11,9 +11,12 @@ import com.luc4n3x.levyra.data.areAllFavoriteTracks
 import com.luc4n3x.levyra.data.runCatchingPreservingCancellation
 import com.luc4n3x.levyra.domain.AlbumDetail
 import com.luc4n3x.levyra.domain.AlbumHit
+import com.luc4n3x.levyra.domain.ArtistProfile
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.buildAlbumSuggestionShelves
 import com.luc4n3x.levyra.domain.primaryArtistSegment
+import com.luc4n3x.levyra.feature.providers.LevyraProviderRouter
+import com.luc4n3x.levyra.feature.source.SourceId
 import com.luc4n3x.levyra.ui.albumSuggestionsSupported
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.ui.i18n.moreByArtist
@@ -45,7 +48,9 @@ internal class AlbumDetailController(
     private val refreshOfficialMetadataBatch: (List<Track>, Int) -> Unit,
     private val clearTrackDislikes: suspend (List<Track>) -> Unit,
     private val refreshForgottenFavorites: () -> Unit,
-    private val syncExternalFavorite: (Track, Boolean) -> Unit = { _, _ -> }
+    private val syncExternalFavorite: (Track, Boolean) -> Unit = { _, _ -> },
+    private val providerRouter: LevyraProviderRouter? = null,
+    private val resolveCustomArtistProfile: suspend (String, String) -> ArtistProfile? = { _, _ -> null }
 ) {
     private var albumJob: Job? = null
     private var albumFavoriteJob: Job? = null
@@ -58,8 +63,17 @@ internal class AlbumDetailController(
     fun load(album: AlbumHit) {
         albumJob = scope.launch {
             val languageCode = uiState.value.languageCode
-            val providerResult = runCatchingPreservingCancellation { repository.albumDetail(album, languageCode) }
-                .onFailure { Timber.w(it, "Album detail lookup failed") }
+            val activeSource = uiState.value.interfaceSettings.activeSource
+            val isYandexAlbum = album.browseId.startsWith("yandex:album:")
+            val useProviderRouter = providerRouter != null && (isYandexAlbum || activeSource != SourceId.YOUTUBE)
+            val providerResult = runCatchingPreservingCancellation {
+                if (useProviderRouter) {
+                    providerRouter?.albumDetail(album, languageCode)
+                        ?: if (isYandexAlbum) null else repository.albumDetail(album, languageCode)
+                } else {
+                    repository.albumDetail(album, languageCode)
+                }
+            }.onFailure { Timber.w(it, "Album detail lookup failed") }
             val providerDetail = providerResult.getOrNull()
             if (!isActive) return@launch
             val detail = if (providerDetail?.tracks.isNullOrEmpty()) {
@@ -84,7 +98,9 @@ internal class AlbumDetailController(
             }
             refreshAlbumMotionArtwork(detail)
             if (detail === providerDetail && albumSuggestionsSupported) launch { refreshAlbumSuggestions(detail, languageCode) }
-            launch { applyAlbumDescription(detail, languageCode) }
+            if (!isYandexAlbum && !detail.album.browseId.startsWith("yandex:album:")) {
+                launch { applyAlbumDescription(detail, languageCode) }
+            }
             recordSmartAlbumOpen(detail.album)
             LevyraArtworkCache.preloadPriority(application.applicationContext, detail.tracks, 8, ArtworkSurface.Row)
             refreshOfficialMetadataBatch(detail.tracks, 12)
@@ -155,10 +171,25 @@ internal class AlbumDetailController(
     private suspend fun refreshAlbumSuggestions(detail: AlbumDetail, languageCode: String) {
         val album = detail.album
         val strings = LevyraStrings.forCode(languageCode)
+        val isYandexContext = album.browseId.startsWith("yandex:album:") ||
+            album.artistBrowseId.startsWith("yandex:artist:") ||
+            uiState.value.interfaceSettings.activeSource == SourceId.YANDEX
         val (profile, similar) = coroutineScope {
             val profile = async {
-                album.artistBrowseId.takeIf { it.isNotBlank() }?.let { browseId ->
-                    runCatchingPreservingCancellation { artistRepository.profile(browseId, album.artist) }.getOrNull()
+                val browseId = album.artistBrowseId
+                if (isYandexContext && (browseId.isNotBlank() || album.artist.isNotBlank())) {
+                    runCatchingPreservingCancellation {
+                        resolveCustomArtistProfile(browseId, album.artist)
+                            ?: if (browseId.isNotBlank() && !browseId.startsWith("yandex:artist:")) {
+                                artistRepository.profile(browseId, album.artist)
+                            } else {
+                                null
+                            }
+                    }.getOrNull()
+                } else {
+                    browseId.takeIf { it.isNotBlank() }?.let { id ->
+                        runCatchingPreservingCancellation { artistRepository.profile(id, album.artist) }.getOrNull()
+                    }
                 }
             }
             val similar = async {

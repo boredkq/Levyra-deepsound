@@ -16,6 +16,7 @@ private const val SPOTIFY_MEDIUM_ARTWORK_SIZE = 300
 private val AppleArtworkSizePattern = Regex("/(\\d+)x(\\d+)bb(?=[.-])")
 private val GoogleWidthHeightPattern = Regex("=w(\\d+)-h(\\d+)")
 private val GoogleSquarePattern = Regex("=s(\\d+)")
+private val YandexArtworkSizePattern = Regex("/(?:%%|%25%25|\\d+x\\d+)$", RegexOption.IGNORE_CASE)
 
 internal enum class ArtworkTier(val pixels: Int) {
     Thumbnail(256),
@@ -69,6 +70,7 @@ internal object ArtworkUrlResolver {
             isHostOrSubdomain(host, "googleusercontent.com") || isHostOrSubdomain(host, "ggpht.com") ->
                 googleArtworkUrl(clean, tier)
             host == "e-cdns-images.dzcdn.net" -> deezerArtworkUrl(clean, tier)
+            isHostOrSubdomain(host, "avatars.yandex.net") -> yandexArtworkUrl(clean, tier)
             else -> clean
         }
     }
@@ -112,6 +114,22 @@ internal object ArtworkUrlResolver {
         ArtworkTier.Detail, ArtworkTier.Full -> url
             .replace("/cover_medium/", "/cover_xl/", ignoreCase = true)
             .replace("/cover_big/", "/cover_xl/", ignoreCase = true)
+    }
+
+    private fun yandexArtworkUrl(url: String, tier: ArtworkTier): String {
+        val targetSize = when (tier) {
+            ArtworkTier.Thumbnail -> "200x200"
+            ArtworkTier.Card -> "400x400"
+            ArtworkTier.Detail -> "800x800"
+            ArtworkTier.Full -> "1000x1000"
+        }
+        val match = YandexArtworkSizePattern.find(url) ?: return url
+        val replacement = "/$targetSize"
+        return if (match.value.equals(replacement, ignoreCase = true)) {
+            url
+        } else {
+            url.replaceRange(match.range, replacement)
+        }
     }
 
     private fun isHostOrSubdomain(host: String, domain: String): Boolean =

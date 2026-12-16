@@ -2702,40 +2702,47 @@ fun LevyraApp(
                                             com.luc4n3x.levyra.ui.youtubemusic.youtubeMusicShelfAlbums(library, youtubeMusicCreatedLabel)
                                         }.orEmpty()
                                     }
-                                    LaunchedEffect(youtubeMusicState.active?.id, state.languageCode, youtubeMusicState.restoring) {
-                                        youtubeMusicViewModel.loadLibraryShelf(state.languageCode)
+                                    val isYoutubeHomeSource = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE
+                                    LaunchedEffect(youtubeMusicState.active?.id, state.languageCode, youtubeMusicState.restoring, isYoutubeHomeSource) {
+                                        if (isYoutubeHomeSource) {
+                                            youtubeMusicViewModel.loadLibraryShelf(state.languageCode)
+                                        }
                                     }
-                                    val youtubeMusicHome = youtubeMusicState.active?.let { account ->
-                                        com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeShelfUi(
-                                            accountName = account.name,
-                                            avatarUrl = account.avatarUrl,
-                                            albums = youtubeMusicShelf,
-                                            loading = youtubeMusicState.libraryLoading,
-                                            error = youtubeMusicState.libraryError,
-                                            onOpen = { album ->
-                                                val entry = youtubeMusicLibrary?.entryFor(album)
-                                                if (entry != null) {
-                                                    if (entry.collection == com.luc4n3x.levyra.data.youtubemusic.YoutubeMusicCollection.Albums) {
-                                                        viewModel.openAlbum(album)
-                                                    } else {
-                                                        youtubeMusicViewModel.open(state.languageCode)
-                                                        youtubeMusicViewModel.openDetail(entry)
-                                                        showYoutubeMusic = true
+                                    val youtubeMusicHome = if (isYoutubeHomeSource) {
+                                        youtubeMusicState.active?.let { account ->
+                                            com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeShelfUi(
+                                                accountName = account.name,
+                                                avatarUrl = account.avatarUrl,
+                                                albums = youtubeMusicShelf,
+                                                loading = youtubeMusicState.libraryLoading,
+                                                error = youtubeMusicState.libraryError,
+                                                onOpen = { album ->
+                                                    val entry = youtubeMusicLibrary?.entryFor(album)
+                                                    if (entry != null) {
+                                                        if (entry.collection == com.luc4n3x.levyra.data.youtubemusic.YoutubeMusicCollection.Albums) {
+                                                            viewModel.openAlbum(album)
+                                                        } else {
+                                                            youtubeMusicViewModel.open(state.languageCode)
+                                                            youtubeMusicViewModel.openDetail(entry)
+                                                            showYoutubeMusic = true
+                                                        }
                                                     }
+                                                },
+                                                onRefresh = { youtubeMusicViewModel.loadLibraryShelf(state.languageCode, force = true) },
+                                                onShowAll = {
+                                                    youtubeMusicViewModel.open(state.languageCode)
+                                                    showYoutubeMusic = true
+                                                },
+                                                onReconnect = {
+                                                    showYoutubeMusic = true
+                                                    youtubeMusicViewModel.open(state.languageCode)
+                                                    youtubeMusicViewModel.beginLogin()
                                                 }
-                                            },
-                                            onRefresh = { youtubeMusicViewModel.loadLibraryShelf(state.languageCode, force = true) },
-                                            onShowAll = {
-                                                youtubeMusicViewModel.open(state.languageCode)
-                                                showYoutubeMusic = true
-                                            },
-                                            onReconnect = {
-                                                showYoutubeMusic = true
-                                                youtubeMusicViewModel.open(state.languageCode)
-                                                youtubeMusicViewModel.beginLogin()
-                                            }
-                                        )
-                                    }?.takeIf { it.albums.isNotEmpty() || it.loading || it.error != null }
+                                            )
+                                        }?.takeIf { it.albums.isNotEmpty() || it.loading || it.error != null }
+                                    } else {
+                                        null
+                                    }
                                     DiscoveryHomeHost(
                                         factory = screenViewModelFactory,
                                         open = discoveryOpen,
@@ -2761,7 +2768,11 @@ fun LevyraApp(
                                             homeStudio = state.homeStudioSettings,
                                             homeComposition = homeComposition,
                                             onPullRefresh = {
-                                                homeViewModel.refreshHome { youtubeMusicViewModel.refreshHomeAndAwait(state.languageCode) }
+                                                homeViewModel.refreshHome {
+                                                    if (isYoutubeHomeSource) {
+                                                        youtubeMusicViewModel.refreshHomeAndAwait(state.languageCode)
+                                                    }
+                                                }
                                             },
                                             onTrackActions = { track ->
                                                 queueRemovalTarget = null
@@ -3451,6 +3462,8 @@ fun LevyraApp(
             LevyraExternalAccountOverlays(
                 showYandex = showYandexMusic,
                 onCloseYandex = { showYandexMusic = false },
+                onYandexConnected = viewModel::onYandexAccountConnected,
+                onYandexDisconnected = viewModel::onYandexAccountDisconnected,
                 showSoundCloud = showSoundCloud,
                 onCloseSoundCloud = { showSoundCloud = false }
             )
@@ -8570,6 +8583,7 @@ private fun HomeScreen(
     val homeDiscovery = LocalHomeDiscovery.current
     val classicDiscoverySpec = remember { homeStyleSpec(HomeStyle.Original, HomeDensity.Balanced) }
     val state = renderSnapshot.state
+    val isYandexActiveSource = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
     val homeDerivedState = renderSnapshot.derived
     val homeRefreshing by viewModel.homeRefreshing.collectAsStateWithLifecycle()
     val homePullState = rememberPullToRefreshState()
@@ -8619,20 +8633,43 @@ private fun HomeScreen(
         state.homeSections,
         state.charts,
         state.tracks,
-        state.languageCode
+        state.languageCode,
+        isYandexActiveSource
     ) {
         personalHomeAlbums = withContext(Dispatchers.Default) {
+            fun filterTracksForSource(tracks: List<Track>): List<Track> =
+                if (isYandexActiveSource) tracks.filter { it.id.startsWith("yandex:") || it.source == "yandex_music" } else tracks
+            val primaryAlbumsForSource = if (isYandexActiveSource) {
+                state.homeAlbums.filter { it.browseId.startsWith("yandex:", ignoreCase = true) }
+                    .ifEmpty { state.homeAlbums }
+            } else {
+                state.homeAlbums
+            }
+            val sectionsForSource = if (isYandexActiveSource) {
+                state.homeSections.mapNotNull { section ->
+                    val filtered = filterTracksForSource(section.tracks)
+                    if (filtered.isEmpty()) null else section.copy(tracks = filtered)
+                }
+            } else {
+                state.homeSections
+            }
             buildPersonalizedHomeAlbumShelf(
-                primaryAlbums = state.homeAlbums,
-                personalTracks = state.personalOrbitTracks,
-                recentTracks = state.recentListens,
-                favoriteTracks = state.favorites,
-                quickPickTracks = quickPicks?.tracks.orEmpty(),
-                localizedReleaseTracks = newReleases?.tracks.orEmpty(),
-                localizedSections = state.homeSections,
-                chartTracks = state.charts,
-                fallbackTracks = state.tracks
-            )
+                primaryAlbums = primaryAlbumsForSource,
+                personalTracks = filterTracksForSource(state.personalOrbitTracks),
+                recentTracks = filterTracksForSource(state.recentListens),
+                favoriteTracks = filterTracksForSource(state.favorites),
+                quickPickTracks = filterTracksForSource(quickPicks?.tracks.orEmpty()),
+                localizedReleaseTracks = filterTracksForSource(newReleases?.tracks.orEmpty()),
+                localizedSections = sectionsForSource,
+                chartTracks = filterTracksForSource(state.charts),
+                fallbackTracks = filterTracksForSource(state.tracks)
+            ).ifEmpty {
+                if (isYandexActiveSource) {
+                    primaryAlbumsForSource.filter { it.title.isNotBlank() && it.thumbnailUrl.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+            }
         }
     }
     val rawOtherSections = homeDerivedState.otherSections
@@ -8678,7 +8715,6 @@ private fun HomeScreen(
             "$identity:${artist.third.trim()}"
         }
     }
-    val isYandexActiveSource = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
     val spotlightCandidate = remember(
         spotlightCandidates,
         stableSpotlightId,
@@ -8701,7 +8737,7 @@ private fun HomeScreen(
     }
     val spotlightTracks = remember(spotlightCandidates) { spotlightCandidates.map { it.track } }
     val visiblePersonalTracks = homeDerivedState.personalOrbitDisplayTracks
-    val curatedShelves = rememberDefaultCuratedShelves(state.selectedChartId)
+    val curatedShelves = if (isYandexActiveSource) emptyList() else rememberDefaultCuratedShelves(state.selectedChartId)
     val visibleEditorialCollections = remember(editorialCollections, spotlightCandidate?.track?.id) {
         editorialCollections
             .map { collection ->
@@ -8734,7 +8770,14 @@ private fun HomeScreen(
         delay(HOME_DEFERRED_SECTION_REVEAL_MS)
         deferredSectionsRevealed.value = true
     }
-    val homeAlbumShelf = rememberDefaultHomeAlbumShelf(viewModel, state.interfaceSettings.showAlbumsForYou, state.selectedChartId, strings.code, personalHomeAlbums, strings.albumsForYou)
+    val homeAlbumShelf = rememberDefaultHomeAlbumShelf(
+        viewModel = viewModel,
+        enabled = state.interfaceSettings.showAlbumsForYou && !isYandexActiveSource,
+        selectedChartId = state.selectedChartId,
+        languageCode = strings.code,
+        personalAlbums = personalHomeAlbums,
+        personalTitle = strings.albumsForYou
+    )
     val homeAlbums = homeAlbumShelf.albums
     val showHomeAlbumShimmer = HomeLoadingPolicy.showAlbumShimmer(homeContent, state.homeAlbumsLoading)
     val showChartShimmer = HomeLoadingPolicy.showChartShimmer(homeContent, state.isLoadingCharts)
@@ -9037,27 +9080,29 @@ private fun HomeScreen(
                 Modifier.padding(top = LevyraHomeDesign.sectionLead(compactHome))
             )
             favoriteRadioSection(homeRadio)
-            youtubeMusicHome?.let { yourMusic ->
-                item(key = "home-your-music-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
-                    HomeSectionLead(compactHome) {
-                        HomeSectionInset {
-                            HomeSectionHeader(com.luc4n3x.levyra.ui.i18n.youtubeMusicHomeCopy(state.languageCode).title, defaultHomeSubtitle(HOME_SUBTITLE_YOUR_MUSIC, ""), medallionKey = HOME_SUBTITLE_YOUR_MUSIC)
+            if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+                youtubeMusicHome?.let { yourMusic ->
+                    item(key = "home-your-music-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
+                        HomeSectionLead(compactHome) {
+                            HomeSectionInset {
+                                HomeSectionHeader(com.luc4n3x.levyra.ui.i18n.youtubeMusicHomeCopy(state.languageCode).title, defaultHomeSubtitle(HOME_SUBTITLE_YOUR_MUSIC, ""), medallionKey = HOME_SUBTITLE_YOUR_MUSIC)
+                            }
                         }
                     }
-                }
-                item(key = "home-your-music-row", contentType = "home-your-music") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (yourMusic.albums.isNotEmpty()) {
-                            HomeAlbumHitRow(
-                                albums = yourMusic.albums,
-                                animationsEnabled = state.animationsEnabled,
-                                onOpen = yourMusic.onOpen
-                            )
-                        } else if (yourMusic.loading) {
-                            HomeAlbumLoadingRow()
+                    item(key = "home-your-music-row", contentType = "home-your-music") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (yourMusic.albums.isNotEmpty()) {
+                                HomeAlbumHitRow(
+                                    albums = yourMusic.albums,
+                                    animationsEnabled = state.animationsEnabled,
+                                    onOpen = yourMusic.onOpen
+                                )
+                            } else if (yourMusic.loading) {
+                                HomeAlbumLoadingRow()
+                            }
+                            com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeNotice(yourMusic, HomeHorizontalInset)
+                            com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeFooter(yourMusic, HomeHorizontalInset)
                         }
-                        com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeNotice(yourMusic, HomeHorizontalInset)
-                        com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeFooter(yourMusic, HomeHorizontalInset)
                     }
                 }
             }
@@ -9547,6 +9592,7 @@ private fun StudioHomeScreen(
     onTrackActions: (Track) -> Unit
 ) {
     val state = renderSnapshot.state
+    val isYandexActiveSource = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
     val homeDerivedState = renderSnapshot.derived
     val homeRefreshing by viewModel.homeRefreshing.collectAsStateWithLifecycle()
     val homePullState = rememberPullToRefreshState()
@@ -9595,20 +9641,43 @@ private fun StudioHomeScreen(
         state.homeSections,
         state.charts,
         state.tracks,
-        state.languageCode
+        state.languageCode,
+        isYandexActiveSource
     ) {
         personalHomeAlbums = withContext(Dispatchers.Default) {
+            fun filterTracksForSource(tracks: List<Track>): List<Track> =
+                if (isYandexActiveSource) tracks.filter { it.id.startsWith("yandex:") || it.source == "yandex_music" } else tracks
+            val primaryAlbumsForSource = if (isYandexActiveSource) {
+                state.homeAlbums.filter { it.browseId.startsWith("yandex:", ignoreCase = true) }
+                    .ifEmpty { state.homeAlbums }
+            } else {
+                state.homeAlbums
+            }
+            val sectionsForSource = if (isYandexActiveSource) {
+                state.homeSections.mapNotNull { section ->
+                    val filtered = filterTracksForSource(section.tracks)
+                    if (filtered.isEmpty()) null else section.copy(tracks = filtered)
+                }
+            } else {
+                state.homeSections
+            }
             buildPersonalizedHomeAlbumShelf(
-                primaryAlbums = state.homeAlbums,
-                personalTracks = state.personalOrbitTracks,
-                recentTracks = state.recentListens,
-                favoriteTracks = state.favorites,
-                quickPickTracks = quickPicks?.tracks.orEmpty(),
-                localizedReleaseTracks = newReleases?.tracks.orEmpty(),
-                localizedSections = state.homeSections,
-                chartTracks = state.charts,
-                fallbackTracks = state.tracks
-            )
+                primaryAlbums = primaryAlbumsForSource,
+                personalTracks = filterTracksForSource(state.personalOrbitTracks),
+                recentTracks = filterTracksForSource(state.recentListens),
+                favoriteTracks = filterTracksForSource(state.favorites),
+                quickPickTracks = filterTracksForSource(quickPicks?.tracks.orEmpty()),
+                localizedReleaseTracks = filterTracksForSource(newReleases?.tracks.orEmpty()),
+                localizedSections = sectionsForSource,
+                chartTracks = filterTracksForSource(state.charts),
+                fallbackTracks = filterTracksForSource(state.tracks)
+            ).ifEmpty {
+                if (isYandexActiveSource) {
+                    primaryAlbumsForSource.filter { it.title.isNotBlank() && it.thumbnailUrl.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+            }
         }
     }
     val rawOtherSections = homeDerivedState.otherSections
@@ -9629,7 +9698,14 @@ private fun StudioHomeScreen(
         delay(HOME_DEFERRED_SECTION_REVEAL_MS)
         deferredSectionsRevealed.value = true
     }
-    val homeAlbumShelf = rememberDefaultHomeAlbumShelf(viewModel, state.interfaceSettings.showAlbumsForYou, state.selectedChartId, strings.code, personalHomeAlbums, strings.albumsForYou)
+    val homeAlbumShelf = rememberDefaultHomeAlbumShelf(
+        viewModel = viewModel,
+        enabled = state.interfaceSettings.showAlbumsForYou && !isYandexActiveSource,
+        selectedChartId = state.selectedChartId,
+        languageCode = strings.code,
+        personalAlbums = personalHomeAlbums,
+        personalTitle = strings.albumsForYou
+    )
     val homeAlbums = homeAlbumShelf.albums
     val showHomeAlbumShimmer = HomeLoadingPolicy.showAlbumShimmer(homeContent, state.homeAlbumsLoading)
     val showChartShimmer = HomeLoadingPolicy.showChartShimmer(homeContent, state.isLoadingCharts)
@@ -9663,7 +9739,7 @@ private fun StudioHomeScreen(
         otherSections = otherSections,
         visiblePersonalTracks = visiblePersonalTracks,
         visibleEditorialCollections = spotlight.visibleEditorialCollections,
-        curatedShelves = rememberDefaultCuratedShelves(state.selectedChartId),
+        curatedShelves = if (isYandexActiveSource) emptyList() else rememberDefaultCuratedShelves(state.selectedChartId),
         homeCollectionAccents = spotlight.homeCollectionAccents,
         spotlightHeroData = spotlight.heroData,
         homeRenderOrder = look.homeRenderOrder,
@@ -10451,15 +10527,18 @@ private fun LazyListScope.studioHomeSections(
     homeDiscovery: DiscoveryHomeHandle?
 ) {
     with(c) {
+        val effectiveYoutubeMusicHome = youtubeMusicHome?.takeIf {
+            state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE
+        }
         var offlineEmitted = false
-        var yourMusicEmitted = youtubeMusicHome == null
+        var yourMusicEmitted = effectiveYoutubeMusicHome == null
         homeRenderOrder.forEach { sectionId ->
             if (!offlineEmitted && sectionId !in HomeSectionId.QuickAccess) {
                 homeStudioOfflineSection(c)
                 offlineEmitted = true
             }
-            if (!yourMusicEmitted && offlineEmitted && sectionId != HomeSectionId.Spotlight && youtubeMusicHome != null) {
-                homeStudioSectionYourMusic(c, youtubeMusicHome)
+            if (!yourMusicEmitted && offlineEmitted && sectionId != HomeSectionId.Spotlight && effectiveYoutubeMusicHome != null) {
+                homeStudioSectionYourMusic(c, effectiveYoutubeMusicHome)
                 yourMusicEmitted = true
             }
             if (studioLayout.isHidden(sectionId)) return@forEach
@@ -10503,7 +10582,7 @@ private fun LazyListScope.studioHomeSections(
             }
         }
         if (!offlineEmitted) homeStudioOfflineSection(c)
-        if (!yourMusicEmitted && youtubeMusicHome != null) homeStudioSectionYourMusic(c, youtubeMusicHome)
+        if (!yourMusicEmitted && effectiveYoutubeMusicHome != null) homeStudioSectionYourMusic(c, effectiveYoutubeMusicHome)
 
         if (state.homeError != null || state.playerError != null) {
             item(key = "home-status", contentType = "home-card") {
@@ -10718,11 +10797,12 @@ private fun LazyListScope.homeStudioSectionPersonalOrbit(c: StudioHomeContext) {
 
 private fun LazyListScope.homeStudioSectionEditorialCollections(c: StudioHomeContext) {
     with(c) {
-            if (showDeferredHomeSections && prismHomeOnly()) {
+            val isYandex = state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
+            if (!isYandex && showDeferredHomeSections && prismHomeOnly()) {
                 item(key = "prism-curated-releases", contentType = "prism-curated-releases") {
                     PrismCuratedAndReleases(viewModel, styleSpec.inset, state.interfaceSettings.showNewReleases)
                 }
-            } else if (showDeferredHomeSections && curatedShelves.isNotEmpty()) {
+            } else if (!isYandex && showDeferredHomeSections && curatedShelves.isNotEmpty()) {
                 curatedShelves.forEachIndexed { index, shelf ->
                     item(key = "default-curated-${shelf.key}", contentType = "default-curated") {
                         HomeSectionLead(compactHome) {
@@ -10730,7 +10810,7 @@ private fun LazyListScope.homeStudioSectionEditorialCollections(c: StudioHomeCon
                         }
                     }
                 }
-            } else if (showDeferredHomeSections && (visibleEditorialCollections.isNotEmpty() || skinOwnsCuratedShelf())) {
+            } else if (showDeferredHomeSections && (visibleEditorialCollections.isNotEmpty() || (!isYandex && skinOwnsCuratedShelf()))) {
                 item(key = "home-editorial-collections", contentType = "home-collections") {
                     HomeSectionLead(compactHome) {
                         if (homeStyle == HomeStyle.MaterialExpressive || LevyraIsPrism) {
@@ -10746,7 +10826,7 @@ private fun LazyListScope.homeStudioSectionEditorialCollections(c: StudioHomeCon
                                     )
                                 }
                             }
-                            if (LevyraIsPrism) SkinCuratedShelf(viewModel, homeCollectionsTitle(strings), fans, styleSpec.inset) { id -> selectedHomeCollectionId = id }
+                            if (LevyraIsPrism && !isYandex) SkinCuratedShelf(viewModel, homeCollectionsTitle(strings), fans, styleSpec.inset) { id -> selectedHomeCollectionId = id }
                             else MxCollectionFan(
                                 title = homeCollectionsTitle(strings),
                                 collections = fans,
@@ -10885,7 +10965,10 @@ private fun LazyListScope.homeStudioSectionYourMusic(
 private fun LazyListScope.homeStudioSectionAlbums(c: StudioHomeContext) {
     with(c) {
         val settings = state.interfaceSettings
-        if (!skinNewReleasesShelf(showDeferredHomeSections, settings.showNewReleases, settings.showAlbumsForYou, viewModel, styleSpec.inset, homeAlbums, strings.albumsForYou)) homeStudioSectionAlbumsForYou(c)
+        val isYandex = settings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
+        if (isYandex || !skinNewReleasesShelf(showDeferredHomeSections, settings.showNewReleases, settings.showAlbumsForYou, viewModel, styleSpec.inset, homeAlbums, strings.albumsForYou)) {
+            homeStudioSectionAlbumsForYou(c)
+        }
     }
 }
 
@@ -11604,7 +11687,12 @@ private fun HomeStudioHost(
         ?: !homeStudio.activeLayout().isHidden(HomeSectionId.FavoriteRadio)
     val homeRadio = HomeRadioState(radioStations, renderSnapshot.state.liveRadioStation?.uuid, renderSnapshot.state.isPlaying,
         radioVisible, viewModel::playLiveRadio)
-    val homePullRefresh = rememberDefaultHomePullRefresh(viewModel, renderSnapshot.state.interfaceSettings.showAlbumsForYou, onPullRefresh)
+    val isYandexActiveSource = renderSnapshot.state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
+    val homePullRefresh = rememberDefaultHomePullRefresh(
+        viewModel,
+        renderSnapshot.state.interfaceSettings.showAlbumsForYou && !isYandexActiveSource,
+        onPullRefresh
+    )
     CompositionLocalProvider(LocalHomeRadio provides homeRadio) {
         val effectiveStudio = remember(composedBlocks, composition, skin, homeStudio) {
             composedStudioSettings(skin, composedBlocks, composition.modeFor(skin), homeStudio)

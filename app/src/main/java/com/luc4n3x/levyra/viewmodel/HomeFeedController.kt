@@ -39,6 +39,7 @@ import com.luc4n3x.levyra.domain.artistIdentityKey
 import com.luc4n3x.levyra.domain.isArtistShelfNameEligible
 import com.luc4n3x.levyra.domain.primaryArtistSegment
 import com.luc4n3x.levyra.domain.resonanceCommentsForTracks
+import com.luc4n3x.levyra.feature.source.SourceId
 import com.luc4n3x.levyra.player.AdaptivePlaybackPolicy
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
 import java.util.concurrent.atomic.AtomicBoolean
@@ -134,6 +135,10 @@ internal interface HomeFeedHost {
     fun calculateSmartScore(queue: List<Track>): Int
 
     suspend fun fetchCustomHomeFeedSections(): List<HomeSection>? = null
+
+    suspend fun fetchCustomHomeAlbums(): List<AlbumHit>? = null
+
+    suspend fun fetchCustomHomeArtists(): List<ArtistHit>? = null
 }
 
 internal class HomeFeedController(
@@ -310,19 +315,28 @@ internal class HomeFeedController(
     }
 
     fun persistHomeSnapshot() {
-        val languageCode = uiState.value.languageCode
+        val snapshot = uiState.value
+        if (snapshot.interfaceSettings.activeSource != SourceId.YOUTUBE) return
+        val languageCode = snapshot.languageCode
         val musicRegionId = LevyraMusicRegion.selectedId
         homeSnapshotJob?.cancel()
         homeSnapshotJob = scope.launch(Dispatchers.IO) {
             delay(280L)
-            if (uiState.value.languageCode == languageCode) persistHomeSnapshotSync(languageCode, musicRegionId)
+            val current = uiState.value
+            if (current.languageCode == languageCode && current.interfaceSettings.activeSource == SourceId.YOUTUBE) {
+                persistHomeSnapshotSync(languageCode, musicRegionId)
+            }
         }
     }
 
     private fun persistHomeSnapshotSync(languageCode: String, musicRegionId: String = LevyraMusicRegion.selectedId) {
         val normalizedLanguage = LevyraLanguageCatalog.normalize(languageCode)
         val snapshot = uiState.value
-        if (snapshot.languageCode != normalizedLanguage || LevyraMusicRegion.selectedId != musicRegionId) return
+        if (
+            snapshot.interfaceSettings.activeSource != SourceId.YOUTUBE ||
+            snapshot.languageCode != normalizedLanguage ||
+            LevyraMusicRegion.selectedId != musicRegionId
+        ) return
         homeSnapshotCache.save(
             musicRegionId = musicRegionId,
             languageCode = normalizedLanguage,
@@ -339,7 +353,10 @@ internal class HomeFeedController(
 
     @Synchronized
     fun refreshHomeResonanceComments(tracks: List<Track> = uiState.value.homeResonanceTracks) {
-        if (com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled()) {
+        if (
+            com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() ||
+            uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE
+        ) {
             homeResonanceCommentsJob?.cancel()
             return
         }
@@ -460,7 +477,10 @@ internal class HomeFeedController(
     }
 
     fun refreshHomeResonanceIfStale() {
-        if (com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled()) {
+        if (
+            com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() ||
+            uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE
+        ) {
             homeResonanceJob?.cancel()
             return
         }
@@ -514,8 +534,36 @@ internal class HomeFeedController(
         }
 
         val startupSnapshot = uiState.value
+        val activeSource = startupSnapshot.interfaceSettings.activeSource
         homeArtistsJob?.cancel()
         homeArtistsJob = scope.launch(Dispatchers.IO) {
+            val customArtists = runCatchingPreservingCancellation { host.fetchCustomHomeArtists() }.getOrNull()
+            if (customArtists != null) {
+                if (
+                    !isActive ||
+                    uiState.value.languageCode != startupSnapshot.languageCode ||
+                    uiState.value.interfaceSettings.activeSource != activeSource
+                ) return@launch
+                val published = customArtists.take(HOME_ARTIST_SHELF_SIZE)
+                deferredHomeArtistsSnapshot.set(null)
+                uiState.update { current ->
+                    if (
+                        current.languageCode == startupSnapshot.languageCode &&
+                        current.interfaceSettings.activeSource == activeSource
+                    ) {
+                        current.copy(homeArtists = published, homeArtistsLoading = false)
+                    } else {
+                        current
+                    }
+                }
+                return@launch
+            }
+            if (activeSource != SourceId.YOUTUBE) {
+                uiState.update { current ->
+                    if (current.homeArtistsLoading) current.copy(homeArtistsLoading = false) else current
+                }
+                return@launch
+            }
             val chartLanguage = LevyraLanguageCatalog.normalize(startupSnapshot.languageCode)
             val chartCountry = LevyraContentLocales.forLanguage(chartLanguage).chartCountry.uppercase(java.util.Locale.ROOT)
             val chartArtists = runCatchingPreservingCancellation {
@@ -924,7 +972,9 @@ internal class HomeFeedController(
         loadHomeFeed()
         host.loadCharts(uiState.value.selectedChartId)
         refreshHomeArtists()
-        refreshAppleTrendingQuickPicks()
+        if (uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE) {
+            refreshAppleTrendingQuickPicks()
+        }
     }
 
     fun retryHomeContent() {
@@ -944,20 +994,24 @@ internal class HomeFeedController(
             return
         }
 
-        host.ensureMusicVideosLoaded()
-        host.ensureExploreVideosLoaded()
+        val isYouTube = uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE
+        if (isYouTube) {
+            host.ensureMusicVideosLoaded()
+            host.ensureExploreVideosLoaded()
+        }
         val requestGeneration = homeFeedRequestGeneration.incrementAndGet()
         homeFeedJob?.cancel()
         homeFeedJob = scope.launch {
             val initialState = uiState.value
             val languageCode = initialState.languageCode
+            val initialSource = initialState.interfaceSettings.activeSource
             val hasVisibleHome = initialState.homeSections.isNotEmpty() || initialState.tracks.isNotEmpty()
 
-            if (!isActive || !isHomeFeedRequestCurrent(requestGeneration, languageCode)) return@launch
+            if (!isActive || !isHomeFeedRequestCurrent(requestGeneration, languageCode, initialSource)) return@launch
             beginHomeFeedRefresh(languageCode, hasVisibleHome)
 
             val networkSections = fetchHomeFeedSections(languageCode)
-            if (!isActive || !isHomeFeedRequestCurrent(requestGeneration, languageCode)) return@launch
+            if (!isActive || !isHomeFeedRequestCurrent(requestGeneration, languageCode, initialSource)) return@launch
 
             val sanitizedSections = withContext(Dispatchers.Default) {
                 HomeRefreshStability.sanitizeSections(networkSections)
@@ -979,13 +1033,15 @@ internal class HomeFeedController(
                     allowStructuralChanges = canApplyHomeStructuralChanges()
                 )
             }
-            withContext(Dispatchers.IO) {
-                preferences.saveHomeSections(sanitizedSections, languageCode)
+            if (initialSource == SourceId.YOUTUBE) {
+                withContext(Dispatchers.IO) {
+                    preferences.saveHomeSections(sanitizedSections, languageCode)
+                }
             }
             if (previewMerge.changed && (deferUntilHomeIdle || (homeScreenActive && homeScrollInProgress))) {
                 awaitHomeUiIdle()
             }
-            if (!isActive || !isHomeFeedRequestCurrent(requestGeneration, languageCode)) return@launch
+            if (!isActive || !isHomeFeedRequestCurrent(requestGeneration, languageCode, initialSource)) return@launch
 
             val (mergeBaseSections, mergeResult) = stableHomeMerge(sanitizedSections)
             val visibleTracks = withContext(Dispatchers.Default) {
@@ -1019,9 +1075,14 @@ internal class HomeFeedController(
         }
     }
 
-    private fun isHomeFeedRequestCurrent(requestGeneration: Long, languageCode: String): Boolean {
+    private fun isHomeFeedRequestCurrent(
+        requestGeneration: Long,
+        languageCode: String,
+        source: SourceId = uiState.value.interfaceSettings.activeSource
+    ): Boolean {
         return homeFeedRequestGeneration.get() == requestGeneration &&
-            uiState.value.languageCode == languageCode
+            uiState.value.languageCode == languageCode &&
+            uiState.value.interfaceSettings.activeSource == source
     }
 
     private fun beginHomeFeedRefresh(languageCode: String, hasVisibleHome: Boolean) {
@@ -1055,7 +1116,7 @@ internal class HomeFeedController(
         hasVisibleHome: Boolean
     ) {
         loadHomeAlbums(languageCode, deferUntilHomeIdle)
-        if (hasVisibleHome) {
+        if (hasVisibleHome || uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE) {
             stopHomeLoading(languageCode)
         } else {
             loadFallbackHome(
@@ -1200,7 +1261,9 @@ internal class HomeFeedController(
         host.prefetchTop(visibleTracks, HOME_STARTUP_STREAM_PREFETCH_COUNT, respectHomeScroll = deferUntilHomeIdle)
         host.refreshOfficialMetadataBatch(visibleTracks, HOME_STARTUP_METADATA_REFRESH_COUNT, deferUntilHomeIdle)
         loadHomeAlbums(languageCode, deferUntilHomeIdle)
-        refreshHomeResonanceIfStale()
+        if (uiState.value.interfaceSettings.activeSource == SourceId.YOUTUBE) {
+            refreshHomeResonanceIfStale()
+        }
     }
 
     private fun loadHomeAlbums(languageCode: String, deferUntilHomeIdle: Boolean = false) {
@@ -1209,6 +1272,43 @@ internal class HomeFeedController(
         homeAlbumsJob = scope.launch {
             val initialState = uiState.value
             if (initialState.languageCode != languageCode) return@launch
+            val activeSource = initialState.interfaceSettings.activeSource
+
+            val customAlbums = try {
+                host.fetchCustomHomeAlbums()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.w(error, "Custom home albums failed")
+                null
+            }
+            if (customAlbums != null) {
+                if (
+                    !isActive ||
+                    homeAlbumsRequestGeneration.get() != requestGeneration ||
+                    uiState.value.languageCode != languageCode ||
+                    uiState.value.interfaceSettings.activeSource != activeSource
+                ) return@launch
+                val published = customAlbums.take(HOME_ALBUM_RECOMMENDATION_LIMIT)
+                uiState.update { current ->
+                    if (current.languageCode != languageCode || current.interfaceSettings.activeSource != activeSource) {
+                        current
+                    } else {
+                        current.copy(homeAlbums = published, homeAlbumsLoading = false)
+                    }
+                }
+                return@launch
+            }
+            if (activeSource != SourceId.YOUTUBE) {
+                uiState.update { current ->
+                    if (current.languageCode == languageCode && current.homeAlbumsLoading) {
+                        current.copy(homeAlbumsLoading = false)
+                    } else {
+                        current
+                    }
+                }
+                return@launch
+            }
 
             if (initialState.homeAlbums.isEmpty()) {
                 val instantAlbums = host.instantAlbumRecommendations(initialState)
@@ -1318,7 +1418,10 @@ internal class HomeFeedController(
     }
 
     fun refreshAppleTrendingQuickPicks() {
-        if (com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled()) {
+        if (
+            com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() ||
+            uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE
+        ) {
             appleTrendingJob?.cancel()
             return
         }
@@ -1351,6 +1454,10 @@ internal class HomeFeedController(
         requestGeneration: Long,
         deferUntilHomeIdle: Boolean
     ) {
+        if (uiState.value.interfaceSettings.activeSource != SourceId.YOUTUBE) {
+            stopHomeLoading(languageCode)
+            return
+        }
         val tasteIds = preferences.tastes()
         val queries = withContext(Dispatchers.Default) {
             (LevyraLocalizedDiscovery.homeBoostQueries(languageCode, tasteIds) +

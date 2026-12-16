@@ -65,7 +65,13 @@ internal class SearchController(
             providerRouter = providerRouter,
             spotifyClient = spotifySearchClient,
             localCandidateSource = ::localSearchCandidates,
-            playableTrack = { track -> youtubePlayableTrack(track) != null }
+            playableTrack = { track ->
+                track.id.startsWith("yandex:") ||
+                    track.source == "yandex_music" ||
+                    track.id.startsWith("soundcloud:") ||
+                    track.source == "soundcloud" ||
+                    youtubePlayableTrack(track) != null
+            }
         ),
         sideEffects = object : SearchSideEffects {
             override fun onRemoteTracks(tracks: List<Track>) = applyRemoteSearchTracks(tracks)

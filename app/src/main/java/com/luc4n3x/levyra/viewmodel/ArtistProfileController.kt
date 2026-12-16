@@ -14,6 +14,7 @@ import com.luc4n3x.levyra.domain.ArtistProfile
 import com.luc4n3x.levyra.domain.ChartsCatalog
 import com.luc4n3x.levyra.domain.FollowedArtist
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.feature.source.SourceId
 import com.luc4n3x.levyra.player.queue.PersistentQueueEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,8 @@ internal class ArtistProfileController(
     private val refreshArtistMotion: (ArtistProfile, Boolean) -> Unit,
     private val refreshQueuePrefetch: () -> Unit,
     private val applyFollowedArtists: (List<FollowedArtist>) -> Unit,
-    private val loadReleaseRadar: () -> Unit
+    private val loadReleaseRadar: () -> Unit,
+    private val resolveCustomArtistProfile: suspend (browseId: String, name: String) -> ArtistProfile? = { _, _ -> null }
 ) {
     private var artistJob: Job? = null
     @Volatile private var artistPlaceholder: ArtistProfile? = null
@@ -90,7 +92,36 @@ internal class ArtistProfileController(
             )
         }
         placeholder?.let(::refreshArtistMotionArtwork)
+        val isCustomSourceRequest = normalizedBrowseId.startsWith("yandex:artist:") ||
+            uiState.value.interfaceSettings.activeSource == SourceId.YANDEX
         artistJob = scope.launch {
+            if (isCustomSourceRequest) {
+                val customProfile = runCatchingPreservingCancellation {
+                    resolveCustomArtistProfile(normalizedBrowseId, clean)
+                }.onFailure { Timber.w(it, "Custom artist profile lookup failed for %s", clean) }.getOrNull()
+                if (!isActive) return@launch
+                if (customProfile != null) {
+                    uiState.update {
+                        it.copy(
+                            artistLoading = false,
+                            artistError = null,
+                            artistProfile = customProfile
+                        )
+                    }
+                    refreshArtistMotionArtwork(customProfile, keepCurrent = true)
+                    return@launch
+                }
+                if (normalizedBrowseId.startsWith("yandex:artist:")) {
+                    uiState.update {
+                        it.copy(
+                            artistLoading = false,
+                            artistError = ARTIST_PROFILE_UNAVAILABLE_ERROR,
+                            artistProfile = null
+                        )
+                    }
+                    return@launch
+                }
+            }
             coroutineScope {
                 val biographyDeferred = async {
                     runCatchingPreservingCancellation { artistRepository.biographyFor(clean, normalizedBrowseId) }.getOrNull()
@@ -234,6 +265,7 @@ internal class ArtistProfileController(
     }
 
     suspend fun allArtistSongs(profile: ArtistProfile): List<Track> {
+        if (profile.browseId.startsWith("yandex:artist:")) return profile.topSongs
         artistAllSongsCache?.takeIf { it.first == profile.browseId }?.let { return it.second }
         val load = synchronized(artistCatalogLoadLock) {
             artistCatalogLoad?.takeIf { it.first == profile.browseId && it.second.isActive }?.second
@@ -297,8 +329,15 @@ internal class ArtistProfileController(
     }
 
     private suspend fun seedFollowedArtistReleaseBaseline(browseId: String, name: String, mutationGeneration: Long) {
+        val isCustomSource = browseId.startsWith("yandex:artist:") ||
+            uiState.value.interfaceSettings.activeSource == SourceId.YANDEX
         val currentProfile = try {
-            artistRepository.profile(browseId, name)
+            if (isCustomSource) {
+                resolveCustomArtistProfile(browseId, name)
+                    ?: if (browseId.startsWith("yandex:artist:")) null else artistRepository.profile(browseId, name)
+            } else {
+                artistRepository.profile(browseId, name)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

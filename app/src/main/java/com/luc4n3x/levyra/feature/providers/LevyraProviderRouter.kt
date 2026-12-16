@@ -252,7 +252,9 @@ class LevyraProviderRouter(
                     healthTracker.recordSuccess(provider.id, elapsedMs(startedAt))
                     return result
                 }
-                healthTracker.recordFailure(provider.id)
+                if (result != null) {
+                    healthTracker.recordFailure(provider.id)
+                }
             } catch (error: Throwable) {
                 if (error is CancellationException && error !is TimeoutCancellationException) throw error
                 lastError = error
@@ -273,7 +275,9 @@ class LevyraProviderRouter(
                     healthTracker.recordSuccess(provider.id, elapsedMs(startedAt))
                     return result
                 }
-                healthTracker.recordFailure(provider.id)
+                if (result != null) {
+                    healthTracker.recordFailure(provider.id)
+                }
             } catch (error: Throwable) {
                 if (error is CancellationException && error !is TimeoutCancellationException) throw error
                 lastError = error

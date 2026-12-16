@@ -101,6 +101,12 @@ internal fun homeAlbumArtistFromTrack(track: Track): String? {
         .map(String::trim)
         .filter(String::isNotBlank)
         .distinctBy { it.lowercase() }
+    val isYandexTrack = track.id.startsWith("yandex:") ||
+        track.source == "yandex_music" ||
+        track.albumBrowseId.trim().startsWith("yandex:album:", ignoreCase = true)
+    if (isYandexTrack) {
+        return if (artistBrowseIds.isNotEmpty()) rawArtist else null
+    }
     if (artistBrowseIds.size != 1 || hasAmbiguousHomeAlbumArtistCredit(rawArtist)) return null
     return rawArtist
 }
@@ -112,8 +118,11 @@ internal fun hasAmbiguousHomeAlbumArtistCredit(value: String): Boolean =
 private fun isUsableHomeAlbumTrack(track: Track): Boolean {
     val album = track.album.trim()
     if (album.isBlank() || track.artist.isBlank()) return false
+    if (album.equals("Без альбома", ignoreCase = true)) return false
     val albumBrowseId = track.albumBrowseId.trim()
-    if (!albumBrowseId.startsWith("MPRE", ignoreCase = true)) return false
+    val isSupportedAlbumId = albumBrowseId.startsWith("MPRE", ignoreCase = true) ||
+        albumBrowseId.startsWith("yandex:album:", ignoreCase = true)
+    if (!isSupportedAlbumId) return false
     if (albumRecommendationTextKey(album) == albumRecommendationTextKey(track.title)) return false
     val albumKey = albumRecommendationTextKey(album)
     if (

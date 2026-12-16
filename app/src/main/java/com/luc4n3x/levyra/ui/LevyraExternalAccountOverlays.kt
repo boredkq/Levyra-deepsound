@@ -10,6 +10,8 @@ import com.luc4n3x.levyra.ui.yandex.YandexMusicAccountScreen
 internal fun LevyraExternalAccountOverlays(
     showYandex: Boolean,
     onCloseYandex: () -> Unit,
+    onYandexConnected: () -> Unit = {},
+    onYandexDisconnected: () -> Unit = {},
     showSoundCloud: Boolean,
     onCloseSoundCloud: () -> Unit
 ) {
@@ -17,6 +19,8 @@ internal fun LevyraExternalAccountOverlays(
         val yandexContext = LocalContext.current
         YandexMusicAccountScreen(
             sessionStore = YandexMusicSessionStore.getInstance(yandexContext),
+            onAccountConnected = onYandexConnected,
+            onAccountDisconnected = onYandexDisconnected,
             onClose = onCloseYandex
         )
     }

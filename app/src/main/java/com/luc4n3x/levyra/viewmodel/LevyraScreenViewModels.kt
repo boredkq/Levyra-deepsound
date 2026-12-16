@@ -731,20 +731,31 @@ internal fun buildStableHomeRenderSnapshot(
     freezeContent: Boolean,
     source: YoutubeMusicHomeSource = YoutubeMusicHomeSource.Standard
 ): HomeRenderSnapshot {
-    val sourcedState = state.withYoutubeMusicHome(source)
-    val sourceKey = homeSourceKey(source)
+    val effectiveSource = if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+        source
+    } else {
+        YoutubeMusicHomeSource.Standard
+    }
+    val sourcedState = state.withYoutubeMusicHome(effectiveSource)
+    val sourceKey = homeSourceKey(effectiveSource)
     val visibleState = if (freezeContent && previous.sourceKey == sourceKey) {
         sourcedState.withFrozenHomeContent(previous.state)
     } else {
         sourcedState
     }
     return buildHomeRenderSnapshot(visibleState, previous)
-        .copy(orbitPending = source == YoutubeMusicHomeSource.Pending, sourceKey = sourceKey)
+        .copy(orbitPending = effectiveSource == YoutubeMusicHomeSource.Pending, sourceKey = sourceKey)
 }
 
-internal fun buildHomeRenderSnapshot(state: LevyraUiState, source: YoutubeMusicHomeSource): HomeRenderSnapshot =
-    buildHomeRenderSnapshot(state.withYoutubeMusicHome(source))
-        .copy(orbitPending = source == YoutubeMusicHomeSource.Pending, sourceKey = homeSourceKey(source))
+internal fun buildHomeRenderSnapshot(state: LevyraUiState, source: YoutubeMusicHomeSource): HomeRenderSnapshot {
+    val effectiveSource = if (state.interfaceSettings.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+        source
+    } else {
+        YoutubeMusicHomeSource.Standard
+    }
+    return buildHomeRenderSnapshot(state.withYoutubeMusicHome(effectiveSource))
+        .copy(orbitPending = effectiveSource == YoutubeMusicHomeSource.Pending, sourceKey = homeSourceKey(effectiveSource))
+}
 
 private fun homeSourceKey(source: YoutubeMusicHomeSource): String = when (source) {
     YoutubeMusicHomeSource.Standard -> HOME_SOURCE_STANDARD
@@ -763,14 +774,17 @@ private fun onlyUpgradesPlaceholderArtwork(previous: List<Track>, current: List<
     }
 }
 
-internal fun LevyraUiState.withYoutubeMusicHome(source: YoutubeMusicHomeSource): LevyraUiState = when (source) {
-    YoutubeMusicHomeSource.Standard -> this
-    YoutubeMusicHomeSource.Pending -> if (personalOrbitTracks.isEmpty()) this else copy(personalOrbitTracks = emptyList())
-    is YoutubeMusicHomeSource.Ready -> copy(
-        personalOrbitTracks = mergeYoutubeMusicOrbit(recentListens, source.home, personalOrbitTracks),
-        homeSections = source.home.sections.ifEmpty { homeSections },
-        homeAlbums = source.home.albums.ifEmpty { homeAlbums }
-    )
+internal fun LevyraUiState.withYoutubeMusicHome(source: YoutubeMusicHomeSource): LevyraUiState {
+    if (interfaceSettings.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) return this
+    return when (source) {
+        YoutubeMusicHomeSource.Standard -> this
+        YoutubeMusicHomeSource.Pending -> if (personalOrbitTracks.isEmpty()) this else copy(personalOrbitTracks = emptyList())
+        is YoutubeMusicHomeSource.Ready -> copy(
+            personalOrbitTracks = mergeYoutubeMusicOrbit(recentListens, source.home, personalOrbitTracks),
+            homeSections = source.home.sections.ifEmpty { homeSections },
+            homeAlbums = source.home.albums.ifEmpty { homeAlbums }
+        )
+    }
 }
 
 internal fun mergeYoutubeMusicOrbit(recentListens: List<Track>, home: YoutubeMusicHome, localOrbit: List<Track>): List<Track> {
@@ -784,6 +798,7 @@ private const val RECENT_LISTENS_IN_ACCOUNT_ORBIT = 6
 
 private fun LevyraUiState.withFrozenHomeContent(previous: LevyraUiState): LevyraUiState {
     if (languageCode != previous.languageCode) return this
+    if (interfaceSettings.activeSource != previous.interfaceSettings.activeSource) return this
     val keepCharts = selectedChartId == previous.selectedChartId &&
         previous.charts.isNotEmpty() &&
         !onlyUpgradesPlaceholderArtwork(previous.charts, charts)
@@ -1012,33 +1027,61 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
         if (mood == null || tracks.size < 2) return tracks
         return tracks.sortedByDescending(::moodPreferenceScore)
     }
+    val isYandex = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
     val quickPicks = buildQuickPicks(input)?.let { section ->
         section.copy(tracks = moodRank(section.tracks))
     }
+    val effectivePersonalOrbitTracks = if (isYandex) {
+        input.personalOrbitTracks.filter(::isYandexOwnedTrack)
+    } else {
+        input.personalOrbitTracks
+    }
+    val orbitExcludedTracks = quickPicks?.tracks.orEmpty().let { tracks ->
+        if (isYandex) tracks.filter(::isYandexOwnedTrack) else tracks
+    }
     val orbitBase = homePersonalOrbitFilledTracks(
-        tracks = input.personalOrbitTracks,
+        tracks = effectivePersonalOrbitTracks,
         recommendations = emptyList(),
-        excludedTracks = quickPicks?.tracks.orEmpty()
+        excludedTracks = orbitExcludedTracks
     )
     val personalOrbitDisplayTracks = if (
-        input.showPersonalOrbit && input.personalOrbitTracks.isNotEmpty() && orbitBase.size < HOME_PERSONAL_ORBIT_MAX_TRACKS
+        input.showPersonalOrbit && effectivePersonalOrbitTracks.isNotEmpty() && orbitBase.size < HOME_PERSONAL_ORBIT_MAX_TRACKS
     ) {
+        val orbitRecent = input.artistExclusions.filterTracks(input.recentListens)
+            .let { tracks -> if (isYandex) tracks.filter(::isYandexOwnedTrack) else tracks }
+        val orbitFavorites = input.artistExclusions.filterTracks(input.favorites)
+            .let { tracks -> if (isYandex) tracks.filter(::isYandexOwnedTrack) else tracks }
+        val orbitTracksPool = input.artistExclusions.filterTracks(
+            if (isYandex) input.tracks else input.tracks + input.quickPickSeeds
+        ).let { tracks -> if (isYandex) tracks.filter(::isYandexOwnedTrack) else tracks }
+        val orbitHomeSections = if (isYandex) {
+            input.homeSections.mapNotNull { section ->
+                val yandexTracks = section.tracks.filter(::isYandexOwnedTrack)
+                if (yandexTracks.isEmpty()) null else section.copy(tracks = yandexTracks)
+            }
+        } else {
+            input.homeSections
+        }
+        val orbitCharts = if (isYandex) input.charts.filter(::isYandexOwnedTrack) else input.charts
+        val orbitCurrentTrack = input.currentTrack
+            ?.takeUnless(input.artistExclusions::excludesTrack)
+            ?.takeIf { !isYandex || isYandexOwnedTrack(it) }
         val tasteRankedCandidates = LevyraPersonalOrbit.build(
-            currentTrack = input.currentTrack?.takeUnless(input.artistExclusions::excludesTrack),
-            recentSearches = input.artistExclusions.filterTracks(input.recentListens),
-            favorites = input.artistExclusions.filterTracks(input.favorites),
-            tracks = input.artistExclusions.filterTracks(input.tracks + input.quickPickSeeds),
-            homeSections = input.homeSections,
-            charts = input.charts,
-            cachedOrbit = input.personalOrbitTracks,
+            currentTrack = orbitCurrentTrack,
+            recentSearches = orbitRecent,
+            favorites = orbitFavorites,
+            tracks = orbitTracksPool,
+            homeSections = orbitHomeSections,
+            charts = orbitCharts,
+            cachedOrbit = effectivePersonalOrbitTracks,
             limit = LevyraPersonalOrbit.DISPLAY_LIMIT * 4,
             languageCode = input.languageCode,
-            excluded = { input.artistExclusions.excludesTrack(it) }
+            excluded = { input.artistExclusions.excludesTrack(it) || (isYandex && !isYandexOwnedTrack(it)) }
         )
         homePersonalOrbitFilledTracks(
-            tracks = input.personalOrbitTracks,
+            tracks = effectivePersonalOrbitTracks,
             recommendations = tasteRankedCandidates,
-            excludedTracks = quickPicks?.tracks.orEmpty()
+            excludedTracks = orbitExcludedTracks
         )
     } else {
         orbitBase
@@ -1058,24 +1101,28 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
         homeSectionTrackCount = input.homeSections.sumOf { it.tracks.size },
         albumCount = input.homeAlbums.size,
         chartCount = input.charts.size,
-        personalOrbitCount = input.personalOrbitTracks.size,
+        personalOrbitCount = effectivePersonalOrbitTracks.size,
         releaseRadarCount = input.releaseRadar.size,
         similarArtistCount = input.similarArtists.size,
         hasCurrentTrack = input.currentTrack != null
     )
-    val resonanceTracks = input.cachedResonanceTracks.ifEmpty { buildHomeResonanceTracks(input) }
+    val resonanceTracks = if (input.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) {
+        emptyList()
+    } else {
+        input.cachedResonanceTracks.ifEmpty { buildHomeResonanceTracks(input) }
+    }
     val spotlightCandidates = HomeEditorialEngine.buildSpotlightCandidates(
         showNewReleases = input.showNewReleases,
         newReleaseTracks = moodRank(newReleases?.tracks.orEmpty()),
         showPersonalOrbit = input.showPersonalOrbit,
-        personalTracks = moodRank(input.personalOrbitTracks.take(LevyraPersonalOrbit.DISPLAY_LIMIT)),
+        personalTracks = moodRank(effectivePersonalOrbitTracks.take(LevyraPersonalOrbit.DISPLAY_LIMIT)),
         showResonance = input.showResonance,
         resonanceTracks = moodRank(resonanceTracks),
         quickPickTracks = moodRank(quickPicks?.tracks.orEmpty()),
         fallbackSections = otherSections.map { moodRank(it.tracks) },
         chartTracks = if (input.showCharts) moodRank(input.charts) else emptyList(),
         preferenceScore = ::moodPreferenceScore,
-        isYandexSource = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
+        isYandexSource = isYandex
     ).filterNot { candidate -> input.artistExclusions.excludesTrack(candidate.track) }
     val visibleCollectionSections = otherSections.filter { section ->
         isHomeSectionVisible(section.title, input)
@@ -1083,13 +1130,14 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
     val editorialCollections = HomeEditorialEngine.buildCollections(
         homeSections = visibleCollectionSections,
         newReleaseTracks = if (input.showNewReleases) moodRank(newReleases?.tracks.orEmpty()) else emptyList(),
-        personalTracks = if (input.showPersonalOrbit) moodRank(input.personalOrbitTracks) else emptyList(),
+        personalTracks = if (input.showPersonalOrbit) moodRank(effectivePersonalOrbitTracks) else emptyList(),
         resonanceTracks = if (input.showResonance) moodRank(resonanceTracks) else emptyList(),
         quickPickTracks = moodRank(quickPicks?.tracks.orEmpty()),
         chartTracks = if (input.showCharts) moodRank(input.charts) else emptyList(),
         favorites = input.favorites,
         libraryTracks = input.tracks,
-        includeFresh = input.showNewReleases
+        includeFresh = input.showNewReleases,
+        isYandexSource = isYandex
     )
     return HomeDerivedState(
         resonanceTracks = resonanceTracks,
@@ -1121,16 +1169,23 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
 private const val HOME_QUICK_PICKS_LIMIT = 20
 private const val HOME_QUICK_PICKS_ARTIST_LIMIT = 2
 
+private fun isYandexOwnedTrack(track: Track): Boolean =
+    track.id.startsWith("yandex:") || track.source == "yandex_music"
+
 private fun buildQuickPicks(input: HomeDerivedInput): HomeSection? {
+    val isYandex = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
     val orbitKeys = input.personalOrbitTracks
         .asSequence()
+        .filter { !isYandex || isYandexOwnedTrack(it) }
         .map { track -> LevyraPersonalOrbit.identityKey(track) }
         .filter(String::isNotBlank)
         .toHashSet()
-    val candidates = input.artistExclusions.filterTracks(buildList {
-        input.quickPickSeeds
-            .filterNot { LevyraStartupCatalog.isStartupSeedId(it.id) }
-            .let(::addAll)
+    val rawCandidates = input.artistExclusions.filterTracks(buildList {
+        if (!isYandex) {
+            input.quickPickSeeds
+                .filterNot { LevyraStartupCatalog.isStartupSeedId(it.id) }
+                .let(::addAll)
+        }
         input.homeSections
             .firstOrNull { isHomeQuickPicksSectionTitle(it.title) }
             ?.tracks
@@ -1148,9 +1203,17 @@ private fun buildQuickPicks(input: HomeDerivedInput): HomeSection? {
         addAll(input.favorites)
         addAll(input.tracks)
         input.currentTrack?.let(::add)
-        addAll(input.quickPickSeeds)
-        addAll(LevyraStartupCatalog.quickPickSeeds(input.languageCode))
+        if (!isYandex) {
+            addAll(input.quickPickSeeds)
+            addAll(LevyraStartupCatalog.quickPickSeeds(input.languageCode))
+        }
     })
+    val candidates = if (isYandex) {
+        val yandexOnly = rawCandidates.filter { isYandexOwnedTrack(it) && isReliableHomeMusicCandidate(it) }
+        yandexOnly.ifEmpty { rawCandidates }
+    } else {
+        rawCandidates
+    }
 
     val selected = ArrayList<Track>(HOME_QUICK_PICKS_LIMIT)
     val seen = HashSet<String>()
@@ -1198,6 +1261,7 @@ private fun buildQuickPicks(input: HomeDerivedInput): HomeSection? {
 }
 
 private fun buildHomeResonanceTracks(input: HomeDerivedInput): List<Track> {
+    if (input.activeSource != com.luc4n3x.levyra.feature.source.SourceId.YOUTUBE) return emptyList()
     val directCommentedSectionTracks = input.homeSections
         .filter { isHomeResonanceSectionTitle(it.title, input.languageCode) }
         .flatMap { it.tracks }
@@ -1229,6 +1293,7 @@ internal fun buildHomeResonanceTracks(state: LevyraUiState): List<Track> {
 }
 
 private fun buildHomeArtistRefreshFingerprint(input: HomeDerivedInput): String {
+    val isYandex = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
     val tracks = sequence {
         yieldAll(input.recentListens)
         yieldAll(input.personalOrbitTracks)
@@ -1240,15 +1305,33 @@ private fun buildHomeArtistRefreshFingerprint(input: HomeDerivedInput): String {
     return buildString {
         append(input.languageCode)
         append('|')
-        append(
-            tracks
-                .filter { it.artistBrowseIds.firstOrNull().orEmpty().isNotBlank() }
-                .distinctBy { it.artistBrowseIds.first().lowercase() }
-                .take(48)
-                .joinToString(",") { track ->
-                    "${track.artist}:${track.artistBrowseIds.first()}"
-                }
-        )
+        append(input.activeSource.name)
+        append('|')
+        if (isYandex) {
+            append(
+                tracks
+                    .filter { isYandexOwnedTrack(it) && it.artist.isNotBlank() }
+                    .distinctBy { track ->
+                        track.artistBrowseIds.firstOrNull().orEmpty()
+                            .ifBlank { track.artist.trim() }
+                            .lowercase(Locale.ROOT)
+                    }
+                    .take(48)
+                    .joinToString(",") { track ->
+                        "${track.artist.trim()}:${track.artistBrowseIds.firstOrNull().orEmpty()}"
+                    }
+            )
+        } else {
+            append(
+                tracks
+                    .filter { it.artistBrowseIds.firstOrNull().orEmpty().isNotBlank() }
+                    .distinctBy { it.artistBrowseIds.first().lowercase() }
+                    .take(48)
+                    .joinToString(",") { track ->
+                        "${track.artist}:${track.artistBrowseIds.first()}"
+                    }
+            )
+        }
     }
 }
 

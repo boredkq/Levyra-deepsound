@@ -39,6 +39,7 @@ import com.luc4n3x.levyra.ui.components.LevyraBackButton
 import com.luc4n3x.levyra.ui.theme.LevyraCyan
 import com.luc4n3x.levyra.ui.theme.LevyraMuted
 import com.luc4n3x.levyra.ui.theme.LevyraText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -74,10 +75,14 @@ internal fun YandexMusicLibraryLink(account: YandexAccount?, onClick: () -> Unit
 internal fun YandexMusicAccountScreen(
     sessionStore: YandexMusicSessionStore,
     client: YandexMusicClient = remember { YandexMusicClient() },
+    onAccountConnected: () -> Unit = {},
+    onAccountDisconnected: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val currentOnAccountConnected by rememberUpdatedState(onAccountConnected)
+    val currentOnAccountDisconnected by rememberUpdatedState(onAccountDisconnected)
     val account by sessionStore.accountFlow.collectAsStateWithLifecycle()
     var token by remember { mutableStateOf(sessionStore.loadToken()) }
 
@@ -94,6 +99,8 @@ internal fun YandexMusicAccountScreen(
             try {
                 val acc = client.fetchAccount(token!!)
                 sessionStore.saveAccount(acc)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Token may be invalid or expired
             }
@@ -116,9 +123,12 @@ internal fun YandexMusicAccountScreen(
                     sessionStore.saveAccount(acc)
                     isPolling = false
                     deviceCodeState = null
+                    currentOnAccountConnected()
                     Toast.makeText(context, "Яндекс Музыка успешно подключена!", Toast.LENGTH_SHORT).show()
                     break
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 errorMessage = e.message
                 isPolling = false
@@ -196,7 +206,7 @@ internal fun YandexMusicAccountScreen(
                                 Text("Высокое качество звука", fontWeight = FontWeight.SemiBold, color = LevyraText)
                             }
                             Text(
-                                "Потоки 320 kbps MP3 без рекламы активированы для библиотеки и фонового воспроизведения.",
+                                "Потоки 320 kbps MP3 без рекламы активированы. Яндекс Музыка автоматически интегрирована в Главную, Вашу орбиту, Открытия дня, Мою волну, Чарты и Медиатеку.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = LevyraMuted
                             )
@@ -209,6 +219,7 @@ internal fun YandexMusicAccountScreen(
                             token = null
                             deviceCodeState = null
                             isPolling = false
+                            currentOnAccountDisconnected()
                             Toast.makeText(context, "Аккаунт отключен", Toast.LENGTH_SHORT).show()
                         },
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -233,7 +244,7 @@ internal fun YandexMusicAccountScreen(
 
                     if (deviceCodeState == null) {
                         Text(
-                            "Подключите Яндекс Музыку для доступа к потокам 320 kbps и вашим любимым трекам.",
+                            "Подключите Яндекс Музыку для потоков 320 kbps и автоматической интеграции в Главную, Вашу орбиту, Открытия дня, Мою волну, Чарты и Медиатеку.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LevyraMuted
                         )
@@ -246,6 +257,8 @@ internal fun YandexMusicAccountScreen(
                                     try {
                                         val code = client.startDeviceAuth()
                                         deviceCodeState = code
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         errorMessage = e.message ?: "Не удалось начать авторизацию"
                                     } finally {
@@ -375,7 +388,10 @@ internal fun YandexMusicAccountScreen(
                                             try {
                                                 val acc = client.fetchAccount(entered)
                                                 sessionStore.saveAccount(acc)
+                                                currentOnAccountConnected()
                                                 Toast.makeText(context, "Токен сохранен!", Toast.LENGTH_SHORT).show()
+                                            } catch (e: CancellationException) {
+                                                throw e
                                             } catch (e: Exception) {
                                                 Toast.makeText(context, "Токен сохранен, но не удалось получить профиль", Toast.LENGTH_SHORT).show()
                                             }

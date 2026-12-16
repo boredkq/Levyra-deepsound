@@ -257,6 +257,76 @@ internal class YandexMusicClient(
         authedGet(url, token)?.let(::parseRotorSequence).orEmpty()
     }
 
+    suspend fun searchAll(query: String, token: String? = null): YandexSearchAll = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext YandexSearchAll(emptyList(), emptyList(), emptyList(), emptyList())
+        val url = "https://api.music.yandex.net/search?type=all&nocorrect=false&text=${enc(query)}&page=0"
+        authedGet(url, token)?.let(::parseSearchAll)
+            ?: YandexSearchAll(emptyList(), emptyList(), emptyList(), emptyList())
+    }
+
+    suspend fun similarTracks(trackId: String, token: String?): List<YandexTrack> = withContext(Dispatchers.IO) {
+        if (trackId.isBlank()) return@withContext emptyList()
+        val url = "https://api.music.yandex.net/tracks/${enc(trackId)}/similar"
+        authedGet(url, token)?.let(::parseSimilarTracks).orEmpty()
+    }
+
+    suspend fun albumWithTracks(albumId: String, token: String?): YandexAlbumDetail? = withContext(Dispatchers.IO) {
+        if (albumId.isBlank()) return@withContext null
+        val url = "https://api.music.yandex.net/albums/${enc(albumId)}/with-tracks"
+        authedGet(url, token)?.let(::parseAlbumWithTracks)
+    }
+
+    suspend fun artistBriefInfo(artistId: String, token: String?): YandexArtistBrief? = withContext(Dispatchers.IO) {
+        if (artistId.isBlank()) return@withContext null
+        val url = "https://api.music.yandex.net/artists/${enc(artistId)}/brief-info"
+        authedGet(url, token)?.let(::parseArtistBriefInfo)
+    }
+
+    suspend fun likedArtists(uid: String, token: String?): List<YandexArtist> = withContext(Dispatchers.IO) {
+        if (uid.isBlank() || token.isNullOrBlank()) return@withContext emptyList()
+        val url = "https://api.music.yandex.net/users/${enc(uid)}/likes/artists"
+        authedGet(url, token)?.let(::parseLikedArtists).orEmpty()
+    }
+
+    suspend fun likedAlbums(uid: String, token: String?): List<YandexAlbum> = withContext(Dispatchers.IO) {
+        if (uid.isBlank() || token.isNullOrBlank()) return@withContext emptyList()
+        val url = "https://api.music.yandex.net/users/${enc(uid)}/likes/albums"
+        authedGet(url, token)?.let(::parseLikedAlbums).orEmpty()
+    }
+
+    /** Full playlist header plus hydrated tracks for `/users/{uid}/playlists/{kind}`. */
+    suspend fun playlistWithTracks(
+        uid: String,
+        kind: String,
+        token: String?
+    ): Pair<YandexPlaylist, List<YandexTrack>>? = withContext(Dispatchers.IO) {
+        if (uid.isBlank() || kind.isBlank()) return@withContext null
+        val body = authedGet("https://api.music.yandex.net/users/${enc(uid)}/playlists/${enc(kind)}", token)
+            ?: return@withContext null
+        val resultObj = runCatching { JSONObject(body).optJSONObject("result") }.getOrNull()
+            ?: return@withContext null
+        val header = parsePlaylistItem(resultObj) ?: YandexPlaylist(
+            kind = kind,
+            title = optNonNullString(resultObj, "title").ifBlank { "Плейлист" },
+            trackCount = resultObj.optInt("trackCount", 0),
+            coverUrl = "",
+            ownerUid = uid
+        )
+        val parsed = parsePlaylistTracks(body)
+        val tracks = if (parsed.missingIds.isEmpty()) {
+            parsed.tracks
+        } else {
+            val hydrated = tracksByIds(parsed.missingIds, token).associateBy { it.id }
+            parsed.ordered.mapNotNull { entry ->
+                when (entry) {
+                    is PlaylistEntry.Full -> entry.track
+                    is PlaylistEntry.IdOnly -> hydrated[entry.id]
+                }
+            }
+        }
+        header to tracks
+    }
+
     /** The personalized home feed (`/landing3`). Returns an empty landing when signed out. */
     suspend fun landing(token: String?): YandexLanding = withContext(Dispatchers.IO) {
         if (token.isNullOrBlank()) return@withContext YandexLanding()
@@ -353,35 +423,159 @@ internal class YandexMusicClient(
     }
 }
 
+internal fun formatCoverUri(coverUri: String?, size: String = "400x400"): String {
+    val clean = coverUri?.trim().orEmpty()
+    if (clean.isBlank() || clean.equals("null", ignoreCase = true)) return ""
+    val sized = clean.replace("%%", size)
+    return when {
+        sized.startsWith("https://", ignoreCase = true) || sized.startsWith("http://", ignoreCase = true) -> sized
+        sized.startsWith("//") -> "https:$sized"
+        else -> "https://$sized"
+    }
+}
+
+private fun jsonIdString(obj: JSONObject?, key: String): String {
+    if (obj == null || !obj.has(key) || obj.isNull(key)) return ""
+    return obj.opt(key)?.toString()?.trim().orEmpty()
+}
+
+private fun optNonNullString(obj: JSONObject?, key: String): String {
+    if (obj == null || !obj.has(key) || obj.isNull(key)) return ""
+    return obj.optString(key).trim()
+}
+
+private fun extractPlaylistCoverUri(obj: JSONObject?): String {
+    if (obj == null) return ""
+    val coverObj = obj.optJSONObject("cover")
+    val direct = optNonNullString(coverObj, "uri")
+    if (direct.isNotBlank()) return direct
+    val itemsUri = coverObj?.optJSONArray("itemsUri")
+    if (itemsUri != null) {
+        for (i in 0 until itemsUri.length()) {
+            val candidate = itemsUri.optString(i).trim()
+            if (candidate.isNotBlank() && !candidate.equals("null", ignoreCase = true)) {
+                return candidate
+            }
+        }
+    }
+    return optNonNullString(obj, "ogImage")
+}
+
 /**
  * Map one Yandex track JSON object (shared by search `result.tracks.results[]`, batch `/tracks`
  * `result[]`, and playlist `result.tracks[].track`) to a [YandexTrack]. Returns null when the
  * object has no usable id.
  */
 internal fun parseTrackItem(item: JSONObject): YandexTrack? {
-    val id = item.optString("id").ifBlank { item.optString("realId") }
+    val id = jsonIdString(item, "id").ifBlank { jsonIdString(item, "realId") }
     if (id.isBlank()) return null
     val artistsArr = item.optJSONArray("artists") ?: JSONArray()
-    val artists = buildList {
-        for (a in 0 until artistsArr.length()) {
-            artistsArr.optJSONObject(a)?.optString("name")?.takeIf { it.isNotBlank() }?.let { add(it) }
-        }
+    val artists = mutableListOf<String>()
+    val artistIds = mutableListOf<String>()
+    for (a in 0 until artistsArr.length()) {
+        val artistObj = artistsArr.optJSONObject(a) ?: continue
+        optNonNullString(artistObj, "name").takeIf { it.isNotBlank() }?.let(artists::add)
+        jsonIdString(artistObj, "id").takeIf { it.isNotBlank() }?.let(artistIds::add)
     }
     val artist = if (artists.isNotEmpty()) artists.joinToString(", ") else "Неизвестный исполнитель"
     val albumsArr = item.optJSONArray("albums") ?: JSONArray()
-    val album = albumsArr.optJSONObject(0)?.optString("title")?.takeIf { it.isNotBlank() } ?: "Без альбома"
-    val coverUri = item.optString("coverUri").ifBlank {
-        albumsArr.optJSONObject(0)?.optString("coverUri").orEmpty()
+    val firstAlbum = albumsArr.optJSONObject(0)
+    val album = optNonNullString(firstAlbum, "title").ifBlank { "Без альбома" }
+    val albumId = jsonIdString(firstAlbum, "id")
+    val genre = optNonNullString(firstAlbum, "genre").ifBlank { optNonNullString(item, "genre") }
+    val year = firstAlbum?.optInt("year", 0)?.takeIf { it > 0 }
+        ?: item.optInt("year", 0).takeIf { it > 0 }
+    val explicit = optNonNullString(item, "contentWarning").equals("explicit", ignoreCase = true) ||
+        item.optBoolean("explicit", false)
+    val coverUri = optNonNullString(item, "coverUri").ifBlank {
+        optNonNullString(firstAlbum, "coverUri")
     }
-    val coverUrl = if (coverUri.isNotBlank()) "https://${coverUri.replace("%%", "400x400")}" else ""
+    val coverUrl = formatCoverUri(coverUri)
     return YandexTrack(
         id = id,
-        title = item.optString("title"),
+        title = optNonNullString(item, "title"),
         artist = artist,
         album = album,
         durationMs = item.optLong("durationMs", 0L),
         coverUrl = coverUrl,
-        available = item.optBoolean("available", true)
+        available = item.optBoolean("available", true),
+        artistIds = artistIds,
+        albumId = albumId,
+        genre = genre,
+        year = year,
+        explicit = explicit
+    )
+}
+
+internal fun parseAlbumItem(item: JSONObject): YandexAlbum? {
+    val id = jsonIdString(item, "id")
+    if (id.isBlank()) return null
+    val title = optNonNullString(item, "title")
+    if (title.isBlank()) return null
+    val artistsArr = item.optJSONArray("artists") ?: JSONArray()
+    val artistNames = mutableListOf<String>()
+    var primaryArtistId = ""
+    for (i in 0 until artistsArr.length()) {
+        val artistObj = artistsArr.optJSONObject(i) ?: continue
+        val name = optNonNullString(artistObj, "name")
+        if (name.isNotBlank()) artistNames.add(name)
+        if (primaryArtistId.isBlank()) {
+            primaryArtistId = jsonIdString(artistObj, "id")
+        }
+    }
+    val coverUri = optNonNullString(item, "coverUri").ifBlank { optNonNullString(item, "ogImage") }
+    val coverUrl = formatCoverUri(coverUri).takeIf { it.isNotBlank() }
+    return YandexAlbum(
+        id = id,
+        title = title,
+        artist = artistNames.joinToString(", "),
+        artistId = primaryArtistId,
+        coverUrl = coverUrl,
+        year = item.optInt("year", 0).takeIf { it > 0 },
+        genre = optNonNullString(item, "genre"),
+        trackCount = item.optInt("trackCount", 0),
+        releaseDate = optNonNullString(item, "releaseDate"),
+        type = optNonNullString(item, "type").ifBlank { optNonNullString(item, "metaType") }
+    )
+}
+
+internal fun parseArtistItem(item: JSONObject): YandexArtist? {
+    val id = jsonIdString(item, "id")
+    val name = optNonNullString(item, "name")
+    if (id.isBlank() || name.isBlank()) return null
+    val coverUri = optNonNullString(item.optJSONObject("cover"), "uri")
+        .ifBlank { optNonNullString(item, "coverUri") }
+        .ifBlank { optNonNullString(item, "ogImage") }
+    val genresArr = item.optJSONArray("genres") ?: JSONArray()
+    val genres = buildList {
+        for (i in 0 until genresArr.length()) {
+            val genre = genresArr.optString(i).trim()
+            if (genre.isNotBlank() && !genre.equals("null", ignoreCase = true)) add(genre)
+        }
+    }
+    return YandexArtist(
+        id = id,
+        name = name,
+        coverUrl = formatCoverUri(coverUri).takeIf { it.isNotBlank() },
+        genres = genres
+    )
+}
+
+internal fun parsePlaylistItem(item: JSONObject): YandexPlaylist? {
+    val kind = jsonIdString(item, "kind")
+    if (kind.isBlank()) return null
+    val ownerObj = item.optJSONObject("owner")
+    val ownerUid = jsonIdString(item, "uid").ifBlank { jsonIdString(ownerObj, "uid") }
+    val ownerName = optNonNullString(ownerObj, "name").ifBlank { optNonNullString(ownerObj, "login") }
+    return YandexPlaylist(
+        kind = kind,
+        title = optNonNullString(item, "title").ifBlank { "Плейлист" },
+        trackCount = item.optInt("trackCount", 0),
+        coverUrl = formatCoverUri(extractPlaylistCoverUri(item)),
+        generatedType = optNonNullString(item, "generatedPlaylistType"),
+        description = optNonNullString(item, "description"),
+        ownerUid = ownerUid,
+        ownerName = ownerName
     )
 }
 
@@ -416,27 +610,151 @@ internal fun parsePlaylists(body: String): List<YandexPlaylist> {
     val arr = JSONObject(body).optJSONArray("result") ?: return emptyList()
     return buildList {
         for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            // kind is numeric in the API; keep it as a string to match our id handling.
-            val kind = if (item.has("kind")) item.get("kind").toString() else ""
-            if (kind.isBlank()) continue
-            val coverUri = item.optJSONObject("cover")?.optString("uri").orEmpty()
-            add(
-                YandexPlaylist(
-                    kind = kind,
-                    title = item.optString("title").ifBlank { "Плейлист" },
-                    trackCount = item.optInt("trackCount", 0),
-                    coverUrl = if (coverUri.isNotBlank()) "https://${coverUri.replace("%%", "400x400")}" else ""
-                )
-            )
+            arr.optJSONObject(i)?.let(::parsePlaylistItem)?.let(::add)
         }
     }
 }
 
+/** Parse `/tracks/{trackId}/similar` (`result.similarTracks[]`). */
+internal fun parseSimilarTracks(body: String): List<YandexTrack> {
+    val arr = runCatching {
+        JSONObject(body).optJSONObject("result")?.optJSONArray("similarTracks")
+    }.getOrNull() ?: return emptyList()
+    return buildList {
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseTrackItem)?.let(::add)
+        }
+    }
+}
+
+/** Parse `/albums/{albumId}/with-tracks` (`result` album + flattened `volumes[][]`). */
+internal fun parseAlbumWithTracks(body: String): YandexAlbumDetail? {
+    val result = runCatching { JSONObject(body).optJSONObject("result") }.getOrNull() ?: return null
+    val album = parseAlbumItem(result) ?: return null
+    val volumes = result.optJSONArray("volumes") ?: JSONArray()
+    val tracks = buildList {
+        for (v in 0 until volumes.length()) {
+            val volume = volumes.optJSONArray(v) ?: continue
+            for (t in 0 until volume.length()) {
+                val trackObj = volume.optJSONObject(t) ?: continue
+                val parsed = parseTrackItem(trackObj) ?: continue
+                add(
+                    parsed.copy(
+                        album = parsed.album.takeUnless { it == "Без альбома" } ?: album.title,
+                        albumId = parsed.albumId.ifBlank { album.id },
+                        coverUrl = parsed.coverUrl.ifBlank { album.coverUrl.orEmpty() },
+                        genre = parsed.genre.ifBlank { album.genre },
+                        year = parsed.year ?: album.year
+                    )
+                )
+            }
+        }
+    }
+    return YandexAlbumDetail(album = album, tracks = tracks)
+}
+
+/** Parse `/artists/{artistId}/brief-info`. */
+internal fun parseArtistBriefInfo(body: String): YandexArtistBrief? {
+    val result = runCatching { JSONObject(body).optJSONObject("result") }.getOrNull() ?: return null
+    val artist = result.optJSONObject("artist")?.let(::parseArtistItem) ?: return null
+    val popularTracks = buildList {
+        val arr = result.optJSONArray("popularTracks") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseTrackItem)?.let(::add)
+        }
+    }
+    val albums = buildList {
+        val arr = result.optJSONArray("albums") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseAlbumItem)?.let { parsed ->
+                add(
+                    if (parsed.artist.isBlank()) {
+                        parsed.copy(artist = artist.name, artistId = parsed.artistId.ifBlank { artist.id })
+                    } else {
+                        parsed
+                    }
+                )
+            }
+        }
+    }
+    val similarArtists = buildList {
+        val arr = result.optJSONArray("similarArtists") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseArtistItem)?.let(::add)
+        }
+    }
+    return YandexArtistBrief(
+        artist = artist,
+        popularTracks = popularTracks,
+        albums = albums,
+        similarArtists = similarArtists
+    )
+}
+
+/** Parse `/users/{uid}/likes/artists`. */
+internal fun parseLikedArtists(body: String): List<YandexArtist> {
+    val arr = runCatching { JSONObject(body).optJSONArray("result") }.getOrNull() ?: return emptyList()
+    return buildList {
+        for (i in 0 until arr.length()) {
+            val entry = arr.optJSONObject(i) ?: continue
+            val artistObj = entry.optJSONObject("artist") ?: entry
+            parseArtistItem(artistObj)?.let(::add)
+        }
+    }
+}
+
+/** Parse `/users/{uid}/likes/albums`. */
+internal fun parseLikedAlbums(body: String): List<YandexAlbum> {
+    val arr = runCatching { JSONObject(body).optJSONArray("result") }.getOrNull() ?: return emptyList()
+    return buildList {
+        for (i in 0 until arr.length()) {
+            val entry = arr.optJSONObject(i) ?: continue
+            val albumObj = entry.optJSONObject("album") ?: entry
+            parseAlbumItem(albumObj)?.let(::add)
+        }
+    }
+}
+
+/** Parse `/search?type=all...` across tracks, albums, artists, and playlists. */
+internal fun parseSearchAll(body: String): YandexSearchAll {
+    val result = runCatching { JSONObject(body).optJSONObject("result") }.getOrNull()
+        ?: return YandexSearchAll(emptyList(), emptyList(), emptyList(), emptyList())
+    val tracks = buildList {
+        val arr = result.optJSONObject("tracks")?.optJSONArray("results") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseTrackItem)?.let(::add)
+        }
+    }
+    val albums = buildList {
+        val arr = result.optJSONObject("albums")?.optJSONArray("results") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseAlbumItem)?.let(::add)
+        }
+    }
+    val artists = buildList {
+        val arr = result.optJSONObject("artists")?.optJSONArray("results") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parseArtistItem)?.let(::add)
+        }
+    }
+    val playlists = buildList {
+        val arr = result.optJSONObject("playlists")?.optJSONArray("results") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let(::parsePlaylistItem)?.let(::add)
+        }
+    }
+    return YandexSearchAll(
+        tracks = tracks,
+        albums = albums,
+        artists = artists,
+        playlists = playlists
+    )
+}
+
 /**
- * Parse `/landing3` into the track-shelf-friendly [YandexLanding]. `result.blocks[]` each carry a
- * `type` and `entities[]`; entity payloads differ per block (chart wraps a track, playlist blocks
- * carry a playlist object — nested under `data` for personal playlists).
+ * Parse `/landing3` into [YandexLanding]. `result.blocks[]` each carry a `type` and `entities[]`;
+ * entity payloads differ per block (chart wraps a track, playlist blocks carry a playlist object
+ * — nested under `data` for personal playlists, new-releases wraps album objects).
  */
 internal fun parseLanding(body: String): YandexLanding {
     val blocks = JSONObject(body).optJSONObject("result")?.optJSONArray("blocks")
@@ -444,6 +762,7 @@ internal fun parseLanding(body: String): YandexLanding {
     val chart = mutableListOf<YandexTrack>()
     val personal = mutableListOf<YandexPlaylistRef>()
     val newPlaylists = mutableListOf<YandexPlaylistRef>()
+    val newReleases = mutableListOf<YandexAlbum>()
     for (i in 0 until blocks.length()) {
         val block = blocks.optJSONObject(i) ?: continue
         val entities = block.optJSONArray("entities") ?: continue
@@ -454,23 +773,44 @@ internal fun parseLanding(body: String): YandexLanding {
             }
             "personal-playlists" -> for (e in 0 until entities.length()) {
                 // Playlist object is nested one level deeper for personal playlists.
-                val inner = entities.optJSONObject(e)?.optJSONObject("data")?.optJSONObject("data")
-                playlistRef(inner)?.let(personal::add)
+                val outer = entities.optJSONObject(e)?.optJSONObject("data")
+                val inner = outer?.optJSONObject("data")
+                playlistRef(inner, outer)?.let(personal::add)
             }
             "new-playlists" -> for (e in 0 until entities.length()) {
                 playlistRef(entities.optJSONObject(e)?.optJSONObject("data"))?.let(newPlaylists::add)
             }
+            "new-releases" -> for (e in 0 until entities.length()) {
+                entities.optJSONObject(e)?.optJSONObject("data")?.let(::parseAlbumItem)?.let(newReleases::add)
+            }
         }
     }
-    return YandexLanding(chart = chart, personalPlaylists = personal, newPlaylists = newPlaylists)
+    return YandexLanding(
+        chart = chart,
+        personalPlaylists = personal,
+        newPlaylists = newPlaylists,
+        newReleases = newReleases
+    )
 }
 
-private fun playlistRef(obj: JSONObject?): YandexPlaylistRef? {
+private fun playlistRef(obj: JSONObject?, outer: JSONObject? = null): YandexPlaylistRef? {
     if (obj == null) return null
-    val uid = if (obj.has("uid")) obj.get("uid").toString() else ""
-    val kind = if (obj.has("kind")) obj.get("kind").toString() else ""
+    val uid = jsonIdString(obj, "uid")
+    val kind = jsonIdString(obj, "kind")
     if (uid.isBlank() || kind.isBlank()) return null
-    return YandexPlaylistRef(uid = uid, kind = kind, title = obj.optString("title").ifBlank { "Плейлист" })
+    val generatedType = optNonNullString(obj, "generatedPlaylistType")
+        .ifBlank { optNonNullString(outer, "type") }
+    val description = optNonNullString(obj, "description")
+        .ifBlank { optNonNullString(outer, "description") }
+    val coverUrl = formatCoverUri(extractPlaylistCoverUri(obj))
+    return YandexPlaylistRef(
+        uid = uid,
+        kind = kind,
+        title = optNonNullString(obj, "title").ifBlank { "Плейлист" },
+        generatedType = generatedType,
+        description = description,
+        coverUrl = coverUrl
+    )
 }
 
 /** Parse a rotor tracks response (`result.sequence[].track`) into tracks, in order. */

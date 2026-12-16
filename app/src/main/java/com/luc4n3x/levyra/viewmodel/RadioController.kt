@@ -69,6 +69,8 @@ internal interface RadioHost {
     fun playFrom(list: List<Track>, track: Track, loopOnCompletion: Boolean)
 
     suspend fun fetchCustomRadioTracks(seed: Track, excludeIds: Set<String>, limit: Int): List<Track>? = null
+
+    suspend fun searchTracks(query: String, limit: Int): List<Track>? = null
 }
 
 internal class RadioController(
@@ -368,17 +370,24 @@ internal class RadioController(
         snapshot: LevyraUiState
     ): List<Track> {
         val languageCode = snapshot.languageCode
+        suspend fun radioFor(track: Track, limit: Int): List<Track> =
+            host.fetchCustomRadioTracks(track, emptySet(), limit)
+                ?: repository.radio(track, languageCode, limit)
+        suspend fun searchFor(query: String, limit: Int): List<Track> =
+            host.searchTracks(query, limit)
+                ?: repository.search(query, limit, languageCode)
+
         return when (kind) {
             LevyraMixKind.SimilarTrack, LevyraMixKind.Personalized ->
-                seed?.let { repository.radio(it, languageCode, MIX_RADIO_LIMIT) }.orEmpty()
+                seed?.let { radioFor(it, MIX_RADIO_LIMIT) }.orEmpty()
 
             LevyraMixKind.SimilarArtist -> {
                 val artist = seedQuery.trim().ifEmpty { seed?.artist.orEmpty() }.trim()
                 if (artist.isEmpty()) {
                     emptyList()
                 } else {
-                    val fromRadio = seed?.let { repository.radio(it, languageCode, MIX_RADIO_LIMIT) }.orEmpty()
-                    fromRadio + repository.search(artist, MIX_SEARCH_LIMIT, languageCode)
+                    val fromRadio = seed?.let { radioFor(it, MIX_RADIO_LIMIT) }.orEmpty()
+                    fromRadio + searchFor(artist, MIX_SEARCH_LIMIT)
                 }
             }
 
@@ -387,7 +396,7 @@ internal class RadioController(
                 if (query.isEmpty()) {
                     emptyList()
                 } else {
-                    repository.search(query, MIX_SEARCH_LIMIT, languageCode)
+                    searchFor(query, MIX_SEARCH_LIMIT)
                 }
             }
 
@@ -406,7 +415,7 @@ internal class RadioController(
                     .take(MIX_SURPRISE_ANCHORS)
                 val radio = ArrayList<Track>(MIX_RADIO_LIMIT * MIX_SURPRISE_ANCHORS)
                 for (anchor in anchors) {
-                    radio.addAll(repository.radio(anchor, languageCode, MIX_RADIO_LIMIT))
+                    radio.addAll(radioFor(anchor, MIX_RADIO_LIMIT))
                 }
                 radio + snapshot.exploreFreshTracks + snapshot.homeResonanceTracks
             }

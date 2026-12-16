@@ -155,19 +155,49 @@ object HomeEditorialEngine {
         favorites: List<Track>,
         libraryTracks: List<Track>,
         includeFresh: Boolean = true,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        isYandexSource: Boolean = false
     ): List<HomeEditorialCollection> {
-        val visibleReleaseTracks = if (includeFresh) newReleaseTracks else emptyList()
-        val sectionTracks = homeSections.flatMap { it.tracks }
+        val rawVisibleReleaseTracks = if (includeFresh) newReleaseTracks else emptyList()
+        val rawSectionTracks = homeSections.flatMap { it.tracks }
+        val allRawCandidates = rawVisibleReleaseTracks +
+            personalTracks +
+            resonanceTracks +
+            quickPickTracks +
+            chartTracks +
+            rawSectionTracks +
+            favorites +
+            libraryTracks
+        val filterToYandex = isYandexSource && allRawCandidates.any { isReliableCandidate(it) && isYandexTrack(it) }
+        fun eligible(tracks: List<Track>): List<Track> =
+            if (filterToYandex) tracks.filter(::isYandexTrack) else tracks
+
+        val visibleReleaseTracks = eligible(rawVisibleReleaseTracks)
+        val effectivePersonalTracks = eligible(personalTracks)
+        val effectiveResonanceTracks = eligible(resonanceTracks)
+        val effectiveQuickPickTracks = eligible(quickPickTracks)
+        val effectiveChartTracks = eligible(chartTracks)
+        val effectiveFavorites = eligible(favorites)
+        val effectiveLibraryTracks = eligible(libraryTracks)
+        val effectiveHomeSections = if (filterToYandex) {
+            homeSections.mapNotNull { section ->
+                val filtered = section.tracks.filter(::isYandexTrack)
+                if (filtered.isEmpty()) null else section.copy(tracks = filtered)
+            }
+        } else {
+            homeSections
+        }
+        val sectionTracks = effectiveHomeSections.flatMap { it.tracks }
+
         val pool = (
             visibleReleaseTracks +
-                personalTracks +
-                resonanceTracks +
-                quickPickTracks +
-                chartTracks +
+                effectivePersonalTracks +
+                effectiveResonanceTracks +
+                effectiveQuickPickTracks +
+                effectiveChartTracks +
                 sectionTracks +
-                favorites +
-                libraryTracks
+                effectiveFavorites +
+                effectiveLibraryTracks
             )
             .asSequence()
             .filter(::isReliableCandidate)
@@ -178,14 +208,14 @@ object HomeEditorialEngine {
 
         val today = localDate(nowMillis)
         val daySeed = localDayKey(nowMillis)
-        val chartKeys = chartTracks.asSequence().map(::identityKey).toHashSet()
-        val personalKeys = (personalTracks + favorites + libraryTracks)
+        val chartKeys = effectiveChartTracks.asSequence().map(::identityKey).toHashSet()
+        val personalKeys = (effectivePersonalTracks + effectiveFavorites + effectiveLibraryTracks)
             .asSequence()
             .map(::identityKey)
             .toHashSet()
         val editorialKeys = sectionTracks.asSequence().map(::identityKey).toHashSet()
-        val resonanceKeys = resonanceTracks.asSequence().map(::identityKey).toHashSet()
-        val quickPickKeys = quickPickTracks.asSequence().map(::identityKey).toHashSet()
+        val resonanceKeys = effectiveResonanceTracks.asSequence().map(::identityKey).toHashSet()
+        val quickPickKeys = effectiveQuickPickTracks.asSequence().map(::identityKey).toHashSet()
         val newReleaseKeys = visibleReleaseTracks.asSequence().map(::identityKey).toHashSet()
 
         val local = pool.filter { "local" in normalizedTags(it) }
@@ -207,7 +237,7 @@ object HomeEditorialEngine {
         }
         val rap = pool.filter { track -> normalizedTags(track).any { it in rapTags } }
         val pop = pool.filter { track -> normalizedTags(track).any { it in popTags } }
-        val discovery = (chartTracks + sectionTracks + personalTracks + quickPickTracks + pool)
+        val discovery = (effectiveChartTracks + sectionTracks + effectivePersonalTracks + effectiveQuickPickTracks + pool)
             .asSequence()
             .filter(::isReliableCandidate)
             .distinctBy(::identityKey)
@@ -339,7 +369,7 @@ object HomeEditorialEngine {
             )
         }
 
-        val chartOrdered = chartTracks.asSequence().filter(::isReliableCandidate).distinctBy(::identityKey).toList()
+        val chartOrdered = effectiveChartTracks.asSequence().filter(::isReliableCandidate).distinctBy(::identityKey).toList()
         if (chartOrdered.size >= minimumCollectionSize) {
             addCollection(
                 id = "charts",
@@ -351,7 +381,7 @@ object HomeEditorialEngine {
                 limit = chartCollectionLimit
             )
         }
-        val onRepeat = (personalTracks + favorites + libraryTracks)
+        val onRepeat = (effectivePersonalTracks + effectiveFavorites + effectiveLibraryTracks)
             .asSequence()
             .filter(::isReliableCandidate)
             .distinctBy(::identityKey)
@@ -382,7 +412,7 @@ object HomeEditorialEngine {
                 allowSmartFill = false
             )
         }
-        val gems = (resonanceTracks + quickPickTracks)
+        val gems = (effectiveResonanceTracks + effectiveQuickPickTracks)
             .asSequence()
             .filter(::isReliableCandidate)
             .distinctBy(::identityKey)
@@ -398,7 +428,7 @@ object HomeEditorialEngine {
             )
         }
 
-        homeSections
+        effectiveHomeSections
             .asSequence()
             .filter { it.title.isNotBlank() }
             .forEachIndexed { index, section ->
@@ -753,6 +783,9 @@ object HomeEditorialEngine {
     private fun normalizedTags(track: Track): Set<String> {
         return track.moodTags.mapTo(LinkedHashSet()) { it.trim().lowercase(Locale.ROOT) }
     }
+
+    private fun isYandexTrack(track: Track): Boolean =
+        track.id.startsWith("yandex:") || track.source == "yandex_music"
 
     private fun isReliableCandidate(track: Track): Boolean {
         val title = track.title.trim()

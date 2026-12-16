@@ -509,6 +509,14 @@ internal fun changedPlaylistTracks(before: List<Playlist>, after: List<Playlist>
 
 internal fun needsOfficialMetadata(track: Track): Boolean {
     if (com.luc4n3x.levyra.data.spotify.preservesPersonalMetadata(track)) return false
+    val isNativeExternalSource =
+        track.id.startsWith("yandex:") ||
+            track.source == "yandex_music" ||
+            track.id.startsWith("soundcloud:") ||
+            track.source == "soundcloud"
+    if (isNativeExternalSource && (track.thumbnailUrl.isNotBlank() || track.largeThumbnailUrl.isNotBlank())) {
+        return false
+    }
     return !LevyraPersonalOrbit.hasSquareAlbumArtwork(track) ||
         !isAppleArtworkUrl(track.thumbnailUrl) ||
         (track.canonicalAlbumUrl.isBlank() && track.releaseDate.isBlank())

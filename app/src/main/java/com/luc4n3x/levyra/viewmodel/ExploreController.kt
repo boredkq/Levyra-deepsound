@@ -23,6 +23,8 @@ import com.luc4n3x.levyra.domain.ExploreZone
 import com.luc4n3x.levyra.domain.LevyraLanguageCatalog
 import com.luc4n3x.levyra.domain.LevyraPersonalOrbit
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.feature.source.SourceId
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +58,9 @@ internal class ExploreController(
     startupExploreDiscovery: ExploreDiscoverySnapshot?,
     startupSettings: LevyraPreferencesSnapshot,
     private val refreshOfficialMetadataBatch: (List<Track>, Int) -> Unit,
-    private val ensureFreshCurrentsLoaded: () -> Unit
+    private val ensureFreshCurrentsLoaded: () -> Unit,
+    private val fetchCustomMoodTracks: suspend (String, Int) -> List<Track>? = { _, _ -> null },
+    private val searchActiveSource: suspend (String, Int) -> List<Track>? = { _, _ -> null }
 ) {
     val exploreCache = ConcurrentHashMap<String, List<Track>>()
     private var exploreVideosJob: Job? = null
@@ -139,7 +143,12 @@ internal class ExploreController(
             return
         }
         val languageCode = uiState.value.languageCode
-        val cacheKey = "zone:$languageCode:${zone.id}"
+        val activeSource = uiState.value.interfaceSettings.activeSource
+        val cacheKey = if (activeSource == SourceId.YOUTUBE) {
+            "zone:$languageCode:${zone.id}"
+        } else {
+            "zone:${activeSource.name}:$languageCode:${zone.id}"
+        }
         val cached = exploreCache[cacheKey]
         uiState.update { current ->
             current.copy(
@@ -155,7 +164,13 @@ internal class ExploreController(
         }
         exploreJob = scope.launch {
             val results = try {
-                repository.exploreZone(zone.id, zone.query, languageCode, 24)
+                if (activeSource == SourceId.YANDEX) {
+                    fetchCustomMoodTracks(zone.id, 24)?.takeIf { it.isNotEmpty() }
+                        ?: fetchCustomMoodTracks(zone.query, 24)?.takeIf { it.isNotEmpty() }
+                        ?: searchActiveSource(zone.query, 24).orEmpty()
+                } else {
+                    repository.exploreZone(zone.id, zone.query, languageCode, 24)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -166,7 +181,8 @@ internal class ExploreController(
             if (
                 uiState.value.exploreZoneId != zone.id ||
                 uiState.value.exploreCategoryParams != null ||
-                uiState.value.languageCode != languageCode
+                uiState.value.languageCode != languageCode ||
+                uiState.value.interfaceSettings.activeSource != activeSource
             ) return@launch
             uiState.update { it.copy(exploreTracks = results, isExploreLoading = false) }
             refreshOfficialMetadataBatch(results, 8)
@@ -192,7 +208,12 @@ internal class ExploreController(
         exploreJob?.cancel()
         loadExploreGenreChart("category:$params", LastFmGenreTags.forCategory(category))
         val languageCode = uiState.value.languageCode
-        val cacheKey = "provider:$languageCode:$params"
+        val activeSource = uiState.value.interfaceSettings.activeSource
+        val cacheKey = if (activeSource == SourceId.YOUTUBE) {
+            "provider:$languageCode:$params"
+        } else {
+            "provider:${activeSource.name}:$languageCode:$params"
+        }
         val cached = exploreCache[cacheKey]
         uiState.update { current ->
             current.copy(
@@ -207,6 +228,28 @@ internal class ExploreController(
             return
         }
         exploreJob = scope.launch {
+            if (activeSource == SourceId.YANDEX) {
+                val results = try {
+                    fetchCustomMoodTracks(category.title, 24)?.takeIf { it.isNotEmpty() }
+                        ?: fetchCustomMoodTracks(params, 24)?.takeIf { it.isNotEmpty() }
+                        ?: searchActiveSource(category.title, 24).orEmpty()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    Timber.w(error, "Custom Explore category failed for %s", category.title)
+                    emptyList()
+                }
+                if (results.isNotEmpty()) exploreCache[cacheKey] = results
+                if (
+                    uiState.value.exploreCategoryParams != params ||
+                    uiState.value.exploreZoneId != null ||
+                    uiState.value.languageCode != languageCode ||
+                    uiState.value.interfaceSettings.activeSource != activeSource
+                ) return@launch
+                uiState.update { current -> current.copy(exploreTracks = results, isExploreLoading = false) }
+                refreshOfficialMetadataBatch(results, 8)
+                return@launch
+            }
             val editorial = try {
                 editorialChartsRepository.exploreCollection(params, 24)
             } catch (error: CancellationException) {
@@ -238,7 +281,8 @@ internal class ExploreController(
             if (
                 uiState.value.exploreCategoryParams != params ||
                 uiState.value.exploreZoneId != null ||
-                uiState.value.languageCode != languageCode
+                uiState.value.languageCode != languageCode ||
+                uiState.value.interfaceSettings.activeSource != activeSource
             ) return@launch
             uiState.update { current -> current.copy(exploreTracks = results, isExploreLoading = false) }
             refreshOfficialMetadataBatch(results, 8)
@@ -257,19 +301,48 @@ internal class ExploreController(
         identity: String,
         tags: List<String>,
         languageCode: String,
+        activeSource: SourceId,
         onProgress: (List<Track>) -> Unit
     ): List<Track> = runCatchingPreservingCancellation {
+        if (activeSource == SourceId.YANDEX) {
+            val primaryTag = tags.firstOrNull().orEmpty()
+            val customTracks = primaryTag.takeIf { it.isNotBlank() }?.let { tag ->
+                fetchCustomMoodTracks(tag, 24)?.takeIf { it.isNotEmpty() }
+            }
+            if (customTracks != null) return@runCatchingPreservingCancellation customTracks
+        }
+        val cacheLanguage = if (activeSource == SourceId.YOUTUBE) {
+            languageCode
+        } else {
+            "${activeSource.name.lowercase(Locale.ROOT)}:$languageCode"
+        }
         lastFmGenreCharts.genreChart(
             tags = tags,
-            languageCode = languageCode,
-            match = { title, artist -> repository.searchSongMatch(title, artist, languageCode) },
+            languageCode = cacheLanguage,
+            match = { title, artist ->
+                if (activeSource == SourceId.YANDEX) {
+                    searchActiveSource("$artist $title", 5)?.firstOrNull()
+                } else {
+                    repository.searchSongMatch(title, artist, languageCode)
+                }
+            },
             onProgress = onProgress
         )
     }.onFailure { Timber.w(it, "Last.fm genre chart failed for %s", identity) }.getOrDefault(emptyList())
 
     private fun loadExploreGenreChart(identity: String, tags: List<String>) {
         val languageCode = uiState.value.languageCode
-        val key = "$languageCode:$identity"
+        val activeSource = uiState.value.interfaceSettings.activeSource
+        val key = if (activeSource == SourceId.YOUTUBE) {
+            "$languageCode:$identity"
+        } else {
+            "${activeSource.name}:$languageCode:$identity"
+        }
+        val cacheLanguage = if (activeSource == SourceId.YOUTUBE) {
+            languageCode
+        } else {
+            "${activeSource.name.lowercase(Locale.ROOT)}:$languageCode"
+        }
         val current = _exploreGenreChart.value
         if (current.coversRequest(key, System.currentTimeMillis())) return
         exploreGenreChartJob?.cancel()
@@ -286,8 +359,8 @@ internal class ExploreController(
                     else state.copy(tracks = tracks, isLoading = loading)
                 }
             }
-            publish(lastFmGenreCharts.cached(tags, languageCode), loading = true)
-            val tracks = fetchExploreGenreChart(identity, tags, languageCode) { partial ->
+            publish(lastFmGenreCharts.cached(tags, cacheLanguage), loading = true)
+            val tracks = fetchExploreGenreChart(identity, tags, languageCode, activeSource) { partial ->
                 if (partial.size >= EXPLORE_GENRE_CHART_FIRST_PAINT) publish(partial, loading = true)
             }
             _exploreGenreChart.update { state -> if (state.key != key) state else state.finishedWith(tracks, System.currentTimeMillis()) }

@@ -49,7 +49,8 @@ object LevyraPersonalOrbit {
         "dzcdn.net",
         "deezer.com/images/cover",
         "i.scdn.co/image",
-        "mosaic.scdn.co"
+        "mosaic.scdn.co",
+        "avatars.yandex.net"
     )
 
     private data class RecordingFingerprint(
@@ -428,6 +429,7 @@ object LevyraPersonalOrbit {
         if (hasSquareAlbumArtwork(track)) score += 100
         if (url.contains("mzstatic.com")) score += 35
         if (url.contains("dzcdn.net") || url.contains("deezer.com")) score += 30
+        if (url.contains("avatars.yandex.net")) score += 30
         if (url.contains("scdn.co")) score += 28
         if (url.contains("googleusercontent.com") || url.contains("ggpht.com")) score += 22
         if (squareArtWidthHeightPattern.containsMatchIn(url) || squareArtSizePattern.containsMatchIn(url)) score += 15
@@ -512,9 +514,20 @@ object LevyraPersonalOrbit {
     private fun normalizedIsrc(value: String): String =
         value.uppercase(Locale.ROOT).filter(Char::isLetterOrDigit)
 
+    private fun isYandexTrack(track: Track): Boolean =
+        track.id.startsWith("yandex:") || track.source == "yandex_music"
+
     private fun mergeRecordingMetadata(first: Track, second: Track): Track {
-        val preferred = if (recordingMetadataScore(second) > recordingMetadataScore(first)) second else first
+        val firstIsYandex = isYandexTrack(first)
+        val secondIsYandex = isYandexTrack(second)
+        val preferred = when {
+            firstIsYandex && !secondIsYandex -> first
+            secondIsYandex && !firstIsYandex -> second
+            recordingMetadataScore(second) > recordingMetadataScore(first) -> second
+            else -> first
+        }
         val fallback = if (preferred === first) second else first
+        val sameOrigin = firstIsYandex == secondIsYandex
         return preferred.copy(
             videoUrl = preferred.videoUrl.ifBlank { fallback.videoUrl },
             thumbnailUrl = preferred.thumbnailUrl.ifBlank { fallback.thumbnailUrl },
@@ -522,8 +535,8 @@ object LevyraPersonalOrbit {
             isrc = preferred.isrc.ifBlank { fallback.isrc },
             upc = preferred.upc.ifBlank { fallback.upc },
             releaseDate = preferred.releaseDate.ifBlank { fallback.releaseDate },
-            albumBrowseId = preferred.albumBrowseId.ifBlank { fallback.albumBrowseId },
-            artistBrowseIds = preferred.artistBrowseIds.ifEmpty { fallback.artistBrowseIds },
+            albumBrowseId = if (sameOrigin) preferred.albumBrowseId.ifBlank { fallback.albumBrowseId } else preferred.albumBrowseId,
+            artistBrowseIds = if (sameOrigin) preferred.artistBrowseIds.ifEmpty { fallback.artistBrowseIds } else preferred.artistBrowseIds,
             counterpartVideoId = preferred.counterpartVideoId.ifBlank { fallback.counterpartVideoId },
             videoType = preferred.videoType.ifBlank { fallback.videoType },
             metadataProvider = preferred.metadataProvider.ifBlank { fallback.metadataProvider },
