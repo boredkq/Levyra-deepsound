@@ -54,17 +54,42 @@ internal fun LazyListScope.spotifyHomeFilterItems(
 ) {
     when (filter) {
         SpotifyHomeFilter.Following -> item(key = "spotify-following") { SpotifyFollowingPage(state, viewModel) }
-        SpotifyHomeFilter.Podcasts -> item(key = "spotify-podcasts-page") { SpotifyPodcastsPage(state, viewModel) }
+        SpotifyHomeFilter.Podcasts -> item(key = "spotify-podcasts-page") { SpotifyPodcastsHome(state, viewModel) }
+        SpotifyHomeFilter.Radio -> item(key = "spotify-radio-page") { SpotifyLiveRadioHome(state, viewModel) }
         SpotifyHomeFilter.Music -> spotifyMusicItems(state, albums, releases, viewModel, onActions)
         else -> Unit
     }
 }
 
 private fun LazyListScope.spotifyMusicItems(state: LevyraUiState, albums: List<AlbumHit>, releases: List<Track>, viewModel: HomeViewModel, onActions: (Track) -> Unit) {
+    if (releases.isNotEmpty()) item(key = "spotify-music-for-you") {
+        val strings = LocalLevyraStrings.current
+        SpotifyHomeShelf(com.luc4n3x.levyra.ui.i18n.spotifyNewReleasesForYou(strings.code)) {
+            items(releases.distinctBy(Track::id).take(12), key = { "for-you-${it.id}" }, contentType = { "SpotifyHomePages-distinctBy" }) { track ->
+                val single = track.album.isBlank() || track.album.equals(track.title, ignoreCase = true)
+                SpotifyReleaseCard(
+                    kind = (if (single) strings.singlePlain else strings.albumPlain).replaceFirstChar { it.uppercase() },
+                    title = if (single) track.title else track.album,
+                    artist = track.artist,
+                    url = track.largeThumbnailUrl.ifBlank { track.thumbnailUrl },
+                    onLongClick = { onActions(track) }
+                ) { viewModel.playFrom(releases, track) }
+            }
+        }
+    }
+    if (state.charts.isNotEmpty() || state.homeArtists.isNotEmpty()) item(key = "spotify-music-year") { SpotifyYearTops(state, viewModel) }
+    if (state.interfaceSettings.showCharts) item(key = "spotify-genre-hits") { SpotifyGenreHitsShelf(viewModel::openExploreGenreChart) }
     item(key = "spotify-music-radio") { SpotifyArtistRadios(state, releases, viewModel) }
+    if (state.homeArtists.isNotEmpty()) item(key = "spotify-music-artists") {
+        SpotifyHomeShelf(LevyraSpotifyHomeStrings.forCode(LocalLevyraStrings.current.code).popularArtists) {
+            items(state.homeArtists.take(12), key = { it.browseId.ifBlank { it.name } }, contentType = { "SpotifyHomePages-take" }) { artist ->
+                SpotifyHomeCoverCard(artist.name, "", artist.thumbnailUrl, round = true) { viewModel.openArtistFromHit(artist) }
+            }
+        }
+    }
     if (albums.isNotEmpty()) item(key = "spotify-music-albums") {
         SpotifyHomeShelf(LevyraSpotifyHomeStrings.forCode(LocalLevyraStrings.current.code).popularAlbums) {
-            items(albums, key = { it.browseId.ifBlank { it.query } }) { album ->
+            items(albums, key = { it.browseId.ifBlank { it.query } }, contentType = { "SpotifyHomePages-albums" }) { album ->
                 SpotifyHomeCoverCard(album.title, album.artist, album.thumbnailUrl) { viewModel.openAlbum(album) }
             }
         }
@@ -72,15 +97,8 @@ private fun LazyListScope.spotifyMusicItems(state: LevyraUiState, albums: List<A
     if (state.recentListens.isNotEmpty()) item(key = "spotify-music-recent") {
         val strings = LocalLevyraStrings.current
         SpotifyHomeShelf(strings.recent) {
-            items(state.recentListens.distinctBy(Track::id).take(12), key = Track::id) { track ->
+            items(state.recentListens.distinctBy(Track::id).take(12), key = Track::id, contentType = { "SpotifyHomePages-distinctBy" }) { track ->
                 SpotifyHomeCoverCard(track.title, track.artist, track.thumbnailUrl, compact = true) { viewModel.playFrom(state.recentListens, track) }
-            }
-        }
-    }
-    if (state.homeArtists.isNotEmpty()) item(key = "spotify-music-artists") {
-        SpotifyHomeShelf(LevyraSpotifyHomeStrings.forCode(LocalLevyraStrings.current.code).popularArtists) {
-            items(state.homeArtists.take(12), key = { it.browseId.ifBlank { it.name } }) { artist ->
-                SpotifyHomeCoverCard(artist.name, "", artist.thumbnailUrl, round = true) { viewModel.openArtistFromHit(artist) }
             }
         }
     }
@@ -95,22 +113,64 @@ private fun LazyListScope.spotifyMusicItems(state: LevyraUiState, albums: List<A
             } }
         }
     }
-    if (releases.isNotEmpty()) item(key = "spotify-music-releases") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SpotifyHomeHeading(LocalLevyraStrings.current.newReleases)
-            SpotifyTrackCarousel(releases.take(12), state.currentTrack?.id, state.isPlaying, state.isResolving, { viewModel.playFrom(releases, it) }, onActions)
+}
+
+@Composable
+private fun SpotifyReleaseCard(kind: String, title: String, artist: String, url: String, onLongClick: () -> Unit, onClick: () -> Unit) {
+    Column(Modifier.width(176.dp).levyraPressable(onClick = onClick, onLongClick = onLongClick, onClickLabel = title, role = Role.Button)) {
+        StableRemoteArtwork(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(176.dp).clip(RoundedCornerShape(4.dp)).background(SpotifyDesign.placeholder))
+        Text(kind, color = SpotifyDesign.subdued, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+        SpotifyCardText(title, artist)
+    }
+}
+
+@Composable
+private fun SpotifyYearTops(state: LevyraUiState, viewModel: HomeViewModel) {
+    val region = remember(state.selectedChartId) { com.luc4n3x.levyra.domain.ChartsCatalog.region(state.selectedChartId).label }
+    val year = remember { java.time.LocalDate.now().year }
+    val tracks = state.charts
+    val artists = state.homeArtists
+    val yearCopy = com.luc4n3x.levyra.ui.i18n.spotifyYearCopy(LocalLevyraStrings.current.code)
+    SpotifyHomeShelf(yearCopy.topOfYear.format(year)) {
+        if (tracks.isNotEmpty()) item(key = "year-tracks") {
+            SpotifyYearCard(
+                "${yearCopy.topTracks}\n$region $year", tracks.first().largeThumbnailUrl.ifBlank { tracks.first().thumbnailUrl }, Color(0xFFD9822B),
+                tracks.map(Track::artist).distinct().take(5).joinToString(", ")
+            ) { SpotifyYearChartNavigator.open = true }
+        }
+        if (artists.isNotEmpty()) item(key = "year-artists") {
+            SpotifyYearCard(
+                LevyraSpotifyHomeStrings.forCode(LocalLevyraStrings.current.code).popularArtists, artists.first().thumbnailUrl, Color(0xFF121212),
+                artists.take(5).joinToString(", ") { it.name }
+            ) { viewModel.openArtistFromHit(artists.first()) }
         }
     }
 }
 
 @Composable
-private fun SpotifyHomeHeading(title: String) {
+private fun SpotifyYearCard(title: String, portrait: String, fill: Color, subtitle: String, onClick: () -> Unit) {
+    Column(Modifier.width(176.dp).levyraPressable(onClick = onClick, onClickLabel = title, role = Role.Button)) {
+        Box(Modifier.size(176.dp).clip(RoundedCornerShape(4.dp)).background(fill)) {
+            StableRemoteArtwork(portrait, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+            Box(Modifier.padding(8.dp).size(14.dp).clip(CircleShape).background(Color.White))
+            Text(
+                title, color = Color.White, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 8.dp, bottom = 10.dp)
+            )
+        }
+        Text(subtitle, color = SpotifyDesign.subdued, fontSize = 14.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+internal fun SpotifyHomeHeading(title: String) {
     Text(title, color = SpotifyDesign.text, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).semantics { heading() })
 }
 
 @Composable
-private fun SpotifyHomeShelf(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+internal fun SpotifyHomeShelf(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SpotifyHomeHeading(title)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), content = content)
@@ -118,14 +178,30 @@ private fun SpotifyHomeShelf(title: String, content: androidx.compose.foundation
 }
 
 @Composable
-private fun SpotifyHomeCoverCard(title: String, subtitle: String, url: String, round: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
+internal fun SpotifyHomeCoverCard(
+    title: String,
+    subtitle: String,
+    url: String,
+    round: Boolean = false,
+    compact: Boolean = false,
+    cover: (@Composable (androidx.compose.ui.graphics.Shape) -> Unit)? = null,
+    onClick: () -> Unit
+) {
     val size = if (compact) 104.dp else 176.dp
+    val shape = if (round) CircleShape else RoundedCornerShape(4.dp)
     Column(Modifier.width(size).levyraPressable(onClick = onClick, onClickLabel = title, role = Role.Button),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
-        StableRemoteArtwork(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(if (round) CircleShape else RoundedCornerShape(4.dp)).background(SpotifyDesign.placeholder))
-        Text(title, color = SpotifyDesign.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else TextAlign.Start, modifier = Modifier.padding(top = 8.dp))
-        if (subtitle.isNotBlank()) Text(subtitle, color = SpotifyDesign.subdued, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (cover != null) {
+            Box(Modifier.size(size).clip(shape).background(SpotifyDesign.placeholder)) { cover(shape) }
+        } else {
+            StableRemoteArtwork(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(shape).background(SpotifyDesign.placeholder))
+        }
+        if (round) {
+            Text(title, color = SpotifyDesign.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, minLines = 2, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+        } else {
+            SpotifyCardText(title, subtitle, Modifier.padding(top = 8.dp))
+        }
     }
 }
 
@@ -135,7 +211,7 @@ private fun SpotifyArtistRadios(state: LevyraUiState, releases: List<Track>, vie
     val seeds = remember(state.recentListens, state.mostPlayedTracks, state.charts, releases) { spotifyArtistRadioSeeds(state, releases) }
     if (seeds.isEmpty()) return
     SpotifyHomeShelf(LevyraSpotifyHomeStrings.forCode(strings.code).popularRadio) {
-        items(seeds, key = Track::id) { track ->
+        items(seeds, key = Track::id, contentType = { "SpotifyHomePages-seeds" }) { track ->
             val name = spotifyRadioArtist(track)
             val portrait = state.homeArtists.firstOrNull { artistIdentityKey(it.name) == artistIdentityKey(name) }?.thumbnailUrl ?: track.thumbnailUrl
             SpotifyArtistRadioCard(name, portrait, track.artist) { SpotifyRadioNavigator.open(name, track) }
@@ -155,7 +231,7 @@ private fun SpotifyArtistRadioCard(name: String, portrait: String, subtitle: Str
             Text(name, color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
-        Text(subtitle, color = SpotifyDesign.subdued, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(subtitle, color = SpotifyDesign.subdued, fontSize = 14.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -303,38 +379,25 @@ private fun SpotifyFollowArtistPicker(state: LevyraUiState, viewModel: HomeViewM
     }
 }
 
+private const val SpotifyCardTitleLines = 2
+private const val SpotifyCardTextLines = 3
+private val SpotifyCardLine = 18.sp
+
 @Composable
-private fun SpotifyPodcastsPage(state: LevyraUiState, viewModel: HomeViewModel) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val repository = remember(context) { com.luc4n3x.levyra.data.YoutubePodcastsRepository(context.applicationContext) }
-    var attempt by remember { mutableIntStateOf(0) }
-    val loaded by androidx.compose.runtime.produceState<List<com.luc4n3x.levyra.data.PodcastShelf>?>(null, state.languageCode, attempt) {
-        value = null
-        value = try {
-            repository.shelves(state.languageCode)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            emptyList()
-        }
-    }
-    val shelves = loaded
-    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        when {
-            shelves == null -> Text(LocalLevyraStrings.current.searchingYouTubeMusic, color = SpotifyDesign.subdued, modifier = Modifier.padding(16.dp))
-            shelves.isEmpty() -> Box(
-                Modifier.padding(16.dp).height(40.dp).clip(CircleShape).background(Color.White)
-                    .levyraPressable(onClick = { attempt++ }, onClickLabel = LocalLevyraStrings.current.exploreSamplesRetry, role = Role.Button)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center
-            ) { Text(LocalLevyraStrings.current.exploreSamplesRetry, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-        }
-        shelves.orEmpty().forEach { shelf ->
-            SpotifyHomeShelf(shelf.title) {
-                items(shelf.episodes, key = { "podcast-${shelf.title}-${it.id}" }) { episode ->
-                    SpotifyHomeCoverCard(episode.title, episode.artist, episode.thumbnailUrl) { viewModel.playFrom(shelf.episodes, episode) }
-                }
-            }
+internal fun SpotifyCardText(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    var titleLines by remember(title) { androidx.compose.runtime.mutableIntStateOf(1) }
+    val blockHeight = with(androidx.compose.ui.platform.LocalDensity.current) { SpotifyCardLine.toDp() * SpotifyCardTextLines + 4.dp }
+    Column(modifier.height(blockHeight)) {
+        Text(
+            title, color = SpotifyDesign.text, fontSize = 14.sp, lineHeight = SpotifyCardLine, fontWeight = FontWeight.Bold,
+            maxLines = SpotifyCardTitleLines, overflow = TextOverflow.Ellipsis, onTextLayout = { titleLines = it.lineCount }
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle, color = SpotifyDesign.subdued, fontSize = 14.sp, lineHeight = SpotifyCardLine,
+                maxLines = (SpotifyCardTextLines - titleLines).coerceAtLeast(1), overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }

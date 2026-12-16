@@ -9,12 +9,19 @@ coil = "3.5.0"
 okio = "3.18.0"
 vlcj = "4.12.1"
 jna = "5.19.1"
+sqlite-jdbc = "3.54.1.0"
+zxing = "3.5.4"
+jmdns = "3.5.12"
 slf4j = "2.0.18"
 json = "20260719"
 levyraExtractor = "v1.0.0-levyra.10"
 junit = "4.13.2"
+dbus = "5.2.2"
 
 [libraries]
+room-common = { module = "androidx.room:room-common", version = "2.8.5" }
+dbus-core = { group = "com.github.hypfvieh", name = "dbus-java-core", version.ref = "dbus" }
+dbus-unixsocket = { group = "com.github.hypfvieh", name = "dbus-java-transport-native-unixsocket", version.ref = "dbus" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-swing = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
@@ -27,6 +34,9 @@ okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
 jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 jna-platform = { group = "net.java.dev.jna", name = "jna-platform", version.ref = "jna" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqlite-jdbc" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+jmdns = { group = "org.jmdns", name = "jmdns", version.ref = "jmdns" }
 slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
 slf4j-simple = { group = "org.slf4j", name = "slf4j-simple", version.ref = "slf4j" }
 json = { group = "org.json", name = "json", version.ref = "json" }

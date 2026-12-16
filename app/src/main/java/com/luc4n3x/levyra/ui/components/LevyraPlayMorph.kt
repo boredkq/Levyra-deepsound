@@ -28,6 +28,7 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.rectangle
 import androidx.graphics.shapes.toPath
 import com.luc4n3x.levyra.ui.theme.LocalLevyraVisualCapabilities
+import com.luc4n3x.levyra.ui.theme.rememberPowerSaveMode
 
 private const val PlaySpinPeriodDegrees = 30f
 private const val PlaySpinPeriodMillis = 5_200
@@ -58,6 +59,31 @@ private val ArtworkMorph: Morph by lazy {
 private val FavoriteMorph: Morph by lazy {
     Morph(MaterialShapes.Circle.normalized(), MaterialShapes.Cookie9Sided.normalized())
 }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val HeroPlayMorph: Morph by lazy {
+    Morph(MaterialShapes.Cookie9Sided.normalized(), MaterialShapes.Cookie12Sided.normalized())
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+internal val FolioArtworkMorph: Morph by lazy {
+    Morph(MaterialShapes.Cookie9Sided.normalized(), MaterialShapes.Flower.normalized())
+}
+
+@Composable
+internal fun rememberLevyraHeroPlayShape(
+    playing: Boolean,
+    animated: Boolean,
+    spinWhilePlaying: Boolean = false
+): Shape = rememberSpinningMorphShape(
+    morph = HeroPlayMorph,
+    active = playing,
+    animated = animated,
+    spin = spinWhilePlaying,
+    spinDegrees = PlaySpinPeriodDegrees,
+    spinMillis = PlaySpinPeriodMillis,
+    label = "levyra-hero-play-morph"
+)
 
 internal fun levyraCookieLandingShape(progress: Float, rotationDegrees: Float = 0f): Shape =
     LevyraMorphShape(PlayMorph, progress, rotationDegrees)
@@ -129,8 +155,9 @@ private fun rememberSpinningMorphShape(
         },
         label = label
     )
+    val powerSave = rememberPowerSaveMode()
     val spinning = spin && animated && (active || progress > 0f) &&
-        LocalLevyraVisualCapabilities.current.decorativeMotion
+        LocalLevyraVisualCapabilities.current.decorativeMotion && !powerSave
     if (!spinning) {
         return remember(morph, progress) { LevyraMorphShape(morph, progress) }
     }

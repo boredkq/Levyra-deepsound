@@ -23,12 +23,19 @@ elif command -v python >/dev/null 2>&1; then
 elif command -v py >/dev/null 2>&1; then
   py=(py -3)
 else
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"Levyra hard contract (re-anchored on every prompt): obey root/scoped AGENTS and current repo evidence; exact scope; inspect code before edits; use the smallest coherent root-cause fix; full validation and code-review; publication needs owner authorization."}}'
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"Levyra hard contract (re-anchored on every prompt): obey root/scoped AGENTS and current repo evidence; exact scope; inspect code before edits; use the smallest coherent root-cause fix; focused validation, fast quality gate, and code-review; publication needs owner authorization."}}'
   exit 0
 fi
 
 prompt="$(printf '%s' "$payload" | "${py[@]}" -c 'import json,sys; data=json.load(sys.stdin); print(str(data.get("prompt") or ""))' 2>/dev/null || true)"
 route_context="$("${py[@]}" "$router" --prompt "$prompt" --plain 2>/dev/null || true)"
+pstack_router="$root/scripts/pstack_auto_route.py"
+if [[ -f "$pstack_router" ]]; then
+  pstack_context="$("${py[@]}" "$pstack_router" --prompt "$prompt" --plain 2>/dev/null || true)"
+  if [[ -n "$pstack_context" ]]; then
+    route_context="$pstack_context"
+  fi
+fi
 
 "${py[@]}" - "$route_context" <<'PY'
 import json

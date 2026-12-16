@@ -6,6 +6,7 @@ import com.luc4n3x.levyra.domain.ExploreZone
 import com.luc4n3x.levyra.domain.LevyraPersonalOrbit
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.data.isYoutubeShortTrack
+import com.luc4n3x.levyra.data.news.MusicNewsStory
 
 internal const val ExploreSampleLimit = 10
 internal const val ExploreImmersiveSampleLimit = 24
@@ -58,7 +59,8 @@ internal enum class ExploreAnchor {
 internal enum class ExploreShortcut(val anchor: ExploreAnchor?, val zoneId: String?) {
     NewReleases(ExploreAnchor.Fresh, ExploreCatalog.NEW_RELEASES_ZONE_ID),
     Samples(null, null),
-    Moods(ExploreAnchor.Moods, null)
+    Moods(ExploreAnchor.Moods, null),
+    Podcasts(null, null)
 }
 
 internal sealed interface ExploreRow {
@@ -92,6 +94,10 @@ internal sealed interface ExploreRow {
         override val key: String = "explore-fresh-moment"
     }
 
+    data object MoodJourney : ExploreRow {
+        override val key: String = "explore-mood-journey"
+    }
+
     data object MixTools : ExploreRow {
         override val key: String = "explore-mix-tools"
     }
@@ -103,7 +109,26 @@ internal sealed interface ExploreRow {
     data class MoodRail(val zones: List<ExploreZone>) : ExploreRow {
         override val key: String = "explore-mood-rail"
     }
+
+    data object NewsHero : ExploreRow {
+        override val key: String = "explore-news-hero"
+    }
+
+    data object DailyTop100 : ExploreRow {
+        override val key: String = "explore-daily-top-100"
+    }
+
+    data object CityCharts : ExploreRow {
+        override val key: String = "explore-city-charts"
+    }
+
+    data object NewsList : ExploreRow {
+        override val key: String = "explore-news-list"
+    }
 }
+
+internal fun levyraSearchOwnsBrowse(spotify: Boolean, apple: Boolean, ownExplore: Boolean): Boolean =
+    !spotify && !apple && !ownExplore
 
 internal fun buildExploreRows(
     zones: List<ExploreZone>,
@@ -112,31 +137,138 @@ internal fun buildExploreRows(
     hasFreshScopes: Boolean = false,
     hasFreshMoment: Boolean = false,
     spotifyStyle: Boolean = false,
-    moodsInSearch: Boolean = spotifyStyle
+    moodsInSearch: Boolean = spotifyStyle,
+    journeyInPlaceOfMoods: Boolean = false,
+    editorial: Boolean = false,
+    hasNews: Boolean = false,
+    hasNewsDesk: Boolean = hasNews,
+    editorialJourney: Boolean = false,
+    hasCityCharts: Boolean = false,
+    newsLast: Boolean = false
 ): List<ExploreRow> {
+    if (editorial) {
+        return editorialExploreRows(
+            EditorialExploreFlags(isFreshLoading, hasFreshTracks, hasFreshScopes, hasNews, hasNewsDesk, editorialJourney, hasCityCharts, newsLast)
+        )
+    }
     val rows = mutableListOf<ExploreRow>()
     rows += ExploreRow.Shortcuts
     if (spotifyStyle) rows += ExploreRow.Samples
-    rows += ExploreRow.Header(ExploreAnchor.Fresh)
-    when {
-        hasFreshTracks -> {
-            if (hasFreshScopes) rows += ExploreRow.FreshScopes
-            rows += ExploreRow.FreshSpotlight
-            if (hasFreshMoment) rows += ExploreRow.FreshMoment
-        }
-        isFreshLoading -> rows += ExploreRow.FreshLoading
-        else -> rows += ExploreRow.FreshEmpty
-    }
+    rows += exploreFreshRows(isFreshLoading, hasFreshTracks, hasFreshScopes, hasFreshMoment)
 
     val distinctZones = zones.distinctBy { it.id }
-    if (distinctZones.isNotEmpty() && !moodsInSearch) {
+    if (journeyInPlaceOfMoods) {
+        rows += ExploreRow.MoodJourney
+    } else if (distinctZones.isNotEmpty() && !moodsInSearch) {
         rows += ExploreRow.Header(ExploreAnchor.Moods)
         rows += ExploreRow.MoodRail(distinctZones)
     }
-
-    rows += ExploreRow.MixTools
     return rows
 }
+
+private class EditorialExploreFlags(
+    val isFreshLoading: Boolean,
+    val hasFreshTracks: Boolean,
+    val hasFreshScopes: Boolean,
+    val hasNews: Boolean,
+    val hasNewsDesk: Boolean,
+    val journey: Boolean,
+    val cityCharts: Boolean,
+    val newsLast: Boolean
+)
+
+private fun editorialExploreRows(flags: EditorialExploreFlags): List<ExploreRow> = buildList {
+    if (flags.hasNews && !flags.newsLast) add(ExploreRow.NewsHero)
+    addAll(exploreFreshRows(flags.isFreshLoading, flags.hasFreshTracks, flags.hasFreshScopes, hasFreshMoment = false))
+    add(ExploreRow.DailyTop100)
+    if (flags.cityCharts) add(ExploreRow.CityCharts)
+    if (flags.journey) add(ExploreRow.MoodJourney)
+    if (flags.hasNews && flags.newsLast) add(ExploreRow.NewsHero)
+    if (flags.hasNews && flags.hasNewsDesk) add(ExploreRow.NewsList)
+}
+
+private fun exploreFreshRows(
+    isFreshLoading: Boolean,
+    hasFreshTracks: Boolean,
+    hasFreshScopes: Boolean,
+    hasFreshMoment: Boolean
+): List<ExploreRow> = buildList {
+    add(ExploreRow.Header(ExploreAnchor.Fresh))
+    when {
+        hasFreshTracks -> {
+            if (hasFreshScopes) add(ExploreRow.FreshScopes)
+            add(ExploreRow.FreshSpotlight)
+            if (hasFreshMoment) add(ExploreRow.FreshMoment)
+        }
+        isFreshLoading -> add(ExploreRow.FreshLoading)
+        else -> add(ExploreRow.FreshEmpty)
+    }
+}
+
+internal const val ExploreRadioSeedLimit = 6
+
+internal fun exploreRadioSeeds(
+    mostPlayed: List<Track>,
+    recent: List<Track>,
+    limit: Int = ExploreRadioSeedLimit
+): List<Track> = (mostPlayed.asSequence() + recent.asSequence())
+    .filter { track -> track.artist.isNotBlank() }
+    .distinctBy { track -> track.artist.trim().lowercase() }
+    .take(limit.coerceAtLeast(0))
+    .toList()
+
+internal enum class ExploreNewsAgeUnit {
+    Minutes,
+    Hours,
+    Days
+}
+
+internal fun exploreNewsAge(nowMs: Long, publishedAtMs: Long): Pair<ExploreNewsAgeUnit, Int>? {
+    if (publishedAtMs <= 0L) return null
+    val minutes = (nowMs - publishedAtMs).coerceAtLeast(0L) / 60_000L
+    return when {
+        minutes < 60L -> ExploreNewsAgeUnit.Minutes to minutes.toInt()
+        minutes < 24L * 60L -> ExploreNewsAgeUnit.Hours to (minutes / 60L).toInt()
+        else -> ExploreNewsAgeUnit.Days to (minutes / (24L * 60L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+}
+
+internal const val ExploreNewsSecondaryCount = 2
+internal const val ExploreNewsFrontSize = 1 + ExploreNewsSecondaryCount
+internal const val ExploreNewsDeskLimit = 8
+internal const val ExploreReleaseShelfLimit = 12
+
+internal class ExploreNewsFront(val lead: MusicNewsStory, val secondary: List<MusicNewsStory>)
+
+internal fun exploreNewsFront(stories: List<MusicNewsStory>): ExploreNewsFront? {
+    val lead = stories.firstOrNull { story -> story.imageUrl.isNotBlank() } ?: stories.firstOrNull() ?: return null
+    return ExploreNewsFront(lead, stories.filter { story -> story.url != lead.url }.take(ExploreNewsSecondaryCount))
+}
+
+internal fun exploreNewsSources(stories: List<MusicNewsStory>): List<String> =
+    stories.map { story -> story.source.trim() }.filter(String::isNotEmpty).distinct()
+
+internal fun exploreNewsDesk(stories: List<MusicNewsStory>, source: String?): List<MusicNewsStory> {
+    val picked = if (source.isNullOrBlank()) {
+        val front = exploreNewsFront(stories)
+        val frontUrls = listOfNotNull(front?.lead).plus(front?.secondary.orEmpty()).mapTo(HashSet()) { story -> story.url }
+        stories.filterNot { story -> story.url in frontUrls }
+    } else {
+        stories.filter { story -> story.source.trim() == source }
+    }
+    return picked.take(ExploreNewsDeskLimit)
+}
+
+internal const val ExploreNewsEditionLimit = ExploreNewsFrontSize + ExploreNewsDeskLimit
+
+internal fun exploreNewsEdition(stories: List<MusicNewsStory>, source: String?): ExploreNewsFront? {
+    val picked = if (source == null) stories else stories.filter { story -> story.source.trim() == source }
+    val lead = exploreNewsFront(picked)?.lead ?: return null
+    return ExploreNewsFront(lead, picked.filter { story -> story.url != lead.url }.take(ExploreNewsEditionLimit - 1))
+}
+
+internal fun exploreReleaseShelf(feed: ExploreFreshFeed, limit: Int = ExploreReleaseShelfLimit): List<Track> =
+    (feed.spotlight + feed.moment).distinctBy(::exploreReleaseIdentity).take(limit.coerceAtLeast(0))
 
 internal fun exploreAnchorIndex(rows: List<ExploreRow>, anchor: ExploreAnchor): Int =
     rows.indexOfFirst { row -> row is ExploreRow.Header && row.anchor == anchor }
@@ -146,6 +278,7 @@ internal fun exploreAvailableAnchors(rows: List<ExploreRow>): Set<ExploreAnchor>
         .filterIsInstance<ExploreRow.Header>()
         .map { row -> row.anchor }
         .toSet()
+        .let { anchors -> if (ExploreRow.MoodJourney in rows) anchors + ExploreAnchor.Moods else anchors }
 
 internal fun exploreSampleTracks(videos: List<Track>, limit: Int = ExploreSampleLimit): List<Track> {
     if (limit <= 0) return emptyList()

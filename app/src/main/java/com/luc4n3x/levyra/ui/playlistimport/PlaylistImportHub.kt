@@ -1,6 +1,19 @@
 package com.luc4n3x.levyra.ui.playlistimport
 
+import com.luc4n3x.levyra.ui.components.levyraUtilityColors
+import com.luc4n3x.levyra.ui.components.LevyraUtilityStyleActive
+import com.luc4n3x.levyra.ui.components.LevyraUtilityBackdrop
+import com.luc4n3x.levyra.ui.components.LevyraUtilityHeader
 import com.luc4n3x.levyra.ui.components.LevyraBackButton
+import com.luc4n3x.levyra.ui.components.LevyraWavyProgress
+import com.luc4n3x.levyra.ui.LocalAnimationsEnabled
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.CircleShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -116,6 +129,7 @@ internal fun PlaylistImportSource.displayName(): String = when (this) {
     PlaylistImportSource.JSON -> "JSON"
     PlaylistImportSource.TEXT -> "TXT"
     PlaylistImportSource.LEVYRA -> "Levyra"
+    PlaylistImportSource.SPOTIFY_LIBRARY -> "Spotify"
 }
 
 private const val SUPPORTED_SERVICES = "YouTube Music · YouTube · Spotify · Apple Music · Deezer · JioSaavn · Bandcamp"
@@ -148,17 +162,25 @@ fun PlaylistImportHub(
                 else -> controller.close()
             }
         }
+        val utility = LevyraUtilityStyleActive
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(LevyraInk)
-                .background(
-                    Brush.verticalGradient(
-                        0f to LevyraViolet.copy(alpha = 0.14f),
-                        0.45f to Color.Transparent
-                    )
+                .then(
+                    if (utility) {
+                        Modifier
+                    } else {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                0f to LevyraViolet.copy(alpha = 0.14f),
+                                0.45f to Color.Transparent
+                            )
+                        )
+                    }
                 )
         ) {
+            if (utility) LevyraUtilityBackdrop()
             AnimatedContent(
                 targetState = state.step.screen(),
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -199,8 +221,9 @@ internal fun ImportTopBar(title: String, onBack: () -> Unit, backDescription: St
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 12.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         LevyraBackButton(onClick = onBack, contentDescription = backDescription)
         Text(
@@ -243,22 +266,34 @@ private fun ImportInputScreen(
     onChooseFile: () -> Unit
 ) {
     val context = LocalContext.current
+    val utility = LevyraUtilityStyleActive
     CenteredColumn {
-        ImportTopBar(copy["title"], controller::close, copy["back"])
+        if (!utility) ImportTopBar(copy["title"], controller::close, copy["back"])
         Column(
             modifier = Modifier.padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = copy["heroTitle"],
-                color = LevyraText,
-                fontSize = 30.sp,
-                lineHeight = 36.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(copy["heroSubtitle"], color = LevyraMuted, fontSize = 14.sp, lineHeight = 20.sp)
+            if (utility) {
+                LevyraUtilityHeader(
+                    title = copy["heroTitle"],
+                    subtitle = copy["heroSubtitle"],
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    onBack = controller::close,
+                    backDescription = copy["back"],
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = copy["heroTitle"],
+                    color = LevyraText,
+                    fontSize = 30.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(copy["heroSubtitle"], color = LevyraMuted, fontSize = 14.sp, lineHeight = 20.sp)
+            }
             OutlinedTextField(
                 value = state.input,
                 onValueChange = controller::updateInput,
@@ -270,14 +305,15 @@ private fun ImportInputScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = LevyraText,
                     unfocusedTextColor = LevyraText,
-                    focusedBorderColor = LevyraCyan.copy(alpha = 0.7f),
+                    focusedBorderColor = ImportAccent.copy(alpha = 0.7f),
                     unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
                     focusedContainerColor = LevyraPanel.copy(alpha = 0.6f),
                     unfocusedContainerColor = LevyraPanel.copy(alpha = 0.45f),
-                    cursorColor = LevyraCyan
+                    cursorColor = ImportAccent
                 )
             )
             DetectionLine(state, copy)
+            AndroidSpotifyLibraryButton()
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { readClipboard(context)?.let(controller::updateInput) },
@@ -298,7 +334,7 @@ private fun ImportInputScreen(
                 onClick = controller::start,
                 enabled = state.input.isNotBlank() && state.inputIssue == null,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = LevyraCyan, contentColor = LevyraOnAccent),
+                colors = ButtonDefaults.buttonColors(containerColor = ImportAccent, contentColor = ImportOnAccent),
                 shape = ImportShape
             ) {
                 Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
@@ -330,7 +366,7 @@ private fun DetectionLine(state: PlaylistImportUiState, copy: PlaylistImportHubC
         Icon(
             imageVector = if (issue == null) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
             contentDescription = null,
-            tint = if (issue == null) LevyraCyan else LevyraPink,
+            tint = if (issue == null) ImportAccent else LevyraPink,
             modifier = Modifier.size(18.dp)
         )
         Text(text, color = if (issue == null) LevyraText else LevyraMuted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -364,7 +400,7 @@ private fun PreferenceSelector(
                     label = { Text(label, maxLines = 1) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = LevyraCyan.copy(alpha = 0.18f),
+                        selectedContainerColor = ImportAccent.copy(alpha = 0.18f),
                         selectedLabelColor = LevyraText,
                         labelColor = LevyraMuted
                     )
@@ -382,7 +418,7 @@ private fun ResumableSessions(state: PlaylistImportUiState, copy: PlaylistImport
     Surface(color = LevyraPanel.copy(alpha = 0.7f), shape = ImportShape) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.History, contentDescription = null, tint = LevyraCyan, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.History, contentDescription = null, tint = ImportAccent, modifier = Modifier.size(18.dp))
                 Text(copy["resumeTitle"], color = LevyraText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
             state.resumable.forEach { session ->
@@ -406,7 +442,7 @@ private fun ResumableSessions(state: PlaylistImportUiState, copy: PlaylistImport
                         Text(copy["discard"], color = LevyraMuted)
                     }
                     TextButton(onClick = { controller.resume(session.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(copy["resume"], color = LevyraCyan, fontWeight = FontWeight.SemiBold)
+                        Text(copy["resume"], color = ImportAccent, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -428,11 +464,9 @@ private fun SupportedSources(copy: PlaylistImportHubCopy) {
     }
 }
 
-@Composable
-private fun ImportProgressScreen(state: PlaylistImportUiState, copy: PlaylistImportHubCopy, controller: PlaylistImportController) {
-    val sourceName = (state.descriptor?.source ?: state.detectedSource)?.displayName().orEmpty()
+internal fun playlistImportProgressLine(state: PlaylistImportUiState, copy: PlaylistImportHubCopy): String {
     val total = state.progressTotal
-    val line = when (state.activity) {
+    return when (state.activity) {
         PlaylistImportActivity.READING -> if (total != null) {
             copy.format("fetched", "done" to state.progressDone, "total" to total)
         } else {
@@ -442,43 +476,138 @@ private fun ImportProgressScreen(state: PlaylistImportUiState, copy: PlaylistImp
         PlaylistImportActivity.CHECKING -> copy["checking"]
         PlaylistImportActivity.PREPARING -> copy["preparing"]
     }
-    val headline = if (state.step == PlaylistImportStep.READING) copy.format("reading", "source" to sourceName) else line
+}
+
+@Composable
+private fun ImportProgressScreen(state: PlaylistImportUiState, copy: PlaylistImportHubCopy, controller: PlaylistImportController) {
+    val sourceName = (state.descriptor?.source ?: state.detectedSource)?.displayName().orEmpty()
+    val line = playlistImportProgressLine(state, copy)
+    val reading = state.step == PlaylistImportStep.READING
+    val headline = if (reading) copy.format("reading", "source" to sourceName) else line
     CenteredColumn {
         ImportTopBar(copy["title"], controller::close, copy["back"])
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             state.descriptor?.let { descriptor ->
                 PlaylistImportHero(descriptor, state.entries, state.progressTotal ?: descriptor.declaredTrackCount, copy)
             }
-            Text(
-                headline,
-                color = LevyraText,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
-            val determinate = total != null && total > 0 &&
-                (state.activity == PlaylistImportActivity.MATCHING || state.activity == PlaylistImportActivity.READING)
-            if (determinate) {
-                LinearProgressIndicator(
-                    progress = { (state.progressDone.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                    color = LevyraCyan,
-                    trackColor = Color.White.copy(alpha = 0.08f)
-                )
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp), color = LevyraCyan, trackColor = Color.White.copy(alpha = 0.08f))
-            }
-            if (state.step == PlaylistImportStep.READING) Text(line, color = LevyraMuted, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = controller::cancel, modifier = Modifier.heightIn(min = 48.dp)) { Text(copy["cancel"]) }
-                TextButton(onClick = controller::close, modifier = Modifier.heightIn(min = 48.dp)) { Text(copy["hide"], color = LevyraCyan) }
+            ImportProgressPanel(state, headline, line.takeIf { reading }, copy)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = controller::close,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ImportAccent, contentColor = ImportOnAccent)
+                ) {
+                    Text(copy["hide"], fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                }
+                OutlinedButton(
+                    onClick = controller::cancel,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text(copy["cancel"], color = LevyraText, textAlign = TextAlign.Center)
+                }
             }
         }
     }
 }
+
+@Composable
+private fun ImportProgressPanel(state: PlaylistImportUiState, headline: String, detail: String?, copy: PlaylistImportHubCopy) {
+    val total = state.progressTotal?.takeIf { it > 0 }
+    val determinate = total != null &&
+        (state.activity == PlaylistImportActivity.MATCHING || state.activity == PlaylistImportActivity.READING)
+    val target = if (determinate) (state.progressDone.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+    val animated by animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (LocalAnimationsEnabled.current) tween(ImportProgressAnimationMs) else snap(),
+        label = "playlist-import-progress"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ImportPanelShape)
+            .background(LevyraText.copy(alpha = 0.05f))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (determinate) {
+            Text(
+                "${(target * 100).toInt()}%",
+                color = LevyraText,
+                fontSize = 44.sp,
+                lineHeight = 46.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.2).sp,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+            )
+        }
+        Text(
+            headline,
+            color = LevyraText,
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
+        if (determinate) {
+            LevyraWavyProgress(
+                progress = animated,
+                color = ImportAccent,
+                trackColor = LevyraText.copy(alpha = 0.10f),
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = ImportAccent,
+                trackColor = LevyraText.copy(alpha = 0.10f)
+            )
+        }
+        detail?.let { Text(it, color = LevyraMuted, fontSize = 13.sp) }
+        val counts = state.counts
+        if (state.step == PlaylistImportStep.MATCHING && counts.total > 0) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val scheme = MaterialTheme.colorScheme
+                ImportStat(copy["filterMatched"], counts.matched, ImportAccent)
+                ImportStat(copy["filterReview"], counts.review, scheme.tertiary)
+                ImportStat(copy["filterMissing"], counts.missing + counts.skipped, scheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ImportStat(label: String, value: Int, accent: Color) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(ImportRowShape)
+            .background(accent.copy(alpha = 0.10f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            value.toString(),
+            color = LevyraText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+            Text(label, color = LevyraMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private val ImportPanelShape = RoundedCornerShape(28.dp)
+private const val ImportProgressAnimationMs = 450
 
 @Composable
 private fun ImportIncompleteScreen(
@@ -510,14 +639,14 @@ private fun ImportIncompleteScreen(
             Button(
                 onClick = onChooseFile,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = LevyraCyan, contentColor = LevyraOnAccent),
+                colors = ButtonDefaults.buttonColors(containerColor = ImportAccent, contentColor = ImportOnAccent),
                 shape = ImportShape
             ) { Text(copy["chooseFile"], fontWeight = FontWeight.SemiBold) }
             OutlinedButton(onClick = controller::continueIncomplete, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ImportShape) {
                 Text(copy.format("importPartial", "read" to read))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = controller::retry, modifier = Modifier.heightIn(min = 48.dp)) { Text(copy["retry"], color = LevyraCyan) }
+                TextButton(onClick = controller::retry, modifier = Modifier.heightIn(min = 48.dp)) { Text(copy["retry"], color = ImportAccent) }
                 TextButton(onClick = controller::cancel, modifier = Modifier.heightIn(min = 48.dp)) { Text(copy["cancel"], color = LevyraMuted) }
             }
         }
@@ -553,7 +682,7 @@ private fun ImportFailureScreen(
                 Button(
                     onClick = controller::retry,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = LevyraCyan, contentColor = LevyraOnAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = ImportAccent, contentColor = ImportOnAccent),
                     shape = ImportShape
                 ) { Text(copy["retry"], fontWeight = FontWeight.SemiBold) }
             }
@@ -576,7 +705,7 @@ private fun ImportSummaryScreen(state: PlaylistImportUiState, copy: PlaylistImpo
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             state.descriptor?.let { PlaylistImportHero(it, state.entries, summary.imported, copy) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = LevyraCyan, modifier = Modifier.size(26.dp))
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ImportAccent, modifier = Modifier.size(26.dp))
                 Text(
                     if (summary.appended) copy["summaryUpdated"] else copy["summaryTitle"],
                     color = LevyraText,
@@ -600,7 +729,7 @@ private fun ImportSummaryScreen(state: PlaylistImportUiState, copy: PlaylistImpo
             Button(
                 onClick = controller::viewPlaylist,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = LevyraCyan, contentColor = LevyraOnAccent),
+                colors = ButtonDefaults.buttonColors(containerColor = ImportAccent, contentColor = ImportOnAccent),
                 shape = ImportShape
             ) { Text(copy["viewPlaylist"], fontWeight = FontWeight.SemiBold) }
             val unresolved = summary.unresolved + summary.needsReview + summary.skipped + summary.errors
@@ -610,16 +739,16 @@ private fun ImportSummaryScreen(state: PlaylistImportUiState, copy: PlaylistImpo
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = controller::retryUnresolved, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(copy["retryUnresolved"], color = LevyraCyan)
+                        Text(copy["retryUnresolved"], color = ImportAccent)
                     }
                     TextButton(
                         onClick = { copyToClipboard(context, summary.playlistName, controller.unresolvedReport()) },
                         modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text(copy["copyReport"], color = LevyraCyan) }
+                    ) { Text(copy["copyReport"], color = ImportAccent) }
                 }
             }
             TextButton(onClick = controller::importAnother, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(copy["importAnother"], color = LevyraCyan)
+                Text(copy["importAnother"], color = ImportAccent)
             }
             TextButton(onClick = controller::finish, modifier = Modifier.heightIn(min = 48.dp)) { Text(copy["done"], color = LevyraMuted) }
         }
@@ -701,7 +830,7 @@ internal fun PlaylistImportHero(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 descriptor.source.displayName().uppercase(),
-                color = LevyraCyan,
+                color = ImportAccent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp
@@ -724,3 +853,9 @@ internal fun PlaylistImportHero(
         }
     }
 }
+
+private val ImportAccent: Color
+    @Composable get() = if (LevyraUtilityStyleActive) levyraUtilityColors().accent else LevyraCyan
+
+private val ImportOnAccent: Color
+    @Composable get() = if (LevyraUtilityStyleActive) levyraUtilityColors().onAccent else LevyraOnAccent

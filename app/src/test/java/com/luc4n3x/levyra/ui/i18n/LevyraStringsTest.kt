@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui.i18n
 
+import com.luc4n3x.levyra.domain.LevyraContentLocales
 import com.luc4n3x.levyra.domain.LevyraLanguageCatalog
 import com.luc4n3x.levyra.domain.MoodEngine
 import org.junit.Assert.assertEquals
@@ -11,8 +12,18 @@ import java.nio.file.Path
 
 class LevyraStringsTest {
     @Test
+    fun audioEfficiencyAndLimiterCopyIsTranslatedForEveryCatalogLanguage() {
+        val english = LevyraStrings.all().first { it.code == "en" }
+        LevyraStrings.all().filter { it.code != "en" }.forEach { strings ->
+            assertTrue(strings.code, strings.audioEfficiencyTitle != english.audioEfficiencyTitle)
+            assertTrue(strings.code, strings.audioEfficiencySubtitle != english.audioEfficiencySubtitle)
+            assertTrue(strings.code, strings.truePeakLimiterSubtitle != english.truePeakLimiterSubtitle)
+        }
+    }
+
+    @Test
     fun catalogAndStringBundlesStayInSync() {
-        val catalogCodes = LevyraLanguageCatalog.languages.map { it.code }.toSet()
+        val catalogCodes = LevyraLanguageCatalog.selectableLanguages.map { it.code }.toSet()
         assertEquals(catalogCodes, LevyraStrings.supportedCodes())
         assertEquals(catalogCodes, LevyraStrings.all().map { it.code }.toSet())
         assertEquals(catalogCodes, lyricsActionLocalizationCodes())
@@ -22,7 +33,11 @@ class LevyraStringsTest {
         assertEquals(catalogCodes, insightLocalizationCodes())
         assertEquals(catalogCodes, integrationLocalizationCodes())
         assertEquals(catalogCodes, resonanceLocalizationCodes())
+        assertEquals(catalogCodes, keepScreenOnLocalizationCodes())
+        assertEquals(catalogCodes, customLyricsLocalizationCodes())
+        assertEquals(catalogCodes, offlineStorageLocalizationCodes())
         assertEquals(catalogCodes, downloadLocationLocalizationCodes())
+        assertEquals(catalogCodes, downloadDestinationLocalizationCodes())
         assertEquals(catalogCodes, similarSongsLocalizationCodes())
         assertEquals(catalogCodes, playerVisualLocalizationCodes())
         assertEquals(catalogCodes, queueSelectionLocalizationCodes())
@@ -115,6 +130,7 @@ class LevyraStringsTest {
             assertTrue(strings.sharedSecretLabel.isNotBlank())
             assertTrue(strings.credentialTokenLabel.isNotBlank())
             assertTrue(strings.lastFmApprovalHint.isNotBlank())
+            assertTrue(strings.lastFmConnected.isNotBlank())
             assertTrue(strings.subtitlesOff.isNotBlank())
             assertTrue(strings.subtitlesLabel.isNotBlank())
             assertTrue(strings.playerVisualMode.isNotBlank())
@@ -125,6 +141,8 @@ class LevyraStringsTest {
             assertTrue(strings.reactiveAuraPresetPulse.isNotBlank())
             assertTrue(strings.reactiveAuraIntensity.isNotBlank())
             assertTrue(strings.reactiveAuraRecommended.isNotBlank())
+            assertTrue(strings.playerVolumeBar.isNotBlank())
+            assertTrue(strings.playerVolumeBarSubtitle.isNotBlank())
             assertTrue(strings.enterImmersive.isNotBlank())
             assertTrue(strings.exitImmersive.isNotBlank())
             assertTrue(strings.legalInformation.isNotBlank())
@@ -135,7 +153,7 @@ class LevyraStringsTest {
     fun reactiveAuraStringsLocalizedAcrossLanguages() {
         val english = LevyraStrings.forCode("en")
         val languages = LevyraStrings.all()
-        assertEquals(41, languages.size)
+        assertEquals(47, languages.size)
         languages.filter { it.code != "en" }.forEach { strings ->
             if (strings.code != "ro") {
                 assertFalse("Calm falls back to English for ${strings.code}", strings.reactiveAuraPresetCalm == english.reactiveAuraPresetCalm)
@@ -156,6 +174,14 @@ class LevyraStringsTest {
         assertEquals("Intensità", italian.reactiveAuraIntensity)
         assertEquals("Consigliato", italian.reactiveAuraRecommended)
 
+        languages.filter { it.code != "en" }.forEach { strings ->
+            assertFalse("Volume bar title falls back to English for ${strings.code}", strings.playerVolumeBar == english.playerVolumeBar)
+            assertFalse("Volume bar subtitle falls back to English for ${strings.code}", strings.playerVolumeBarSubtitle == english.playerVolumeBarSubtitle)
+        }
+        assertEquals("Volume bar", english.playerVolumeBar)
+        assertEquals("Barra del volume", italian.playerVolumeBar)
+        assertEquals("Mostrar o controle de volume abaixo dos controles", LevyraStrings.forCode("pt-BR").playerVolumeBarSubtitle)
+
         val japanese = LevyraStrings.forCode("ja")
         assertEquals("カーム", japanese.reactiveAuraPresetCalm)
         assertEquals("パルス", japanese.reactiveAuraPresetPulse)
@@ -175,7 +201,7 @@ class LevyraStringsTest {
     @Test
     fun regionAndScriptVariantsResolveToSupportedBundles() {
         assertEquals("nl", LevyraStrings.forCode("nl-NL").code)
-        assertEquals("pt", LevyraStrings.forCode("pt_BR").code)
+        assertEquals("pt-BR", LevyraStrings.forCode("pt_BR").code)
         assertEquals("uk", LevyraStrings.forCode("uk-UA").code)
         assertEquals("ja", LevyraStrings.forCode("ja-JP").code)
         assertEquals("ko", LevyraStrings.forCode("ko_KR").code)
@@ -327,7 +353,7 @@ class LevyraStringsTest {
             .map { it.groupValues[1] }
             .toSet()
 
-        assertEquals(75, expectedKeys.size)
+        assertEquals(76, expectedKeys.size)
 
         val localizedDirs = Files.list(resourceRoot).use { stream ->
             stream.filter { Files.isDirectory(it) }
@@ -354,7 +380,7 @@ class LevyraStringsTest {
         val resourceCodes = localizedDirs
             .map { LevyraLanguageCatalog.normalize(qualifierToTag(it.fileName.toString())) }
             .toSet()
-        val catalogCodes = LevyraLanguageCatalog.languages.map { it.code }.toSet()
+        val catalogCodes = LevyraLanguageCatalog.selectableLanguages.map { it.code }.toSet()
         assertEquals(catalogCodes - "en", resourceCodes)
 
         val localeConfig = resourceRoot.resolve("xml").resolve("locales_config.xml")
@@ -388,7 +414,7 @@ class LevyraStringsTest {
 
     @Test
     fun newlySelectableLocalesResolveWithoutFallingBackToEnglish() {
-        val codes = listOf("zh-Hant", "hu", "bg", "fi", "nb", "ca", "hr", "sk", "ms", "fa", "bn", "kk", "sr", "sq")
+        val codes = listOf("zh-Hant", "hu", "bg", "fi", "nb", "ca", "hr", "sk", "ms", "fa", "bn", "kk", "sr", "sq", "ur", "ta", "te", "mr", "gu")
         codes.forEach { code ->
             val strings = LevyraStrings.forCode(code)
             assertEquals(code, strings.code)
@@ -434,21 +460,12 @@ class LevyraStringsTest {
 
     @Test
     fun viewModelDoesNotStoreLocalizedArtistErrorCopy() {
-        val source = sequenceOf(
-            Path.of("app/src/main/java/com/luc4n3x/levyra/viewmodel/LevyraViewModel.kt"),
-            Path.of("src/main/java/com/luc4n3x/levyra/viewmodel/LevyraViewModel.kt")
-        ).firstOrNull(Files::exists) ?: error("LevyraViewModel.kt not found")
-
-        assertFalse(Files.readString(source).contains("Profilo artista non disponibile"))
+        assertFalse(viewModelPackageSource().contains("Profilo artista non disponibile"))
     }
 
     @Test
     fun viewModelDoesNotLeakReportedItalianRuntimeMessages() {
-        val source = sequenceOf(
-            Path.of("app/src/main/java/com/luc4n3x/levyra/viewmodel/LevyraViewModel.kt"),
-            Path.of("src/main/java/com/luc4n3x/levyra/viewmodel/LevyraViewModel.kt")
-        ).firstOrNull(Files::exists) ?: error("LevyraViewModel.kt not found")
-        val content = Files.readString(source)
+        val content = viewModelPackageSource()
 
         listOf(
             "Salvato in $",
@@ -457,7 +474,9 @@ class LevyraStringsTest {
         ).forEach { leaked ->
             assertFalse("Hardcoded runtime localization leak: $leaked", content.contains(leaked))
         }
-        assertTrue(LevyraStrings.forCode("en").formatOfflineExportSaved("Music/Levyra", "track.m4a", true).startsWith("Saved in Music/Levyra"))
+        assertTrue(LevyraStrings.forCode("en").formatOfflineExportSaved("track.m4a", true).startsWith("Saved for offline listening"))
+        assertTrue(LevyraStrings.forCode("en").formatOfflineExportSaved("track.m4a", true, "Music/Levyra").startsWith("Saved in Music/Levyra: "))
+        assertTrue(LevyraStrings.forCode("it").formatOfflineExportSaved("track.m4a", false, "Music/Levyra").startsWith("Salvato in Music/Levyra: "))
         assertEquals("Loading playlist", LevyraStrings.forCode("en").loadingSharedPlaylist)
         assertEquals("No results found for Levyra", LevyraStrings.forCode("en").formatNoSearchResults("Levyra"))
     }
@@ -479,17 +498,35 @@ class LevyraStringsTest {
         assertTrue(LevyraLanguageCatalog.isRtl("he-IL"))
         assertTrue(LevyraLanguageCatalog.isRtl("iw_IL"))
         assertTrue(LevyraLanguageCatalog.isRtl("fa-IR"))
+        assertTrue(LevyraLanguageCatalog.isRtl("ur-PK"))
+        assertFalse(LevyraLanguageCatalog.isRtl("ta-IN"))
         assertFalse(LevyraLanguageCatalog.isRtl("en-US"))
     }
 
     @Test
     fun rtlDynamicLatinTextUsesBidiIsolation() {
-        listOf("he", "ar", "fa").forEach { code ->
+        listOf("he", "ar", "fa", "ur").forEach { code ->
             val strings = LevyraStrings.forCode(code)
             assertTrue(strings.formatGreeting("Luca 96", 9).contains("\u2068Luca 96\u2069"))
             assertTrue(strings.formatArtists("The Weeknd").contains("\u2068The Weeknd\u2069"))
             assertTrue(strings.formatInstalledVersion("2.3.11").contains("\u20682.3.11\u2069"))
             assertTrue(strings.formatLatestVersionReady("2.3.11").contains("\u2068LEVYRA 2.3.11\u2069"))
+        }
+    }
+
+    @Test
+    fun southAsianRegionalTagsKeepTheirLanguageAndMusicMarket() {
+        for (tag in listOf("ur-PK", "ta-IN", "te-IN", "mr-IN", "gu-IN")) {
+            val (code, country) = tag.split('-')
+            val strings = LevyraStrings.forCode(tag)
+            val content = LevyraContentLocales.catalogLocale(tag)
+            assertEquals(code, strings.code)
+            assertEquals(code, content.hl)
+            assertEquals(country, content.gl)
+            assertEquals(country.lowercase(), content.chartRegionId)
+            assertTrue(content.queryForMood("drive").isNotBlank())
+            assertFalse(strings.formatTrackCount(2).endsWith(" tracks"))
+            assertFalse(strings.formatSearchResults(2).endsWith(" results"))
         }
     }
 
@@ -588,5 +625,15 @@ class LevyraStringsTest {
             "Troppe richieste a YouTube: attendi qualche secondo",
             italian.localizeUserError("HTTP 429", youtubePlayback = true)
         )
+    }
+
+    private fun viewModelPackageSource(): String {
+        val directory = sequenceOf(
+            Path.of("app/src/main/java/com/luc4n3x/levyra/viewmodel"),
+            Path.of("src/main/java/com/luc4n3x/levyra/viewmodel")
+        ).firstOrNull(Files::isDirectory) ?: error("viewmodel package not found")
+        return Files.newDirectoryStream(directory, "*.kt").use { files ->
+            files.sorted().joinToString("\n") { Files.readString(it) }
+        }
     }
 }

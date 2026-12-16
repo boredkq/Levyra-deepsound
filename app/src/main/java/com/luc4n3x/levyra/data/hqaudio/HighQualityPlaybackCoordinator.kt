@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.data.hqaudio
 
+import com.luc4n3x.levyra.data.isPlaceholderTrackAlbum
 import com.luc4n3x.levyra.data.MusicVideoTitle
 import com.luc4n3x.levyra.data.PlaybackSourceIdentity
 import com.luc4n3x.levyra.data.runCatchingPreservingCancellation
@@ -11,8 +12,13 @@ import com.luc4n3x.levyra.domain.PlaybackStreamKind
 import com.luc4n3x.levyra.domain.PlaybackStreamProvenance
 import com.luc4n3x.levyra.domain.ResolvedPlaybackManifest
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.player.PlaybackStartTimeline
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.selects.select
@@ -21,6 +27,10 @@ class HighQualityPlaybackCoordinator(
     private val resolver: HighQualityAudioResolver,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
+    var qobuzEnabled: Boolean
+        get() = resolver.qobuzEnabled
+        set(value) { resolver.qobuzEnabled = value }
+
     var mode: HighQualityAudioMode
         get() = resolver.mode
         set(value) {
@@ -28,27 +38,55 @@ class HighQualityPlaybackCoordinator(
         }
 
     fun queryFor(track: Track, isVideoMode: Boolean, audioQuality: String): AlternativeTrackQuery? {
-        if (!resolver.mode.enabled || isVideoMode) return null
+        if (!resolver.mode.enabled) return null
+        return eligibleQueryFor(track, isVideoMode, audioQuality)
+    }
+
+    fun canRescueUnavailableNormal(track: Track, isVideoMode: Boolean, audioQuality: String): Boolean =
+        !resolver.mode.enabled && (eligibleQueryFor(track, isVideoMode, audioQuality)?.durationMs ?: 0L) > 0L
+
+    suspend fun rescueUnavailableNormal(
+        track: Track,
+        isVideoMode: Boolean,
+        audioQuality: String,
+        provenance: () -> PlaybackStreamProvenance
+    ): Track? {
+        if (resolver.mode.enabled) return null
+        val query = eligibleQueryFor(track, isVideoMode, audioQuality)?.takeIf { it.durationMs > 0L } ?: return null
+        val result = resolver.resolveRescue(identityKey(track), query)
+        if (result !is HighQualityResolution.Selected) {
+            if (result is HighQualityResolution.Fallback) HighQualityAudioDiagnostics.fallback(result.reason, result.detail, track.title)
+            return null
+        }
+        HighQualityAudioDiagnostics.selected(result.stream, result.evaluation, 0L)
+        return applyStream(track, null, result, provenance())
+    }
+
+    private fun eligibleQueryFor(track: Track, isVideoMode: Boolean, audioQuality: String): AlternativeTrackQuery? {
+        if (isVideoMode) return null
         if (hasPreferredAlternative(track)) return null
         if (audioQuality.equals(DATA_SAVER_AUDIO_QUALITY, ignoreCase = true)) return null
         if (isLocalTrack(track)) return null
         if (track.title.isBlank() || track.artist.isBlank()) return null
         val recording = MusicVideoTitle.recordingFor(track)
+        val queryAlbum = track.album.takeUnless(::isPlaceholderTrackAlbum).orEmpty()
         return AlternativeTrackQuery(
             title = recording.title,
             artist = recording.artist,
-            album = track.album,
+            album = queryAlbum,
             durationMs = track.durationMs.coerceAtLeast(0L),
-            explicit = if (track.explicit) true else null,
+            explicit = track.explicit.takeIf { it || track.metadataProvider.equals("spotify", ignoreCase = true) },
             isrc = track.isrc,
+            musicVideo = !track.videoType.equals(AUDIO_TRACK_VIDEO, ignoreCase = true),
             alternateReading = recording.alternate?.let { alternate ->
                 AlternativeTrackQuery(
                     title = alternate.title,
                     artist = alternate.artist,
-                    album = track.album,
+                    album = queryAlbum,
                     durationMs = track.durationMs.coerceAtLeast(0L),
-                    explicit = if (track.explicit) true else null,
-                    isrc = track.isrc
+                    explicit = track.explicit.takeIf { it || track.metadataProvider.equals("spotify", ignoreCase = true) },
+                    isrc = track.isrc,
+                    musicVideo = !track.videoType.equals(AUDIO_TRACK_VIDEO, ignoreCase = true)
                 )
             }
         )
@@ -60,10 +98,45 @@ class HighQualityPlaybackCoordinator(
         provenance: () -> PlaybackStreamProvenance,
         resolveNormal: suspend () -> Track
     ): Track {
+        val normalScope = CoroutineScope(currentCoroutineContext().minusKey(Job) + Job())
+        val normalTask = normalScope.async(start = CoroutineStart.LAZY) {
+            runCatchingPreservingCancellation { resolveNormal() }
+        }
+        try {
+            return resolveRacingNormal(track, query, provenance, normalTask)
+        } finally {
+            normalScope.cancel()
+        }
+    }
+
+    private suspend fun awaitUpfront(
+        pending: Deferred<HighQualityResolution>,
+        normalTask: Deferred<Result<Track>>
+    ): HighQualityResolution {
+        val graceMs = minOf(AUTOMATIC_GRACE_MS, waitBudgetMs(resolver.mode, 0L, true))
+        val headStartMs = minOf(graceMs, NORMAL_HEAD_START_MS)
+        val first = resolver.await(pending, headStartMs)
+        return when {
+            pending.isCompleted -> resolver.await(pending, 0L)
+            graceMs <= headStartMs -> first
+            else -> {
+                PlaybackStartTimeline.shared.mark("hq.normal.early")
+                normalTask.start()
+                resolver.await(pending, graceMs - headStartMs)
+            }
+        }
+    }
+
+    private suspend fun resolveRacingNormal(
+        track: Track,
+        query: AlternativeTrackQuery,
+        provenance: () -> PlaybackStreamProvenance,
+        normalTask: Deferred<Result<Track>>
+    ): Track {
         val startedAt = clock()
         val background = currentCoroutineContext()[HighQualityBackgroundLookup] != null
         val upfront = query.takeIf { it.durationMs > 0L }?.let { resolver.begin(identityKey(track), it, background) }
-        val initialResolution = upfront?.let { resolver.await(it, minOf(AUTOMATIC_GRACE_MS, waitBudgetMs(resolver.mode, 0L, true))) }
+        val initialResolution = upfront?.let { awaitUpfront(it, normalTask) }
         if (initialResolution is HighQualityResolution.Selected &&
             (initialResolution.stream.tier == AudioQualityTier.KBPS_320 || initialResolution.stream.tier.lossless) &&
             acceptsStream(initialResolution.stream, null, true)
@@ -71,10 +144,10 @@ class HighQualityPlaybackCoordinator(
             HighQualityAudioDiagnostics.selected(initialResolution.stream, initialResolution.evaluation, clock() - startedAt)
             return applyStream(track, null, initialResolution, provenance())
         }
-        val normal = if (resolver.mode.lossless && upfront != null) {
-            resolveNormalOrReadyAlternative(track, upfront, startedAt, provenance, resolveNormal)
+        val normal = if (upfront != null) {
+            resolveNormalOrReadyAlternative(track, upfront, startedAt, provenance, normalTask)
         } else {
-            runCatchingPreservingCancellation { resolveNormal() }
+            normalTask.await()
         }
         val normalTrack = normal.getOrNull()
         if (normalTrack != null && hasPreferredAlternative(normalTrack)) return normalTrack
@@ -83,7 +156,8 @@ class HighQualityPlaybackCoordinator(
                 resolver.begin(
                     identityKey(track),
                     query.copy(durationMs = verified, alternateReading = query.alternateReading?.copy(durationMs = verified)),
-                    background
+                    background,
+                    playbackWaitMs = waitBudgetMs(resolver.mode, clock() - startedAt, normalAvailable = true)
                 )
             }
             ?: return normal.getOrThrow()
@@ -112,9 +186,9 @@ class HighQualityPlaybackCoordinator(
         pending: Deferred<HighQualityResolution>,
         startedAt: Long,
         provenance: () -> PlaybackStreamProvenance,
-        resolveNormal: suspend () -> Track
+        normal: Deferred<Result<Track>>
     ): Result<Track> = coroutineScope {
-        val normal = async { runCatchingPreservingCancellation { resolveNormal() } }
+        normal.start()
         val alternative = async { resolver.await(pending, HighQualityAudioResolver.LOOKUP_BUDGET_MS) }
         try {
             select {
@@ -182,6 +256,7 @@ class HighQualityPlaybackCoordinator(
         if (query.durationMs <= 0L) return null
         val result = resolver.resolveLossy(identityKey(track), query)
         if (result !is HighQualityResolution.Selected || result.stream.tier.lossless) return null
+        if (!result.stream.offlineAllowed) return null
         if (result.stream.codec != MP4_AAC_CODEC || result.stream.mimeType != MP4_AUDIO_MIME_TYPE) return null
         return applyStream(track, null, result, provenance())
     }
@@ -194,10 +269,11 @@ class HighQualityPlaybackCoordinator(
     private fun hasPreferredAlternative(track: Track?): Boolean {
         val manifest = track?.playbackManifest ?: return false
         if (manifest.alternativeSource == null) return false
+        if (manifest.alternativeSource.providerId == "qobuz" && !resolver.qobuzEnabled) return false
         return !resolver.mode.lossless || manifest.streams.any {
             it.selected && it.url == manifest.selectedAudioUrl &&
                 (it.mimeType == ProviderStreamValidator.FLAC_MIME_TYPE ||
-                    (it.codec == "flac" && it.deliveryMethod == PlaybackDeliveryMethod.DASH))
+                    (it.codec == "flac" && it.deliveryMethod == PlaybackDeliveryMethod.DASH && it.isFresh(clock(), 0L)))
         }
     }
 
@@ -257,7 +333,8 @@ class HighQualityPlaybackCoordinator(
                 providerTrackId = stream.providerTrackId,
                 bitrateKbps = stream.displayKbps,
                 verdict = selection.evaluation.verdict,
-                confidence = selection.evaluation.confidence
+                confidence = selection.evaluation.confidence,
+                offlineAllowed = stream.offlineAllowed
             )
         )
         return base.copy(
@@ -305,9 +382,11 @@ class HighQualityPlaybackCoordinator(
 
     companion object {
         const val DOWNLOAD_LOOKUP_BUDGET_MS = 35_000L
+        private const val AUDIO_TRACK_VIDEO = "MUSIC_VIDEO_TYPE_ATV"
         const val DOWNLOAD_LANE_BUDGET_MS = 30_000L
         const val AUTOMATIC_WAIT_MS = 2_500L
         const val AUTOMATIC_GRACE_MS = 1_200L
+        const val NORMAL_HEAD_START_MS = 450L
         const val PREFER_320_WAIT_MS = 8_500L
         const val SOURCE_LABEL = "Levyra HQ"
         private const val DATA_SAVER_AUDIO_QUALITY = "Low"

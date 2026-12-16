@@ -1,5 +1,6 @@
 .gradle/
 build/
+.cxx/
 local.properties
 *.keystore
 *.jks
@@ -27,6 +28,12 @@ skills-lock.json
 # Local build diagnostics
 /[Bb]uild log.txt
 /.report/
+
+# Local Superpowers planning artifacts
+/docs/superpowers/
+
+# Crowdin screenshot captures
+/.crowdin/
 
 # macOS test app build artifacts
 desktop/macos-test/dist/

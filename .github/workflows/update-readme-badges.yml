@@ -11,7 +11,7 @@ on:
       - edited
       - deleted
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "17 5 * * *"
   push:
     branches:
       - main
@@ -19,8 +19,7 @@ on:
       - README.md
       - scripts/update-readme-badges.mjs
       - scripts/update-translation-pulse.mjs
-      - app/src/main/res/values/strings.xml
-      - app/src/main/res/values-*/strings.xml
+      - l10n/**
       - app/src/main/res/xml/locales_config.xml
       - .github/workflows/update-readme-badges.yml
 
@@ -56,6 +55,10 @@ jobs:
             docs/assets/levyra-downloads-light.svg
             docs/assets/levyra-license-light.svg
             docs/assets/levyra-stars-light.svg
+            docs/assets/levyra-wiki.svg
+            docs/assets/levyra-wiki-light.svg
+            docs/assets/levyra-wiki-mobile.svg
+            docs/assets/levyra-wiki-mobile-light.svg
             docs/assets/levyra-release-mobile.svg
             docs/assets/levyra-downloads-mobile.svg
             docs/assets/levyra-license-mobile.svg

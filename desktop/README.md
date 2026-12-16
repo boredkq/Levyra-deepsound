@@ -1,8 +1,8 @@
 # Levyra Desktop
 
-Levyra's desktop client for Windows, written in Kotlin with Compose Multiplatform.
+Levyra's shared desktop client for Windows and Linux, written in Kotlin with Compose Multiplatform.
 
-It shares the Android project's YouTube extractor (`third_party/LevyraExtractor`), reuses the same localization catalog, and plays audio through libvlc.
+It shares the Android project's YouTube extractor (`providers/youtube/extractor`), reuses the same localization catalog, and plays audio through libvlc.
 
 ## Features
 
@@ -17,6 +17,9 @@ It shares the Android project's YouTube extractor (`third_party/LevyraExtractor`
 - Synced lyrics from LRCLIB, with the current line highlighted during playback
 - Queue with shuffle and repeat, plus automatic radio when the queue ends
 - Next-track preloading that resolves the upcoming stream before the current track ends
+- Android's default preference for matched JioSaavn 320 kbps audio, with bounded lookup and YouTube fallback
+- Optional lossless playback through the active Tidal and Kuwo providers, including original FLAC downloads
+- Editorial charts, Fresh Currents, genre collections, and a listening-based For You shelf
 - Playback speed between 0.75x and 2x, applied to the current track and kept across sessions
 - Sleep timer with presets or end-of-track mode, with the remaining time shown in the player
 - System-wide media keys on Windows, so playback stays controllable from the tray or the background
@@ -68,6 +71,8 @@ The download engine:
 
 Incomplete downloads remain available for resuming after the app is closed or restarted. Completed files can be played without resolving the online stream again.
 
+Matched high-quality downloads retain their original audio format and source quality. FLAC files are checked for valid STREAMINFO and matching duration before finalization. Tidal DASH downloads assemble the original FLAC frames using the Android exporter; an interrupted DASH assembly restarts, while progressive files resume from validated byte ranges. Expired sources are resolved again once before a failure is reported.
+
 ## Mini Player and Desktop Lifecycle
 
 The mini player is a separate always-on-top window. It shares the main player's state in real time, remembers its position and size, and supports:
@@ -97,28 +102,11 @@ Direct YouTube, YouTube Music, and `youtu.be` URLs are also accepted. When Levyr
 
 ## Windows Updates
 
-Android and Desktop use completely separate versioning.
+Android, Windows, and Linux read `levyraVersionName` in the root `gradle.properties`. Each GitHub release tagged `v<version>` hosts the APK and Desktop packages.
 
-The Windows version is changed only in:
+Levyra checks shared release tags and recognizes legacy Desktop release tags. When a newer version is available, Levyra:
 
-```properties
-# desktop/version.properties
-levyraDesktopVersion=1.1.0
-```
-
-The Android `levyraVersionName` value in the root `gradle.properties` file does not control, trigger, or publish the Desktop build.
-
-Windows releases use independent tags:
-
-```text
-desktop-v1.0.0
-desktop-v1.0.1
-desktop-v1.1.0
-```
-
-The app checks only releases whose tag starts with `desktop-v`. When a newer version is available, Levyra:
-
-1. displays a translated update notification;
+1. opens the same animated release screen as Android, adapted for a desktop window;
 2. downloads the correct Windows MSI;
 3. verifies the `.sha256` file published with the installer;
 4. closes the app;
@@ -131,14 +119,14 @@ Desktop releases are created with `--latest=false`, so the Android release remai
 
 ## Languages
 
-The desktop version compiles the same localization catalog used by the Android APK. Twenty-six languages are supported:
+The desktop version compiles the same `l10n/app` translations used by the Android APK, plus `l10n/desktop` for the Windows and Linux only labels. All 47 selectable languages are supported:
 
 - English
 - Italiano
 - Español
 - Français
 - Deutsch
-- Português
+- Português (Portugal)
 - Nederlands
 - Polski
 - Română
@@ -159,8 +147,29 @@ The desktop version compiles the same localization catalog used by the Android A
 - ไทย
 - Filipino
 - עברית
+- Suomi
+- Eesti
+- Português (Brasil)
+- 繁體中文
+- Magyar
+- Български
+- Norsk bokmål
+- Català
+- বাংলা
+- Қазақша
+- Српски
+- Shqip
+- Hrvatski
+- Slovenčina
+- Bahasa Melayu
+- فارسی
+- اردو
+- தமிழ்
+- తెలుగు
+- मराठी
+- ગુજરાતી
 
-Arabic and Hebrew enable RTL layout in both onboarding and the entire desktop interface.
+Arabic, Hebrew, Persian, and Urdu enable RTL layout in both onboarding and the entire desktop interface. Traditional Chinese and Brazilian Portuguese retain their regional language tags.
 
 ## Requirements
 
@@ -171,13 +180,12 @@ Arabic and Hebrew enable RTL layout in both onboarding and the entire desktop in
 | VLC | 64-bit 3.0.x, or a libvlc runtime bundled with the app |
 | WiX Toolset | 3.14, required only to generate `.msi` and `.exe` packages |
 
-The Desktop build is independent from Android. The `desktop/` directory has its own `settings.gradle.kts`, dependency catalog, Gradle wrapper, and version file.
+The Desktop build is independent from Android. The `desktop/` directory has its own `settings.gradle.kts`, dependency catalog, and Gradle wrapper. The shared version is in the root `gradle.properties`.
 
 ## Project Structure
 
 ```text
 desktop/
-  version.properties
   core/      models, YouTube extractor, stream resolution, downloads, and persistence
   player/    audio-player abstraction, libvlc implementation, and playback queue
   app/       Compose UI, onboarding, Library, lifecycle, updates, and Windows packaging
@@ -208,9 +216,9 @@ cd desktop
 ./gradlew packageReleaseExe
 ```
 
-Artifacts are generated in `app/build/compose/binaries/main-release/`. The workflow automatically reads `levyraDesktopVersion` from `desktop/version.properties`.
+Artifacts are generated in `app/build/compose/binaries/main-release/`. The workflow reads `levyraVersionName` from the root `gradle.properties`.
 
-After a merge into `main`, the MSI, EXE, portable ZIP, and SHA-256 checksums are published to the independent `desktop-v<version>` release. Android `v<version>` releases remain separate and are never modified by the Desktop workflow. Pull requests generate only temporary workflow artifacts.
+After the APK release succeeds and its published checksums are verified, the Windows and Linux workflows package the same commit and attach their downloads to the APK release. Windows includes the MSI, EXE, portable ZIP, and SHA-256 checksums. Linux includes the DEB, RPM, portable archive, and SHA-256 checksums. Pull requests generate temporary workflow artifacts.
 
 ## VLC Runtime
 
@@ -224,6 +232,10 @@ When playback starts, Levyra looks for libvlc in this order:
 To distribute Levyra without requiring users to install VLC, copy `libvlc.dll`, `libvlccore.dll`, and the `plugins` directory from a 64-bit VLC installation into `desktop/app/resources/windows-x64/vlc/` before packaging.
 
 For online YouTube playback, the extractor still resolves the signed audio URL, but VLC reads it through a tokenized loopback session bound to `127.0.0.1`. The player bridge fetches the upstream stream in bounded byte ranges and forwards seek/range responses without buffering the whole track. Local files, offline downloads, and non-YouTube URLs bypass the bridge.
+
+The YouTube resolver first uses the active Android VisionOS client identity and an anonymous visitor session, then falls back to LevyraExtractor. Bridge failures reach the playback controller even when VLC remains in a playing state with a stalled clock. Recovery preserves the current position and cannot replace a newer track or override a user pause.
+
+High-quality matching, provider priority, validation, and provider implementations compile from the Android source tree. The Desktop build adapts the JVM transport, logging, mapping-storage boundary, and file URI handling, and adds targeted stream-cache eviction for URL refreshes without quarantining the accepted match. It does not modify APK sources. Source mappings currently persist only for the running Desktop session.
 
 ## Local Data
 
@@ -270,6 +282,48 @@ The Desktop lifecycle hardening used the GPL-3.0 SimpMusic project as an archite
 
 ## Design Constraints
 
-The interface preserves the official Levyra icon, localized onboarding, country menus with real flags and native country names, RTL layout for Arabic and Hebrew, the integrated Library, and a closable player.
+The interface preserves the official Levyra icon, localized onboarding, country menus with real flags and native country names, RTL layout for Arabic, Hebrew, Persian, and Urdu, the integrated Library, and a closable player.
 
 It does not introduce manual country-code fields. Every string shared with the Android APK keeps coming from the shared localization catalog; the Desktop module only owns the labels for features that exist on Windows alone (sleep timer, playback speed, global media keys, keyboard shortcuts), so no shared text can drift between the two clients.
+
+## Linux packages
+
+Linux x64 uses the same application, UI, translations and playback owners as Windows.
+Build on Linux with JDK 21, libVLC and the DEB/RPM packaging tools:
+
+```bash
+sudo apt install libvlc5 vlc-plugin-base rpm fakeroot
+cd desktop
+./gradlew assemble check
+./gradlew createReleaseDistributable packageReleaseDeb packageReleaseRpm
+cd ..
+python3 desktop/packaging/linux/prepare_assets.py
+```
+
+The DEB declares libVLC and codec-plugin dependencies. RPM and portable users must
+install VLC from their distribution before starting Levyra. Install the DEB with
+`sudo apt install ./desktop/build/linux-assets/LEVYRA-Linux-*-x64.deb`.
+Portable archives include Java; extract and run `Levyra/bin/Levyra`.
+All three packages and SHA-256 sidecars are uploaded by `desktop-linux.yml`.
+This workflow builds artifacts and does not publish a release.
+
+Linux data lives in `$XDG_DATA_HOME/Levyra`, defaulting to
+`~/.local/share/Levyra`. Copying an existing library preserves its schema;
+local-file and offline paths must refer to files on the Linux machine.
+MPRIS exposes the same playback session to desktop media controls, including
+metadata, volume, speed, shuffle, repeat, seek, pause, skip, raise and quit.
+It is unavailable when the graphical session has no D-Bus session bus.
+The `levyra://` handler is registered per user on first packaged launch.
+The app exits normally on close when the desktop has no supported system tray.
+GNOME may require a tray extension for background tray controls.
+
+Update checks select the distribution's DEB or RPM and only
+shared `v<version>` releases or legacy Linux tags, verify SHA-256, then open the verified file
+in the system package manager. They never start a Windows installer on Linux.
+Other distributions use the portable archive and manual updates.
+
+The Linux CI runs native libVLC tests and rendered UI previews, installs the real
+DEB, and checks the installed app through MPRIS: local WAV playback, seek,
+pause/resume, track switching, second launch, exit and reopening. Real GNOME/KDE
+Wayland, tray extensions, hardware media keys and RPM installation still need
+desktop-session acceptance checks.

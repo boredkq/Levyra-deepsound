@@ -1,842 +1,933 @@
 package com.luc4n3x.levyra.desktop.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.luc4n3x.levyra.desktop.app.ui.components.LocalHomeSectionHeader
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luc4n3x.levyra.desktop.app.state.DiscoverUiState
+import com.luc4n3x.levyra.desktop.app.state.SoundtrackUiState
+import com.luc4n3x.levyra.desktop.app.state.soundtrackPrimaryArtist
+import com.luc4n3x.levyra.desktop.app.ui.components.CookieShape
+import com.luc4n3x.levyra.desktop.app.ui.components.SunnyShape
+import com.luc4n3x.levyra.desktop.app.ui.components.levyraMarquee
+import com.luc4n3x.levyra.desktop.app.ui.components.CollectionCard
 import com.luc4n3x.levyra.desktop.app.ui.components.Artwork
-import com.luc4n3x.levyra.desktop.app.ui.components.SectionHeader
+import com.luc4n3x.levyra.desktop.app.ui.components.collectIsHoveredOrFocusedAsState
+import com.luc4n3x.levyra.desktop.app.ui.components.hoverLift
+import com.luc4n3x.levyra.desktop.app.ui.components.animateHoverLift
+import com.luc4n3x.levyra.desktop.app.ui.components.ExpressiveSectionHeader
 import com.luc4n3x.levyra.desktop.app.ui.components.ScrollableColumn
+import com.luc4n3x.levyra.desktop.app.ui.components.SectionPlayButton
+import com.luc4n3x.levyra.desktop.app.ui.components.SectionShowAll
+import com.luc4n3x.levyra.desktop.app.ui.components.SectionTints
+import com.luc4n3x.levyra.desktop.app.ui.components.ShelfRow
 import com.luc4n3x.levyra.desktop.app.ui.components.TrackActions
-import com.luc4n3x.levyra.desktop.app.ui.components.hoverScale
-import com.luc4n3x.levyra.desktop.app.ui.components.tracksTextInputFocus
+import com.luc4n3x.levyra.desktop.app.ui.components.TrackRow
+import com.luc4n3x.levyra.desktop.app.ui.components.horizontalShelfBleed
+import com.luc4n3x.levyra.desktop.app.ui.components.levyraLogoPainter
+import androidx.compose.foundation.lazy.LazyListScope
+import com.luc4n3x.levyra.ui.i18n.HomeSectionSubtitles
+import com.luc4n3x.levyra.desktop.app.state.DailyPick
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
 import com.luc4n3x.levyra.desktop.app.ui.icons.LevyraIcons
+import com.luc4n3x.levyra.desktop.app.ui.theme.ArtworkPalette
 import com.luc4n3x.levyra.desktop.app.ui.theme.LevyraBrand
-import com.luc4n3x.levyra.desktop.app.ui.theme.LocalAccentColor
+import com.luc4n3x.levyra.desktop.core.catalog.artistCreditMatches
 import com.luc4n3x.levyra.desktop.core.model.Track
 import com.luc4n3x.levyra.desktop.core.storage.LibraryData
-import com.luc4n3x.levyra.desktop.core.storage.LocalPlaylist
+import com.luc4n3x.levyra.ui.i18n.LevyraMonoHomeStrings
+import com.luc4n3x.levyra.ui.i18n.LevyraYouTubeMusicSkinStrings
+import com.luc4n3x.levyra.ui.i18n.discoveryCopy
+import com.luc4n3x.levyra.ui.i18n.exploreLocalizationEntries
+import com.luc4n3x.levyra.ui.i18n.genreChartCopy
+import com.luc4n3x.levyra.ui.i18n.homeSectionSubtitles
+import com.luc4n3x.levyra.ui.i18n.homeTrendingVideoShelfTitle
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.random.Random
+import com.luc4n3x.levyra.ui.i18n.speedDialCopy
+import com.luc4n3x.levyra.ui.i18n.LevyraStrings as SharedStrings
 
 @Composable
 fun HomeScreen(
     library: LibraryData,
     discover: DiscoverUiState,
+    soundtrack: SoundtrackUiState,
+    artistPortraits: Map<String, String>,
+    artistListeners: Map<String, Long>,
+    onRequestListeners: (List<String>) -> Unit,
+    feed: com.luc4n3x.levyra.desktop.app.state.HomeFeedState,
     currentTrack: Track?,
+    isPlaying: Boolean,
+    displayName: String,
     actions: TrackActions,
-    onOpenSearch: () -> Unit,
+    onTogglePlayback: () -> Unit,
+    onRequestPortraits: (List<String>) -> Unit,
+    onOpenArtist: (String) -> Unit,
     onOpenDiscover: () -> Unit,
+    onOpenMoods: () -> Unit,
+    onOpenCuratedAll: () -> Unit,
+    onOpenPodcast: () -> Unit,
     onOpenNewReleases: () -> Unit,
-    onPlayMix: (List<Track>) -> Unit,
-    onOpenPlaylist: (String) -> Unit,
-    onCreatePlaylist: (String) -> Unit,
-    onImportUrl: (String) -> Unit,
-    onClearHistory: () -> Unit,
+    discoveryDeck: com.luc4n3x.levyra.desktop.app.state.DiscoveryDeckState,
+    onOpenForYou: () -> Unit,
+    onOpenCollection: (com.luc4n3x.levyra.desktop.core.model.CollectionRef) -> Unit,
+    onOpenTracks: (com.luc4n3x.levyra.desktop.core.model.CollectionRef, List<Track>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val accent = LocalAccentColor.current
-    var newPlaylistName by remember { mutableStateOf("") }
-    var importUrl by remember { mutableStateOf("") }
+    val code = strings.languageCode
+    val shared = remember(code) { SharedStrings.forCode(code) }
+    val subtitles = remember(code) { homeSectionSubtitles(code) }
 
     val historyTracks = remember(library.history) {
-        library.history
-            .sortedByDescending { it.playedAt }
-            .map { it.track }
-            .distinctBy(::trackIdentity)
+        library.history.sortedByDescending { it.playedAt }.map { it.track }.distinctBy(::trackIdentity)
     }
-    val orbitTracks = remember(currentTrack, historyTracks, library.favorites, discover.tracks) {
-        buildList {
-            currentTrack?.let(::add)
-            addAll(historyTracks)
-            addAll(library.favorites)
-            addAll(discover.tracks)
-        }
-            .asSequence()
+    val excluded = library.excludedArtists.values
+    val suggestedTracks = remember(discover.tracks, library.excludedArtists) {
+        discover.tracks.filterNot { track -> excluded.any { artistCreditMatches(track.artist, it) } }
+    }
+    val knownIds = remember(library.history, library.favorites) {
+        (library.history.map { it.track.id } + library.favorites.map { it.id }).toHashSet()
+    }
+    val orbitTracks = remember(currentTrack, historyTracks, library.favorites, suggestedTracks) {
+        (listOfNotNull(currentTrack) + historyTracks + library.favorites + suggestedTracks)
             .filter { it.title.isNotBlank() && it.artist.isNotBlank() }
             .distinctBy(::trackIdentity)
             .take(ORBIT_LIMIT)
-            .toList()
     }
-    val mixTracks = remember(library.favorites, historyTracks, discover.tracks, orbitTracks) {
-        (orbitTracks + library.favorites + historyTracks + discover.tracks.take(20))
+    val quickPicks = remember(library.favorites, historyTracks, suggestedTracks, orbitTracks) {
+        (orbitTracks + library.favorites + historyTracks + suggestedTracks.take(20)).distinctBy(::trackIdentity).take(QUICK_PICKS_LIMIT)
+    }
+    val dailyFallback = remember(discover.genres, knownIds, library.excludedArtists) {
+        discover.genres.flatMap { it.tracks }
+            .filterNot { track -> track.id in knownIds || excluded.any { artistCreditMatches(track.artist, it) } }
             .distinctBy(::trackIdentity)
+            .shuffled(Random(LocalDate.now().toEpochDay()))
+            .take(DAILY_LIMIT)
     }
-    val featuredQueue = orbitTracks.ifEmpty { historyTracks.ifEmpty { discover.tracks } }
-    val featured = featuredQueue.firstOrNull()
+    val dailyPicks = remember(feed.daily, dailyFallback, library.excludedArtists) {
+        feed.daily.filterNot { pick -> excluded.any { artistCreditMatches(pick.track.artist, it) || artistCreditMatches(pick.seed.artist, it) } }.ifEmpty { dailyFallback.map { DailyPick(it, it) } }
+    }
+    val dailyTracks = remember(dailyPicks) { dailyPicks.map { it.track } }
+    val trendingArtists = remember(suggestedTracks) {
+        suggestedTracks.map { soundtrackPrimaryArtist(it.artist) }
+            .filter(String::isNotBlank)
+            .distinctBy { it.lowercase() }
+            .take(ARTIST_LIMIT)
+    }
+    LaunchedEffect(trendingArtists) {
+        if (trendingArtists.isNotEmpty()) {
+            onRequestPortraits(trendingArtists)
+            onRequestListeners(trendingArtists)
+        }
+    }
 
+    val homeListState = rememberLazyListState()
+    CompositionLocalProvider(LocalHomeSectionHeader provides true) {
     ScrollableColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 30.dp, vertical = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        modifier = modifier.fillMaxWidth().then(homePageGlow()),
+        contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(HomeSectionStride),
+        state = homeListState
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = strings.homeGreeting,
-                    style = MaterialTheme.typography.displaySmall
-                )
-                Text(
-                    text = strings.homeSubtitle,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        item(key = HOME_HERO_KEY) {
+            Box(Modifier.heroScrollAway(homeListState, HOME_HERO_KEY)) {
+                HomeSoundtrack(
+                    soundtrack, quickPicks, library.excludedArtists, currentTrack, isPlaying, displayName,
+                    actions, onTogglePlayback, onOpenMoods, onOpenPodcast
                 )
             }
         }
 
-        item {
-            SearchLauncher(
-                label = strings.homeSearchHint,
-                onClick = onOpenSearch
-            )
-        }
-
-        item {
-            FeaturedPanel(
-                track = featured,
-                accent = accent,
-                playLabel = strings.playAll,
-                discoverLabel = strings.navDiscover,
-                emptyTitle = strings.homeEmptyTitle,
-                emptyBody = strings.homeEmptyBody,
-                onPlay = {
-                    if (featuredQueue.isNotEmpty()) {
-                        actions.onPlay(featuredQueue, 0)
-                    } else {
-                        onOpenSearch()
-                    }
-                },
-                onDiscover = onOpenDiscover
-            )
-        }
-
-        item {
-            SectionHeader(title = strings.homeQuickAccess)
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                QuickAccessCard(
-                    icon = LevyraIcons.Shuffle,
-                    title = strings.homeMix,
-                    subtitle = strings.homeMixBody,
-                    tint = LevyraBrand.violet,
-                    enabled = mixTracks.isNotEmpty(),
-                    onClick = { onPlayMix(mixTracks) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickAccessCard(
-                    icon = LevyraIcons.HeartFilled,
-                    title = strings.homeFavorites,
-                    subtitle = if (library.favorites.isEmpty()) {
-                        strings.homeFavoritesBody
-                    } else {
-                        "${library.favorites.size} ${strings.playlistTracks}"
-                    },
-                    tint = accent,
-                    enabled = library.favorites.isNotEmpty(),
-                    onClick = { actions.onPlay(library.favorites, 0) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickAccessCard(
-                    icon = LevyraIcons.Disc,
-                    title = strings.homeNewReleases,
-                    subtitle = strings.homeNewReleasesBody,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    enabled = true,
-                    onClick = onOpenNewReleases,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickAccessCard(
-                    icon = LevyraIcons.Chart,
-                    title = strings.homeTop50,
-                    subtitle = strings.homeTop50Body,
-                    tint = accent,
-                    enabled = true,
-                    onClick = onOpenDiscover,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        if (orbitTracks.isNotEmpty()) {
-            item {
-                PersonalOrbitPanel(
-                    tracks = orbitTracks,
-                    currentTrackId = currentTrack?.id.orEmpty(),
-                    accent = accent,
-                    title = strings.homeOrbitTitle,
-                    subtitle = strings.homeOrbitSubtitle,
-                    playLabel = strings.playAll,
-                    onPlayAll = { actions.onPlay(orbitTracks, 0) },
-                    onPlayTrack = { index -> actions.onPlay(orbitTracks, index) }
-                )
-            }
-        }
-
-        if (historyTracks.isNotEmpty()) {
-            item {
-                SectionHeader(title = strings.homeContinueListening) {
-                    TextButton(onClick = onClearHistory) {
-                        Text(strings.historyClear)
-                    }
-                }
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(historyTracks.take(14), key = { it.id }) { track ->
-                        val index = historyTracks.indexOfFirst { it.id == track.id }
-                        MusicCard(
-                            track = track,
-                            onClick = { actions.onPlay(historyTracks, index.coerceAtLeast(0)) }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (discover.tracks.isNotEmpty()) {
-            item {
-                SectionHeader(title = strings.homeTopTracks) {
-                    TextButton(onClick = onOpenDiscover) {
-                        Text(strings.homeSeeAll)
-                    }
-                }
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(discover.tracks.take(12), key = { it.id }) { track ->
-                        val index = discover.tracks.indexOfFirst { it.id == track.id }
-                        MusicCard(
-                            track = track,
-                            badge = (index + 1).toString(),
-                            onClick = { actions.onPlay(discover.tracks, index.coerceAtLeast(0)) }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (library.playlists.isNotEmpty()) {
-            item {
-                SectionHeader(title = strings.homePlaylists)
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(library.playlists, key = { it.id }) { playlist ->
-                        PlaylistTile(
-                            playlist = playlist,
-                            onClick = { onOpenPlaylist(playlist.id) }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (library.favorites.isNotEmpty()) {
-            item {
-                SectionHeader(title = strings.homeFavorites)
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(library.favorites.take(14), key = { it.id }) { track ->
-                        val index = library.favorites.indexOfFirst { it.id == track.id }
-                        MusicCard(
-                            track = track,
-                            onClick = { actions.onPlay(library.favorites, index.coerceAtLeast(0)) }
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            LibraryTools(
-                title = strings.homeLibraryTools,
-                body = strings.homeLibraryToolsBody,
-                playlistName = newPlaylistName,
-                playlistNameLabel = strings.playlistName,
-                playlistAction = strings.playlistCreate,
-                importUrl = importUrl,
-                importLabel = strings.importPlaylistHint,
-                importAction = strings.importAction,
-                onPlaylistNameChange = { newPlaylistName = it },
-                onCreatePlaylist = {
-                    onCreatePlaylist(newPlaylistName)
-                    newPlaylistName = ""
-                },
-                onImportUrlChange = { importUrl = it },
-                onImport = {
-                    onImportUrl(importUrl)
-                    importUrl = ""
-                }
-            )
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
-@Composable
-private fun SearchLauncher(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = LevyraIcons.Search,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(19.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun FeaturedPanel(
-    track: Track?,
-    accent: Color,
-    playLabel: String,
-    discoverLabel: String,
-    emptyTitle: String,
-    emptyBody: String,
-    onPlay: () -> Unit,
-    onDiscover: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(220.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        accent.copy(alpha = 0.15f),
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                )
-            )
-            .padding(24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(24.dp)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = track?.title ?: emptyTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = track?.displaySubtitle?.ifBlank { emptyBody } ?: emptyBody,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                modifier = Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(onClick = onPlay) {
-                    Icon(
-                        imageVector = LevyraIcons.Play,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(playLabel)
-                }
-                OutlinedButton(onClick = onDiscover) {
-                    Text(discoverLabel)
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier.size(172.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 18.dp
-        ) {
-            if (track != null) {
-                Artwork(
-                    url = track.artworkUrl,
-                    modifier = Modifier.size(172.dp),
-                    cornerRadius = 12.dp,
-                    iconSize = 38.dp
-                )
-            } else {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = LevyraIcons.Disc,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PersonalOrbitPanel(
-    tracks: List<Track>,
-    currentTrackId: String,
-    accent: Color,
-    title: String,
-    subtitle: String,
-    playLabel: String,
-    onPlayAll: () -> Unit,
-    onPlayTrack: (Int) -> Unit
-) {
-    val columns = tracks.chunked(2)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 0.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        accent.copy(alpha = 0.95f),
-                                        LevyraBrand.violet.copy(alpha = 0.7f)
-                                    )
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = LevyraIcons.Disc,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(23.dp)
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Button(onClick = onPlayAll) {
-                    Icon(
-                        imageVector = LevyraIcons.Play,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(playLabel)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                columns.forEachIndexed { columnIndex, columnTracks ->
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        columnTracks.forEachIndexed { rowIndex, track ->
-                            val index = columnIndex * 2 + rowIndex
-                            OrbitTrackTile(
-                                track = track,
-                                position = index + 1,
-                                isCurrent = track.id == currentTrackId,
-                                accent = accent,
-                                onClick = { onPlayTrack(index) }
-                            )
+        if (library.pinnedArtists.isNotEmpty()) {
+            item(key = "home-pinned-artists") {
+                Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                    ExpressiveSectionHeader(LevyraIcons.Disc, SectionTints.Lavender, shared.speedDialCopy().title)
+                    ShelfRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(library.pinnedArtists, key = { it.id }) { artist ->
+                            CollectionCard(artist, onClick = { onOpenCollection(artist) }, modifier = Modifier.width(152.dp))
                         }
                     }
                 }
             }
         }
+
+        if (orbitTracks.isNotEmpty()) {
+            item(key = "orbit") {
+                Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                    ExpressiveSectionHeader(LevyraIcons.Disc, SectionTints.Lavender, shared.personalOrbitTitle, subtitles.orbit)
+                    OrbitGrid(orbitTracks, onPlay = { index -> actions.onPlay(orbitTracks, index) })
+                }
+            }
+        }
+
+        item(key = "discovery") {
+            val copy = remember(code) { discoveryCopy(code) }
+            val music = remember(code) { com.luc4n3x.levyra.ui.i18n.smartMusicCopy(code) }
+            DiscoveryCard(
+                copy = copy,
+                music = music,
+                cards = discoveryDeck.teaser,
+                loading = discoveryDeck.status == com.luc4n3x.levyra.desktop.app.state.DiscoveryFeedStatus.Loading ||
+                    discoveryDeck.status == com.luc4n3x.levyra.desktop.app.state.DiscoveryFeedStatus.Idle,
+                onStart = onOpenForYou
+            )
+        }
+
+        if (feed.curatedShelves.isEmpty()) {
+            item(key = "curated-empty-shelf") {
+                val copy = remember(code) { LevyraMonoHomeStrings.forCode(code) }
+                ExpressiveSectionHeader(
+                    LevyraIcons.Playlist,
+                    SectionTints.Lavender,
+                    copy.mixedForYou,
+                    copy.rotationOverline
+                ) { SectionShowAll(shared.showAll, onOpenCuratedAll) }
+            }
+        }
+        feed.curatedShelves.forEachIndexed { index, shelf ->
+            item(key = "curated-$index-${shelf.title}") {
+                val copy = remember(code) { LevyraMonoHomeStrings.forCode(code) }
+                val curatedTitle = if (index == 0) copy.mixedForYou else shelf.title
+                Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                    ExpressiveSectionHeader(
+                        LevyraIcons.Playlist,
+                        SectionTints.Lavender,
+                        curatedTitle,
+                        if (index == 0) copy.rotationOverline else shelf.subtitle.ifBlank { subtitles.curatedPlaylists }
+                    ) { if (index == 0) SectionShowAll(shared.showAll, onOpenCuratedAll) }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val gap = 14.dp
+                        val cardWidth = ((maxWidth - gap * 6) / 7).coerceIn(136.dp, CuratedSize)
+                        ShelfRow(
+                            modifier = Modifier.horizontalShelfBleed(Gutter),
+                            contentPadding = PaddingValues(horizontal = Gutter),
+                            horizontalArrangement = Arrangement.spacedBy(gap)
+                        ) {
+                            items(shelf.playlists, key = { "curated-${it.id}" }) { playlist ->
+                                CuratedCard(playlist.title, playlist.subtitle, playlist.artworkUrl, Modifier.width(cardWidth)) {
+                                    onOpenCollection(playlist.toCollectionRef())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        dailyDiscovery(dailyPicks, dailyTracks, subtitles.dailyDiscover, actions)
+
+        if (quickPicks.isNotEmpty()) {
+            item(key = "quick") {
+                Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                    ExpressiveSectionHeader(LevyraIcons.Shuffle, SectionTints.Amber, shared.quickPicks, subtitles.quickPicks) {
+                        SectionPlayButton(strings.playAll) { actions.onPlay(quickPicks, 0) }
+                    }
+                    TrackColumns(quickPicks, actions, ranked = false)
+                }
+            }
+        }
+
+        homeCatalogSections(discover, feed, actions, artistPortraits, artistListeners, trendingArtists, code, strings, shared, subtitles, onOpenArtist, onOpenDiscover, onOpenNewReleases, onOpenTracks)
+    }
+    }
+}
+
+private const val HOME_HERO_KEY = "soundtrack"
+internal val HomeSectionStride = 40.dp
+internal val HomeHeaderGap = 12.dp
+
+@Composable
+private fun HomeSoundtrack(
+    soundtrack: SoundtrackUiState,
+    quickPicks: List<Track>,
+    excludedArtists: Map<String, String>,
+    currentTrack: Track?,
+    isPlaying: Boolean,
+    displayName: String,
+    actions: TrackActions,
+    onTogglePlayback: () -> Unit,
+    onOpenMoods: () -> Unit,
+    onOpenPodcast: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val code = strings.languageCode
+    val shared = remember(code) { SharedStrings.forCode(code) }
+    val excluded = excludedArtists.values
+    val soundtrackTracks = remember(soundtrack.tracks, excludedArtists) {
+        soundtrack.tracks.filterNot { track -> excluded.any { artistCreditMatches(track.artist, it) } }
+    }
+    val soundtrackQueue = remember(soundtrackTracks, quickPicks, excludedArtists) {
+        soundtrackTracks.ifEmpty {
+            quickPicks.filterNot { track -> excluded.any { artistCreditMatches(track.artist, it) } }
+        }.distinctBy(::trackIdentity)
+    }
+    val leadArtists = remember(soundtrackQueue) {
+        soundtrackQueue.map { soundtrackPrimaryArtist(it.artist) }
+            .filter(String::isNotBlank)
+            .distinctBy { it.lowercase() }
+            .take(3)
+    }
+    val companions = remember(soundtrackQueue) {
+        soundtrackQueue.map { it.artworkUrl }.filter(String::isNotBlank).distinct().take(3)
+    }
+    val heroPlaying = isPlaying && currentTrack != null && soundtrackQueue.any { it.id == currentTrack.id }
+    val soundtrackLead = remember(leadArtists, shared) { shared.homeSoundtrackLead(leadArtists) }
+    Box(Modifier.horizontalShelfBleed(Gutter)) {
+        SoundtrackHero(
+            overline = if (heroPlaying) shared.nowPlaying else strings.homeGreeting,
+            overlineHighlight = if (heroPlaying) "" else displayName,
+            title = shared.homeSoundtrackTodayTitle,
+            lead = if (heroPlaying && currentTrack != null) "${currentTrack.title} · ${currentTrack.artist}" else soundtrackLead,
+            leadArtists = if (heroPlaying && currentTrack != null) listOf(currentTrack.title) else leadArtists,
+            portraitUrl = soundtrack.portraitUrl.takeIf { soundtrackTracks.isNotEmpty() }.orEmpty(),
+            bannerUrl = soundtrack.bannerUrl.takeIf { soundtrackTracks.isNotEmpty() }.orEmpty(),
+            bannerPending = soundtrackTracks.isNotEmpty() && !soundtrack.bannerResolved,
+            fallbackArtworkUrl = soundtrackQueue.firstOrNull { it.artworkUrl.isNotBlank() }?.artworkUrl.orEmpty(),
+            companionArtworkUrls = companions,
+            playing = heroPlaying,
+            loading = soundtrack.loading && soundtrackQueue.isEmpty(),
+            playLabel = strings.playAll,
+            enabled = soundtrackQueue.isNotEmpty(),
+            onPlay = { if (heroPlaying) onTogglePlayback() else actions.onPlay(soundtrackQueue, 0) }
+        )
+        HomeTopBar(
+            moodLabel = remember(code) { exploreLocalizationEntries(code).values.firstOrNull().orEmpty() },
+            podcastLabel = remember(code) { com.luc4n3x.levyra.ui.i18n.podcastCopy(code).title },
+            onOpenMoods = onOpenMoods,
+            onOpenPodcast = onOpenPodcast,
+            modifier = Modifier.padding(start = Gutter, top = 22.dp)
+        )
+    }
+}
+
+private fun LazyListScope.dailyDiscovery(
+    dailyPicks: List<DailyPick>,
+    dailyTracks: List<Track>,
+    subtitle: String,
+    actions: TrackActions
+) {
+    if (dailyTracks.isNotEmpty()) {
+        item(key = "daily") {
+            val strings = LocalStrings.current
+            val code = strings.languageCode
+            Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                ExpressiveSectionHeader(
+                    LevyraIcons.Radio,
+                    SectionTints.Sky,
+                    remember(code) { LevyraYouTubeMusicSkinStrings.forCode(code).dailyDiscovery },
+                    subtitle
+                ) { SectionPlayButton(strings.playAll) { actions.onPlay(dailyTracks, 0) } }
+                ShelfRow(
+                    modifier = Modifier.horizontalShelfBleed(Gutter),
+                    contentPadding = PaddingValues(horizontal = Gutter),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(dailyPicks, key = { "daily-${it.track.id}" }) { pick ->
+                        val copy = remember(code) { discoveryCopy(code) }
+                        DiscoverCard(
+                            pick.track,
+                            reason = when {
+                                pick.seed.id != pick.track.id && pick.seed.artist.isNotBlank() ->
+                                    copy.reasonSimilarTo(pick.seed.title, soundtrackPrimaryArtist(pick.seed.artist))
+                                pick.track.artist.isNotBlank() ->
+                                    copy.reasonForFansOf(soundtrackPrimaryArtist(pick.track.artist))
+                                else -> null
+                            },
+                            onClick = { actions.onPlay(dailyTracks, dailyTracks.indexOf(pick.track).coerceAtLeast(0)) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun OrbitTrackTile(
-    track: Track,
-    position: Int,
-    isCurrent: Boolean,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .hoverScale()
-            .fillMaxWidth()
-            .height(74.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isCurrent) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest
+private fun HomeTopBar(moodLabel: String, podcastLabel: String, onOpenMoods: () -> Unit, onOpenPodcast: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(levyraLogoPainter(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1.18f
+                scaleY = 1.18f
+            })
+        }
+        HomeChip(LevyraIcons.Radio, podcastLabel, onOpenPodcast)
+        HomeChip(LevyraIcons.Chart, moodLabel, onOpenMoods)
+    }
+}
+
+@Composable
+private fun HomeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    run {
+        if (label.isNotBlank()) {
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = LevyraBrand.soft, modifier = Modifier.size(18.dp))
+                Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrbitGrid(tracks: List<Track>, onPlay: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / 190.dp).toInt().coerceIn(3, 6)
+        val visible = tracks.take(columns * 2)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            visible.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { track ->
+                        OverlayTile(track, Modifier.weight(1f)) { onPlay(tracks.indexOf(track)) }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayTile(track: Track, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift by animateHoverLift(hovered)
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .hoverLift({ lift }, TileShape)
+            .clip(TileShape)
+            .hoverable(interaction)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
+        Artwork(track.artworkUrl, Modifier.fillMaxSize().graphicsLayer {
+            val scale = 1f + 0.07f * lift
+            scaleX = scale
+            scaleY = scale
+        }, cornerRadius = 0.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+        Text(
+            track.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(14.dp)
+        )
+    }
+}
+
+@Composable
+internal fun DiscoveryCard(
+    copy: com.luc4n3x.levyra.ui.i18n.DiscoveryCopy,
+    music: com.luc4n3x.levyra.ui.i18n.SmartMusicCopy,
+    cards: List<com.luc4n3x.levyra.feature.discovery.DiscoveryCard>,
+    loading: Boolean,
+    onStart: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val lead = cards.firstOrNull()
+    val leadUrl = lead?.let(::discoveryArtworkUrl).orEmpty()
+    val accent by produceState(colors.primary, leadUrl) {
+        value = leadUrl.takeIf(String::isNotBlank)?.let { ArtworkPalette.accentFor(it) } ?: colors.primary
+    }
+    val action = discoveryAction(accent)
+    val shape = RoundedCornerShape(32.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift by animateHoverLift(hovered)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(
+            Modifier.widthIn(max = 1080.dp).fillMaxWidth()
+                .clip(shape)
+                .background(Brush.verticalGradient(listOf(lerp(colors.surfaceContainer, accent, 0.24f), colors.surfaceContainer)))
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.35f), shape)
+                .hoverable(interaction)
+                .clickable(onClickLabel = copy.start, role = Role.Button, onClick = onStart)
+        ) {
+            val compact = maxWidth < 680.dp
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = if (compact) 22.dp else 40.dp, vertical = 22.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 36.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DiscoveryCardIntro(copy, compact, loading && lead == null, action, Modifier.weight(1f))
+                Box(Modifier.width(if (compact) 230.dp else 440.dp)) {
+                    if (cards.isEmpty()) { if (loading) DiscoveryLoadingStrip(colors.onSurfaceVariant) }
+                    else DiscoveryStack(cards, action, copy, music, compact, { lift }, onStart)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveryCardIntro(
+    copy: com.luc4n3x.levyra.ui.i18n.DiscoveryCopy,
+    compact: Boolean,
+    waiting: Boolean,
+    action: Pair<Color, Color>,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(32.dp).clip(SunnyShape).background(SectionTints.Rose), contentAlignment = Alignment.Center) {
+                Icon(LevyraIcons.Sparkle, contentDescription = null, tint = Color(0xFF1B1530), modifier = Modifier.size(16.dp))
+            }
+            Text(copy.refresh, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            copy.title,
+            style = (if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge).copy(fontWeight = FontWeight.Black),
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            if (waiting) copy.loading else copy.lead,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            Modifier.padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(56.dp).clip(CookieShape).background(action.first), contentAlignment = Alignment.Center) {
+                if (waiting) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp, color = action.second)
+                } else {
+                    Icon(LevyraIcons.Play, contentDescription = null, tint = action.second, modifier = Modifier.size(26.dp))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(copy.start, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.onSurface, maxLines = 1)
+                Text(copy.swipeHint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun discoveryAction(accent: Color): Pair<Color, Color> {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return if (dark) lerp(accent, Color.White, 0.45f) to Color(0xFF111318) else lerp(accent, Color.Black, 0.25f) to Color.White
+}
+
+@Composable
+private fun DiscoveryLoadingStrip(tone: Color) {
+    Row(Modifier.fillMaxWidth().height(180.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) {
+            Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(tone.copy(alpha = 0.14f)))
+        }
+    }
+}
+
+@Composable
+private fun DiscoverCard(track: Track, reason: String?, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredOrFocusedAsState()
+    val lift by animateHoverLift(hovered)
+    val tone by produceState(Color(0xFF26262B), track.artworkUrl) {
+        value = ArtworkPalette.accentFor(track.artworkUrl) ?: value
+    }
+    val accent by animateColorAsState(tone, tween(400))
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .width(DiscoverCardWidth)
+            .graphicsLayer {
+                translationY = -6.dp.toPx() * lift
+                shadowElevation = 22.dp.toPx() * lift
+                this.shape = shape
+                clip = false
+                ambientShadowColor = accent
+                spotShadowColor = accent
+            }
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    0f to lerp(accent, Color.Black, 0.35f),
+                    0.62f to lerp(accent, Color.Black, 0.72f),
+                    1f to Color(0xFF0B0B0C)
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.06f + 0.10f * lift), shape)
+            .hoverable(interaction)
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))) {
+            Artwork(track.artworkUrl, Modifier.fillMaxSize().graphicsLayer {
+                val scale = 1f + 0.06f * lift
+                scaleX = scale
+                scaleY = scale
+            }, cornerRadius = 0.dp)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f * lift))))
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .size(44.dp)
+                    .graphicsLayer {
+                        val scale = 0.6f + 0.4f * lift
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = lift
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(LevyraIcons.Play, contentDescription = null, tint = Color(0xFF111114), modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            track.title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp).hoverMarquee(hovered)
+        )
+        Text(
+            track.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp).hoverMarquee(hovered)
+        )
+        Row(
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 4.dp).height(32.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (reason != null) {
+                Icon(LevyraIcons.Radio, contentDescription = null, tint = lerp(accent, Color.White, 0.55f), modifier = Modifier.padding(top = 1.dp).size(13.dp))
+                Text(
+                    reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.62f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(track: Track, rank: Int? = null, reason: String? = null, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift by animateHoverLift(hovered)
+    Box(
+        Modifier
+            .width(212.dp)
+            .height(288.dp)
+            .hoverLift({ lift }, PosterShape)
+            .clip(PosterShape)
+            .hoverable(interaction)
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
+        Artwork(track.artworkUrl, Modifier.fillMaxSize().graphicsLayer {
+            val scale = 1f + 0.07f * lift
+            scaleX = scale
+            scaleY = scale
+        }, cornerRadius = 0.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
+        if (reason != null) {
+            Row(
+                modifier = Modifier.padding(12.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = 0.70f)).padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(LevyraIcons.Radio, contentDescription = null, tint = LevyraBrand.soft, modifier = Modifier.size(14.dp))
+                Text(
+                    reason,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (rank != null) {
+            Text(
+                "#$rank",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = LevyraBrand.onSoft,
+                modifier = Modifier.padding(12.dp).clip(CircleShape).background(LevyraBrand.soft).padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Artwork(
-                url = track.artworkUrl,
-                modifier = Modifier.size(58.dp),
-                cornerRadius = 11.dp,
-                iconSize = 22.dp
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(Modifier.weight(1f)) {
+                Text(track.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.hoverMarquee(hovered))
+                Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.hoverMarquee(hovered))
             }
-            Surface(
-                modifier = Modifier.size(28.dp),
-                shape = CircleShape,
-                color = if (isCurrent) accent else MaterialTheme.colorScheme.surfaceContainerHighest
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = position.toString().padStart(2, '0'),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isCurrent) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = if (hovered) 0.95f else 0.82f)), contentAlignment = Alignment.Center) {
+                Icon(LevyraIcons.Play, contentDescription = null, tint = Color(0xFF111114), modifier = Modifier.size(16.dp))
             }
         }
     }
 }
 
 @Composable
-private fun QuickAccessCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    tint: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val contentAlpha = if (enabled) 1f else 0.46f
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val bgAlpha = if (enabled) (if (hovered) 0.15f else 0.08f) else 0.04f
-
+internal fun CuratedCard(title: String, subtitle: String, artworkUrl: String, modifier: Modifier = Modifier.width(CuratedSize), onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift by animateHoverLift(hovered)
     Column(
-        modifier = modifier
-            .then(if (enabled) Modifier.hoverScale() else Modifier)
-            .height(118.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint.copy(alpha = bgAlpha))
-            .hoverable(interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            )
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+        modifier.hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tint.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint.copy(alpha = contentAlpha),
-                modifier = Modifier.size(19.dp)
+        val stack by produceState(MaterialTheme.colorScheme.surfaceContainerHighest, artworkUrl) {
+            value = ArtworkPalette.accentFor(artworkUrl)?.copy(alpha = 0.55f) ?: value
+        }
+        Box(Modifier.fillMaxWidth().padding(top = CuratedPeek).aspectRatio(1f)) {
+            Box(
+                Modifier.matchParentSize().offset(y = -CuratedPeek).padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(28.dp)).background(stack)
+            )
+            Artwork(
+                artworkUrl,
+                Modifier.fillMaxSize().graphicsLayer {
+                    val scale = 1f + 0.05f * lift
+                    translationY = -5.dp.toPx() * lift
+                    scaleX = scale
+                    scaleY = scale
+                },
+                cornerRadius = 28.dp
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.hoverMarquee(hovered))
+        if (subtitle.isNotBlank()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun MusicCard(
+internal fun VideoCard(
     track: Track,
-    onClick: () -> Unit,
-    badge: String = ""
+    code: String,
+    playsLabel: String,
+    menu: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
 ) {
+    val meta = remember(track.artist, track.viewCount, code, playsLabel) {
+        val plays = formatViewCount(track.viewCount, code).takeIf(String::isNotBlank)?.let { "$it $playsLabel" }.orEmpty()
+        listOf(track.artist.trim(), plays).filter(String::isNotBlank).joinToString(" • ")
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift by animateHoverLift(hovered)
     Column(
-        modifier = Modifier
-            .hoverScale()
-            .width(166.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        Modifier.width(VideoWidth).hoverable(interaction).clickable(role = Role.Button, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box {
-            Artwork(
-                url = track.artworkUrl,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                cornerRadius = 11.dp,
-                iconSize = 30.dp
-            )
-            if (badge.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(29.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
+        Box(Modifier.width(VideoWidth).aspectRatio(16f / 9f).hoverLift({ lift }, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp))) {
+            Artwork(track.artworkUrl, Modifier.fillMaxSize().graphicsLayer {
+                val scale = 1f + 0.06f * lift
+                scaleX = scale
+                scaleY = scale
+            }, cornerRadius = 0.dp)
+            Box(
+                Modifier.align(Alignment.Center).size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = if (hovered) 0.6f else 0.42f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(LevyraIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
+            if (menu != null) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { menu() }
         }
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+        Text(meta, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun PlaylistTile(playlist: LocalPlaylist, onClick: () -> Unit) {
-    val strings = LocalStrings.current
+private fun AlbumCard(track: Track, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val lift by animateHoverLift(hovered)
     Column(
-        modifier = Modifier
-            .hoverScale()
-            .width(166.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        Modifier
+            .width(AlbumSize)
+            .hoverable(interaction)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Artwork(
-            url = playlist.artworkUrl,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            cornerRadius = 11.dp,
-            iconSize = 30.dp
+            track.artworkUrl,
+            Modifier.size(AlbumSize).graphicsLayer {
+                val scale = 1f + 0.05f * lift
+                translationY = -5.dp.toPx() * lift
+                scaleX = scale
+                scaleY = scale
+            },
+            cornerRadius = 20.dp
         )
-        Text(
-            text = playlist.name,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = "${playlist.tracks.size} ${strings.playlistTracks}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+        Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun LibraryTools(
-    title: String,
-    body: String,
-    playlistName: String,
-    playlistNameLabel: String,
-    playlistAction: String,
-    importUrl: String,
-    importLabel: String,
-    importAction: String,
-    onPlaylistNameChange: (String) -> Unit,
-    onCreatePlaylist: () -> Unit,
-    onImportUrlChange: (String) -> Unit,
-    onImport: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+internal fun ArtistBubble(name: String, portraitUrl: String, onClick: () -> Unit, subtitle: String? = null) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredOrFocusedAsState()
+    val lift by animateHoverLift(hovered)
+    Column(
+        Modifier.width(150.dp).hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = title, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        Box(Modifier.size(132.dp).hoverLift({ lift }, CircleShape).clip(CircleShape)) {
+            Artwork(portraitUrl, Modifier.fillMaxSize().graphicsLayer {
+                val scale = 1f + 0.08f * lift
+                scaleX = scale
+                scaleY = scale
+            }, cornerRadius = 66.dp, iconSize = 32.dp)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = playlistName,
-                        onValueChange = onPlaylistNameChange,
-                        label = { Text(playlistNameLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().tracksTextInputFocus()
+        }
+    }
+}
+
+@Composable
+private fun TrackColumns(tracks: List<Track>, actions: TrackActions, ranked: Boolean, startIndex: Int = 0) {
+    val pages = remember(tracks, startIndex) { tracks.drop(startIndex).chunked(ROWS_PER_COLUMN) }
+    ShelfRow(
+        modifier = Modifier.horizontalShelfBleed(Gutter),
+        contentPadding = PaddingValues(horizontal = Gutter),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(pages.size, key = { "page-$startIndex-$it" }) { page ->
+            Column(Modifier.width(ColumnWidth), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pages[page].forEachIndexed { offset, track ->
+                    val index = startIndex + page * ROWS_PER_COLUMN + offset
+                    TrackRow(
+                        track = track,
+                        isCurrent = track.id == actions.currentTrackId,
+                        isFavorite = actions.isFavorite(track),
+                        onPlay = { actions.onPlay(tracks, index) },
+                        onPlayNext = { actions.onPlayNext(track) },
+                        onEnqueue = { actions.onEnqueue(track) },
+                        onToggleFavorite = { actions.onToggleFavorite(track) },
+                        onAddToPlaylist = { actions.onAddToPlaylist(track) },
+                        position = if (ranked) index + 1 else null,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
                     )
-                    Button(
-                        onClick = onCreatePlaylist,
-                        enabled = playlistName.isNotBlank(),
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text(playlistAction)
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = importUrl,
-                        onValueChange = onImportUrlChange,
-                        label = { Text(importLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().tracksTextInputFocus()
-                    )
-                    OutlinedButton(
-                        onClick = onImport,
-                        enabled = importUrl.isNotBlank(),
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text(importAction)
-                    }
                 }
             }
         }
     }
+}
+
+private fun Modifier.hoverMarquee(active: Boolean): Modifier =
+    if (active) this.then(Modifier.levyraMarquee(iterations = Int.MAX_VALUE)) else this
+
+internal fun formatViewCount(views: Long, languageCode: String): String {
+    if (views <= 0L) return ""
+    val locale = java.util.Locale.forLanguageTag(languageCode.replace('_', '-'))
+    val italian = locale.language == "it"
+    val (divisor, suffix) = when {
+        views >= 1_000_000_000L -> 1_000_000_000.0 to if (italian) "Mld" else "B"
+        views >= 1_000_000L -> 1_000_000.0 to if (italian) "Mln" else "M"
+        views >= 1_000L -> 1_000.0 to if (italian) "mila" else "K"
+        else -> 1.0 to ""
+    }
+    val scaled = views / divisor
+    val pattern = if (divisor > 1.0 && scaled < 10.0 && kotlin.math.abs(scaled - scaled.toLong()) > 0.05) "%.1f" else "%.0f"
+    val number = String.format(locale, pattern, scaled)
+    return if (suffix.isBlank()) number else "$number $suffix"
 }
 
 private fun trackIdentity(track: Track): String = buildString {
@@ -845,4 +936,174 @@ private fun trackIdentity(track: Track): String = buildString {
     append(track.artist.trim().lowercase())
 }
 
-private const val ORBIT_LIMIT = 8
+private val Gutter: Dp = 32.dp
+private val TileShape = RoundedCornerShape(18.dp)
+private val PosterShape = RoundedCornerShape(26.dp)
+private val DiscoverCardWidth = 220.dp
+private val AlbumSize = 196.dp
+private val VideoWidth = 340.dp
+private val CuratedSize = 196.dp
+private val CuratedPeek = 12.dp
+private val ColumnWidth = 400.dp
+private const val ORBIT_LIMIT = 12
+private const val QUICK_PICKS_LIMIT = 20
+private const val DAILY_LIMIT = 14
+private const val ARTIST_LIMIT = 14
+private const val RANKED_CARDS = 10
+private const val ROWS_PER_COLUMN = 4
+
+
+private fun LazyListScope.homeCatalogSections(
+    discover: DiscoverUiState,
+    feed: com.luc4n3x.levyra.desktop.app.state.HomeFeedState,
+    actions: TrackActions,
+    artistPortraits: Map<String, String>,
+    artistListeners: Map<String, Long>,
+    trendingArtists: List<String>,
+    code: String,
+    strings: com.luc4n3x.levyra.desktop.app.ui.i18n.LevyraStrings,
+    shared: SharedStrings,
+    subtitles: HomeSectionSubtitles,
+    onOpenArtist: (String) -> Unit,
+    onOpenDiscover: () -> Unit,
+    onOpenNewReleases: () -> Unit,
+    onOpenTracks: (com.luc4n3x.levyra.desktop.core.model.CollectionRef, List<Track>) -> Unit
+) {
+    if (discover.freshCurrents.isNotEmpty()) {
+        item(key = "albums") {
+            Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                ExpressiveSectionHeader(
+                    LevyraIcons.Disc,
+                    SectionTints.Periwinkle,
+                    remember(code) { LevyraMonoHomeStrings.forCode(code).newAlbums },
+                    subtitles.newAlbums
+                ) { SectionShowAll(shared.showAll, onOpenNewReleases) }
+                ShelfRow(
+                    modifier = Modifier.horizontalShelfBleed(Gutter),
+                    contentPadding = PaddingValues(horizontal = Gutter),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(discover.freshCurrents, key = { "album-${it.id}" }) { track ->
+                        AlbumCard(track, onClick = {
+                            actions.onPlay(discover.freshCurrents, discover.freshCurrents.indexOf(track).coerceAtLeast(0))
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    if (trendingArtists.isNotEmpty()) {
+        item(key = "artists") {
+            Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                ExpressiveSectionHeader(LevyraIcons.Artist, SectionTints.Rose, shared.trendingArtists, subtitles.trendingArtists)
+                ShelfRow(
+                    modifier = Modifier.horizontalShelfBleed(Gutter),
+                    contentPadding = PaddingValues(horizontal = Gutter),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    items(trendingArtists, key = { "artist-$it" }) { name ->
+                        ArtistBubble(
+                            name = name,
+                            portraitUrl = artistPortraits[name.lowercase()].orEmpty(),
+                            onClick = { onOpenArtist(name) },
+                            subtitle = artistListeners[name.lowercase()]?.let { "${formatViewCount(it, code)} ${shared.monthlyListeners}" }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (discover.genres.isNotEmpty()) {
+        item(key = "genres") {
+            val copy = remember(code) { genreChartCopy(code) }
+            Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                ExpressiveSectionHeader(LevyraIcons.Chart, SectionTints.Periwinkle, copy.shelfTitle, copy.shelfSubtitle)
+                ShelfRow(
+                    modifier = Modifier.horizontalShelfBleed(Gutter),
+                    contentPadding = PaddingValues(horizontal = Gutter),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(discover.genres, key = { "genre-${it.id}" }) { shelf ->
+                        val artworkUrl = shelf.tracks.firstOrNull { it.hasArtwork }?.artworkUrl.orEmpty()
+                        GenreTopTile(
+                            title = shelf.title,
+                            kicker = copy.title,
+                            artists = shelf.tracks.map { soundtrackPrimaryArtist(it.artist) }.distinct().take(4).joinToString(", "),
+                            artworkUrl = artworkUrl,
+                            onClick = {
+                                if (shelf.tracks.isNotEmpty()) {
+                                    onOpenTracks(
+                                        com.luc4n3x.levyra.desktop.core.model.CollectionRef(
+                                            id = "genre-${shelf.id}",
+                                            title = "${shelf.title} ${copy.title}",
+                                            artworkUrl = artworkUrl,
+                                            url = "",
+                                            kind = com.luc4n3x.levyra.desktop.core.model.CollectionKind.PLAYLIST,
+                                            itemCount = shelf.tracks.size.toLong()
+                                        ),
+                                        shelf.tracks
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (feed.videos.isNotEmpty()) {
+        item(key = "videos") {
+            Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                ExpressiveSectionHeader(LevyraIcons.Play, SectionTints.Sky, shared.homeTrendingVideoShelfTitle, subtitles.trendingVideos) {
+                    SectionPlayButton(strings.playAll) { actions.onPlay(feed.videos, 0) }
+                }
+                ShelfRow(
+                    modifier = Modifier.horizontalShelfBleed(Gutter),
+                    contentPadding = PaddingValues(horizontal = Gutter),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(feed.videos, key = { "video-${it.id}" }) { video ->
+                        VideoCard(video, code, shared.pulsePlays, onClick = { actions.onPlay(feed.videos, feed.videos.indexOf(video).coerceAtLeast(0)) })
+                    }
+                }
+            }
+        }
+    }
+
+    if (discover.tracks.isNotEmpty()) {
+        item(key = "top") {
+            val country = remember(discover.country, code) {
+                Locale("", discover.country).getDisplayCountry(Locale.forLanguageTag(code)).ifBlank { discover.country }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(HomeHeaderGap)) {
+                ExpressiveSectionHeader(
+                    LevyraIcons.Chart,
+                    SectionTints.Amber,
+                    shared.chartMarketTitle(discover.tracks.size.coerceAtMost(50), country),
+                    subtitles.chartMarket
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionShowAll(shared.showAll, onOpenDiscover)
+                        SectionPlayButton(strings.playAll) { actions.onPlay(discover.tracks, 0) }
+                    }
+                }
+                ShelfRow(
+                    modifier = Modifier.horizontalShelfBleed(Gutter),
+                    contentPadding = PaddingValues(horizontal = Gutter),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(discover.tracks.take(RANKED_CARDS), key = { "rank-${it.id}" }) { track ->
+                        val index = discover.tracks.indexOf(track)
+                        PosterCard(track, rank = index + 1, onClick = { actions.onPlay(discover.tracks, index.coerceAtLeast(0)) })
+                    }
+                }
+                if (discover.tracks.size > RANKED_CARDS) {
+                    TrackColumns(discover.tracks, actions, ranked = true, startIndex = RANKED_CARDS)
+                }
+            }
+        }
+    }
+}

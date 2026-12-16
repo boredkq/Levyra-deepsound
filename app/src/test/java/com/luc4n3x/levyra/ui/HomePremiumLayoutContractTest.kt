@@ -74,7 +74,13 @@ class HomePremiumLayoutContractTest {
 
     @Test
     fun `home soundtrack keeps an artist portrait fallback when companions are absent`() {
-        val hero = functionBlock("private fun HomeEditorialSpotlight(")
+        val editorial = Files.readString(
+            sequenceOf(
+                Path.of("app/src/main/java/com/luc4n3x/levyra/ui/HomeEditorialSections.kt"),
+                Path.of("src/main/java/com/luc4n3x/levyra/ui/HomeEditorialSections.kt")
+            ).first(Files::exists)
+        )
+        val hero = functionBlock(editorial, "fun HomeEditorialSpotlight(")
 
         assertTrue(hero.contains("companionArtworkUrls.ifEmpty {"))
         assertTrue(hero.contains("resolvedArtistArtworkUrl.takeIf(String::isNotBlank)"))
@@ -100,10 +106,10 @@ class HomePremiumLayoutContractTest {
         val header = functionBlock("private fun HomeOrbitHeader(")
         val title = header.substring(header.indexOf("text = strings.personalOrbitTitle"))
 
-        assertTrue(header.contains("Row("))
-        assertTrue(title.contains("maxLines = 1"))
+        assertTrue(header.contains("LevyraAdaptiveSectionHeader("))
+        assertTrue(header.contains("gap = 6.dp"))
+        assertTrue(title.contains("maxLines = 2"))
         assertTrue(title.contains("overflow = TextOverflow.Ellipsis"))
-        assertTrue(header.contains("Spacer(modifier = Modifier.width(6.dp))"))
         assertTrue(header.contains("LevyraSectionPlayAll(onClick = onPlayAll)"))
         assertFalse(header.contains("stackPlayAll"))
         assertFalse(header.contains("BoxWithConstraints("))

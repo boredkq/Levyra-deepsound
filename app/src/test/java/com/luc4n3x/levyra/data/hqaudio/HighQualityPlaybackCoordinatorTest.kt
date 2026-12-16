@@ -5,6 +5,8 @@ import com.luc4n3x.levyra.domain.HighQualityAudioMode
 import com.luc4n3x.levyra.domain.PlaybackStreamProvenance
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.player.LevyraPlaybackCacheKey
+import com.luc4n3x.levyra.player.allowsPlaybackDiskCache
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +14,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +29,15 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class HighQualityPlaybackCoordinatorTest {
+    @Test
+    fun catalogCleanRatingIsKnownWhileUnmarkedYoutubeRatingRemainsUnknown() {
+        val coordinator = coordinator(exactProvider())
+        val clean = playbackTrack().copy(explicit = false, metadataProvider = "spotify")
+        assertEquals(false, coordinator.queryFor(clean, false, "Auto")!!.explicit)
+        assertNull(coordinator.queryFor(clean.copy(metadataProvider = "youtube"), false, "Auto")!!.explicit)
+        assertEquals(true, coordinator.queryFor(clean.copy(explicit = true), false, "Auto")!!.explicit)
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val provenance = { PlaybackStreamProvenance(networkRoute = "streaming-direct") }
 
@@ -81,6 +94,67 @@ class HighQualityPlaybackCoordinatorTest {
     }
 
     @Test
+    fun youtubeOnlyModeRescuesAFailedNormalStreamFromAlternativeProviders() = runBlocking {
+        val youtubeOnly = coordinator(exactProvider(), HighQualityAudioMode.OFF)
+        assertNull(youtubeOnly.queryFor(playbackTrack(), false, "Auto"))
+        assertTrue(youtubeOnly.canRescueUnavailableNormal(playbackTrack(), false, "Auto"))
+        assertFalse(youtubeOnly.canRescueUnavailableNormal(playbackTrack(), true, "Auto"))
+        assertFalse(youtubeOnly.canRescueUnavailableNormal(playbackTrack(), false, "Low"))
+
+        val rescued = youtubeOnly.rescueUnavailableNormal(playbackTrack(), false, "Auto", provenance)!!
+        assertTrue(rescued.streamUrl.isNotBlank())
+        assertNotNull(rescued.playbackManifest!!.alternativeSource)
+
+        val alternativeFirst = coordinator(exactProvider(), HighQualityAudioMode.PREFER_320)
+        assertFalse(alternativeFirst.canRescueUnavailableNormal(playbackTrack(), false, "Auto"))
+        assertNull(alternativeFirst.rescueUnavailableNormal(playbackTrack(), false, "Auto", provenance))
+    }
+
+    @Test
+    fun rescueIgnoresAMissRememberedByTheLossyOnlyLookup() = runBlocking {
+        var catalogued = false
+        val provider = exactProvider().apply {
+            searchOutcome = { ProviderSearchOutcome.Found(if (catalogued) listOf(candidate()) else emptyList()) }
+            lookupOutcome = { if (catalogued) ProviderLookupOutcome.Found(candidate()) else ProviderLookupOutcome.Missing }
+        }
+        val coordinator = coordinator(provider, HighQualityAudioMode.PREFER_320)
+        val normal = normalTrack()
+        assertNull(coordinator.play(normal = { normal }).playbackManifest?.alternativeSource)
+
+        catalogued = true
+        coordinator.mode = HighQualityAudioMode.OFF
+        assertNotNull(coordinator.rescueUnavailableNormal(playbackTrack(), false, "Auto", provenance))
+    }
+
+    @Test
+    fun streamOnlyRightsPlayButNeverBecomeAHighBitrateDownload() = runBlocking {
+        val streamOnly = exactProvider().apply {
+            searchOutcome = { ProviderSearchOutcome.Found(listOf(candidate().copy(offlineAllowed = false))) }
+            lookupOutcome = { ProviderLookupOutcome.Found(candidate().copy(offlineAllowed = false)) }
+        }
+        val played = coordinator(streamOnly).play()
+        assertFalse(played.playbackManifest!!.alternativeSource!!.offlineAllowed)
+        assertFalse(played.allowsPlaybackDiskCache())
+        assertTrue(coordinator(exactProvider()).play().allowsPlaybackDiskCache())
+        assertNull(coordinator(streamOnly).resolveLossyDownload(playbackTrack(), "High", provenance))
+        assertNotNull(coordinator(exactProvider()).resolveLossyDownload(playbackTrack(), "High", provenance))
+    }
+
+    @Test
+    fun downloadKeepsTheOfflineCopyWhenPlaybackPrefersAStreamOnlyRelease() = runBlocking {
+        val streamOnly = candidate(id = "stream-only").copy(offlineAllowed = false)
+        val offline = candidate(id = "offline", album = "After Hours (Deluxe)")
+        val provider = exactProvider().apply {
+            pageOutcome = { _, _ -> ProviderSearchOutcome.Found(listOf(streamOnly, offline)) }
+            lookupOutcome = { id -> ProviderLookupOutcome.Found(if (id == streamOnly.providerTrackId) streamOnly else offline) }
+        }
+        val coordinator = coordinator(provider)
+        assertEquals("stream-only", coordinator.play().playbackManifest!!.alternativeSource!!.providerTrackId)
+        val download = coordinator.resolveLossyDownload(playbackTrack(), "High", provenance)!!
+        assertEquals("offline", download.playbackManifest!!.alternativeSource!!.providerTrackId)
+    }
+
+    @Test
     fun downloadResolutionRejectsLossyFallbackAndDataSaver() = runBlocking {
         val coordinator = coordinator(exactProvider(), HighQualityAudioMode.PREFER_LOSSLESS)
         assertNull(coordinator.resolveLosslessDownload(playbackTrack(), "Auto", provenance))
@@ -117,6 +191,63 @@ class HighQualityPlaybackCoordinatorTest {
     }
 
     @Test
+    fun slowProviderStartsYoutubeAfterTheHeadStartAndStillWinsWithinGrace() {
+        val youtubeStarted = CompletableDeferred<Unit>()
+        var providerSawYoutubeStart = false
+        val provider = exactProvider().apply {
+            streamOutcome = {
+                providerSawYoutubeStart = withTimeoutOrNull(1_100L) { youtubeStarted.await() } != null
+                ProviderStreamOutcome.Resolved(resolvedStream(it))
+            }
+        }
+        val result = coordinator(provider).play {
+            youtubeStarted.complete(Unit)
+            normalTrack()
+        }
+
+        assertTrue(providerSawYoutubeStart)
+        assertEquals("jiosaavn", result.playbackManifest?.alternativeSource?.providerId)
+    }
+
+    @Test
+    fun providerReadyAfterGraceDoesNotWaitForASlowYoutubeLookup() {
+        val provider = exactProvider().apply {
+            streamOutcome = {
+                delay(1_500L)
+                ProviderStreamOutcome.Resolved(resolvedStream(it))
+            }
+        }
+        val startedAt = System.nanoTime()
+        val result = coordinator(provider).play {
+            delay(4_000L)
+            normalTrack()
+        }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+
+        assertEquals("jiosaavn", result.playbackManifest?.alternativeSource?.providerId)
+        assertTrue("took $elapsedMs ms", elapsedMs < 3_000L)
+    }
+
+    @Test
+    fun blockingYoutubeLookupDoesNotHoldBackAReadyProviderStream() {
+        val provider = exactProvider().apply {
+            streamOutcome = {
+                delay(600L)
+                ProviderStreamOutcome.Resolved(resolvedStream(it))
+            }
+        }
+        val startedAt = System.nanoTime()
+        val result = coordinator(provider).play {
+            withContext(Dispatchers.IO) { Thread.sleep(4_000L) }
+            normalTrack()
+        }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+
+        assertEquals("jiosaavn", result.playbackManifest?.alternativeSource?.providerId)
+        assertTrue("took $elapsedMs ms", elapsedMs < 3_000L)
+    }
+
+    @Test
     fun readyAlternativeDoesNotWaitForAStalledNormalResolverInLosslessMode() = runBlocking {
         val provider = exactProvider().apply {
             streamOutcome = {
@@ -127,20 +258,20 @@ class HighQualityPlaybackCoordinatorTest {
         val coordinator = coordinator(provider, HighQualityAudioMode.PREFER_LOSSLESS)
         val requested = playbackTrack()
         val query = coordinator.queryFor(requested, false, "Auto")!!
-        var normalCancelled = false
+        val normalCancelled = CompletableDeferred<Unit>()
 
         val result = withTimeout(4_000L) {
             coordinator.resolve(requested, query, provenance) {
                 try {
                     awaitCancellation()
                 } finally {
-                    normalCancelled = true
+                    normalCancelled.complete(Unit)
                 }
             }
         }
 
         assertEquals("jiosaavn", result.playbackManifest?.alternativeSource?.providerId)
-        assertTrue(normalCancelled)
+        assertTrue(withTimeoutOrNull(1_000L) { normalCancelled.await() } != null)
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.luc4n3x.levyra.domain
 
+import com.luc4n3x.levyra.automix.plan.MixIntensity
+
 enum class ReplayGainMode(val storageValue: String) {
     OFF("off"),
     TRACK("track"),
@@ -20,6 +22,24 @@ enum class AudioOffloadPreference(val storageValue: String) {
     companion object {
         fun fromStorage(value: String?): AudioOffloadPreference =
             entries.firstOrNull { it.storageValue == value?.trim()?.lowercase() } ?: AUTOMATIC
+    }
+}
+
+enum class SpectrumVisualizerStyle(val storageValue: String) {
+    OFF("off"),
+    BARS("bars"),
+    MIRROR("mirror"),
+    LED("led"),
+    CURVE("curve"),
+    ANALYZER("analyzer"),
+    SPECTROGRAM("spectrogram"),
+    OSCILLOSCOPE("oscilloscope");
+
+    val enabled: Boolean get() = this != OFF
+
+    companion object {
+        fun fromStorage(value: String?): SpectrumVisualizerStyle =
+            entries.firstOrNull { it.storageValue == value?.trim()?.lowercase() } ?: OFF
     }
 }
 
@@ -138,6 +158,11 @@ data class LevyraAudioSettings(
     val limiterEnabled: Boolean = true,
     val crossfadeSeconds: Int = 0,
     val djSoftMode: Boolean = false,
+    val autoMixEnabled: Boolean = false,
+    val autoMixAutomatic: Boolean = true,
+    val autoMixIntensity: MixIntensity = MixIntensity.BALANCED,
+    val autoMixSmartLoop: Boolean = true,
+    val autoMixHarmonic: Boolean = true,
     val replayGainEnabled: Boolean = false,
     val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
     val replayGainPreampDb: Float = 0f,
@@ -153,9 +178,23 @@ data class LevyraAudioSettings(
     val parametricEqualizerEnabled: Boolean = false,
     val activeParametricProfile: ParametricEqProfile? = null,
     val customParametricProfiles: List<ParametricEqProfile> = emptyList(),
+    val orbitLayout: OrbitLayout? = null,
     val enhancedAudioEnabled: Boolean = true,
     val audioOffloadPreference: AudioOffloadPreference = AudioOffloadPreference.AUTOMATIC,
-    val playbackBuffer: PlaybackBufferSettings = PlaybackBufferSettings()
+    val spectrumVisualizerStyle: SpectrumVisualizerStyle = SpectrumVisualizerStyle.OFF,
+    val playbackBuffer: PlaybackBufferSettings = PlaybackBufferSettings(),
+    val nightListeningEnabled: Boolean = false,
+    val nightListeningPreset: NightListeningPreset = NightListeningPreset.BALANCED,
+    val nightListeningTrimDb: Float = 0f,
+    val smartAudioProfilesEnabled: Boolean = false,
+    val smartAudioProfiles: List<SmartAudioProfile> = emptyList(),
+    val smartResumeEnabled: Boolean = false,
+    val smartResumeProfile: SmartResumeProfile = SmartResumeProfile.BALANCED,
+    val smartResumeMinPauseSeconds: Int = SmartResumeCurve.DEFAULT_PAUSE_SECONDS,
+    val adaptiveListeningEnabled: Boolean = false,
+    val adaptiveListeningSensitivity: AdaptiveSensitivity = AdaptiveSensitivity.BALANCED,
+    val adaptiveListeningMaxBoostDb: Float = AdaptiveListeningLimits.DEFAULT_BOOST_DB,
+    val headphoneSpatializationEnabled: Boolean = false
 ) {
     val effectiveReplayGainMode: ReplayGainMode
         get() = if (replayGainMode == ReplayGainMode.OFF && replayGainEnabled) ReplayGainMode.SMART else replayGainMode
@@ -234,7 +273,15 @@ data class LevyraAudioSettings(
             activeParametricProfile = activeParametric,
             customParametricProfiles = parametricProfiles,
             advancedQueuePrefetchTracks = normalizeAdvancedQueuePrefetchTracks(advancedQueuePrefetchTracks),
-            playbackBuffer = playbackBuffer.normalized()
+            playbackBuffer = playbackBuffer.normalized(),
+            nightListeningTrimDb = nightListeningTrimDb.takeIf(Float::isFinite)
+                ?.coerceIn(NightListeningCurve.MIN_TRIM_DB, NightListeningCurve.MAX_TRIM_DB) ?: 0f,
+            smartAudioProfiles = smartAudioProfiles
+                .mapNotNull(SmartAudioProfile::normalized)
+                .distinctBy(SmartAudioProfile::deviceKey)
+                .takeLast(SmartAudioProfile.MAX_PROFILES),
+            smartResumeMinPauseSeconds = SmartResumeCurve.normalizedPauseSeconds(smartResumeMinPauseSeconds),
+            adaptiveListeningMaxBoostDb = AdaptiveListeningLimits.normalizedMaxBoost(adaptiveListeningMaxBoostDb)
         )
     }
 }
@@ -302,7 +349,32 @@ fun queuePrefetchAllowed(settings: LevyraAudioSettings): Boolean = settings.prel
 
 const val ADVANCED_QUEUE_PREFETCH_OFF = 0
 
-val ADVANCED_QUEUE_PREFETCH_OPTIONS: List<Int> = listOf(ADVANCED_QUEUE_PREFETCH_OFF, 5, 10, 15)
+const val ADVANCED_QUEUE_PREFETCH_MAX = 50
+
+val ADVANCED_QUEUE_PREFETCH_OPTIONS: List<Int> = listOf(ADVANCED_QUEUE_PREFETCH_OFF, 5, 10, 15, 25, ADVANCED_QUEUE_PREFETCH_MAX)
 
 fun normalizeAdvancedQueuePrefetchTracks(value: Int): Int =
-    if (value in ADVANCED_QUEUE_PREFETCH_OPTIONS) value else ADVANCED_QUEUE_PREFETCH_OFF
+    if (value in ADVANCED_QUEUE_PREFETCH_OFF..ADVANCED_QUEUE_PREFETCH_MAX) value else ADVANCED_QUEUE_PREFETCH_OFF
+
+enum class PlaybackTransitionMode { OFF, GAPLESS, CROSSFADE, AUTOMIX }
+
+private const val DEFAULT_CROSSFADE_SECONDS = 6
+
+val LevyraAudioSettings.transitionMode: PlaybackTransitionMode
+    get() = when {
+        autoMixEnabled -> PlaybackTransitionMode.AUTOMIX
+        gaplessEnabled && crossfadeSeconds > 0 -> PlaybackTransitionMode.CROSSFADE
+        gaplessEnabled -> PlaybackTransitionMode.GAPLESS
+        else -> PlaybackTransitionMode.OFF
+    }
+
+fun LevyraAudioSettings.withTransitionMode(mode: PlaybackTransitionMode): LevyraAudioSettings = when (mode) {
+    PlaybackTransitionMode.OFF -> copy(autoMixEnabled = false, gaplessEnabled = false, crossfadeSeconds = 0)
+    PlaybackTransitionMode.GAPLESS -> copy(autoMixEnabled = false, gaplessEnabled = true, crossfadeSeconds = 0)
+    PlaybackTransitionMode.CROSSFADE -> copy(
+        autoMixEnabled = false,
+        gaplessEnabled = true,
+        crossfadeSeconds = crossfadeSeconds.takeIf { it > 0 } ?: DEFAULT_CROSSFADE_SECONDS
+    )
+    PlaybackTransitionMode.AUTOMIX -> copy(autoMixEnabled = true)
+}

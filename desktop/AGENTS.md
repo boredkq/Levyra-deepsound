@@ -15,7 +15,7 @@ For any visual redesign, UI polish, hierarchy, spacing, typography, color, shape
 - `core/` remains pure Kotlin/JVM and must not depend on Compose or native VLC APIs.
 - `player/` owns the audio-player abstraction and queue; native libvlc access remains isolated in its implementation.
 - `app/` owns dependency wiring, windows, Compose UI, lifecycle, onboarding, updates, protocol handling, and packaging.
-- Reuse the shared extractor and localization catalog; do not fork Android logic or translations into divergent copies.
+- Reuse the shared extractor and the shared `l10n/app` strings; Windows and Linux only labels go in `l10n/desktop`. Do not fork Android logic or translations into divergent copies.
 - Preserve one source of truth for playback shared by the main window, tray/background behavior, and mini player.
 - Treat existing UI as a redesign by default: preserve behavior, navigation, keyboard/focus semantics and state ownership, then improve hierarchy, rhythm and visual consistency before adding decorative effects.
 - Reuse Levyra theme tokens and existing components before introducing one-off colors, radii, spacing values, visual primitives or dependencies.
@@ -32,7 +32,8 @@ For any visual redesign, UI polish, hierarchy, spacing, typography, color, shape
 ## Updates and release safety
 
 - Verify update assets and SHA-256 data before installation; do not weaken verification.
-- Desktop versioning lives only in `desktop/version.properties` and uses `desktop-v<version>` tags.
+- Android, Windows, and Linux share `levyraVersionName` from the root `gradle.properties` and the GitHub release tagged `v<version>`.
+- Deliver Windows and Linux equivalents of APK features and user-facing changes in the same PR. Verify the shared Desktop implementation on each runtime where available.
 - Never change Android version values for a Desktop release.
 - Preserve the rule that Desktop releases do not replace the Android release as the repository's Latest release.
 - Do not commit bundled proprietary/native runtime files unless licensing, size, source, and repository policy have been explicitly reviewed.

@@ -12,6 +12,17 @@ Levyra is licensed under the GNU General Public License v3.0. Third-party librar
 
 ## Core Open-Source References
 
+### SADIE II headphone responses
+
+The optional headphone-space renderer bundles a small modified subset of the
+SADIE II D1 (Neumann KU100) HRIR measurements. Copyright 2018 University of York;
+measured by Cal Armstrong, Lewis Thresh and Gavin Kearney, AudioLab.
+[Dataset](https://www.york.ac.uk/sadie-project/database.html),
+[paper](https://doi.org/10.3390/app8112029). Licensed under Apache License 2.0.
+See [coefficient provenance and modifications](../modules/audio-dsp/NOTICE.md) and
+[full license](../modules/audio-dsp/LICENSE-SADIE-II.txt), both also included in the
+shared module resources shipped with the application.
+
 | Project | URL | Role | Notice |
 |:---|:---|:---|:---|
 | LevyraExtractor | https://github.com/LUC4N3X/LevyraExtractor | Primary extractor playback core used by Levyra resolver logic | GPL-3.0 derivative source and upstream notices must be preserved |
@@ -75,6 +86,8 @@ Reference license: GNU General Public License v3.0
 | OkHttp | Network transport |
 | Coil | Image loading |
 | kotlinx.serialization | JSON serialization |
+| JmDNS (`org.jmdns:jmdns`, Apache-2.0) | Desktop mDNS/DNS-SD discovery and advertising for Relay |
+| SLF4J API (`org.slf4j:slf4j-api`, MIT) | Logging facade required by JmDNS on Desktop; no binding is bundled |
 | Gradle / Android Gradle Plugin / KSP | Build and code generation pipeline |
 
 Each dependency keeps its own upstream license. Dependency versions and package coordinates are declared in the Gradle version catalog and module build files.
@@ -142,3 +155,5 @@ The optional Android account integration in `data/youtubemusic`, `viewmodel/yout
 - Upstream licenses: [SimpMusic GPL-3.0](https://github.com/maxrave-dev/SimpMusic/blob/0e08a12633a50f0758e820a35050ac4e9e066c8f/LICENSE), [Core GPL-3.0](https://github.com/maxrave-dev/core/blob/b9f4ceac52e7c25cb059ea78141784dc164e0161/LICENSE).
 
 No upstream auth logging or plaintext cookie-file export is included. Saved albums and artists use additional authenticated library browse collections; the inspected upstream repositories explicitly expose the personal playlist collection, rather than a complete albums/artists library implementation.
+
+The Apple-style player colour mesh (cell averaging, seeded row shift, smoothstep resample, seam-hung backdrop and edge dissolve) is adapted from SimpMusic revision `013db77728e788ae9866d6fa763dfa5aa7025c1e`, `AppleMusicMeshBackdrop.kt` and `NowPlayingContentAppleMusic.kt`, GPL-3.0.

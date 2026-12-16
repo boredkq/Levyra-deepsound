@@ -1,5 +1,8 @@
 package com.luc4n3x.levyra.ui
 
+import com.luc4n3x.levyra.ui.i18n.VisualCraftText
+import com.luc4n3x.levyra.ui.i18n.visualCraftCopy
+
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -180,12 +183,14 @@ internal fun NavigationStudioOverlay(
     var workingOrder by remember(style, tuning.order) { mutableStateOf(tuning.order) }
     val rowHeights = remember { mutableStateMapOf<LevyraTab, Int>() }
     val labels = rememberLevyraTabEntries().associate { it.tab to it.label }
+    val radioBar = LevyraRadioReplacesSearch
 
     fun moveBy(tab: LevyraTab, delta: Int): Boolean {
-        val index = workingOrder.indexOf(tab)
+        val rows = navStudioRows(workingOrder, radioBar)
+        val index = rows.indexOf(tab)
         val target = index + delta
-        if (index < 0 || target !in workingOrder.indices) return false
-        val next = workingOrder.toMutableList().apply { add(target, removeAt(index)) }
+        if (index < 0 || target !in rows.indices) return false
+        val next = navStudioOrder(workingOrder, rows.toMutableList().apply { add(target, removeAt(index)) }, radioBar)
         workingOrder = next
         commit(tuning.copy(order = next))
         haptics.perform(LevyraHapticAction.Reorder)
@@ -199,31 +204,12 @@ internal fun NavigationStudioOverlay(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LevyraBackButton(onClick = onClose, contentDescription = strings.back)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp)
-                ) {
-                    Text(
-                        text = copy[NavStudioText.Title],
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
-                        color = LevyraText,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Text(
-                        text = copy[NavStudioText.Subtitle],
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LevyraMuted,
-                    )
-                }
-            }
+            com.luc4n3x.levyra.ui.components.LevyraStudioTopBar(
+                title = copy[NavStudioText.Title],
+                onBack = onClose,
+                backDescription = strings.back,
+                modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
+            )
             NavStudioStage(
                 style = style,
                 tuning = tuning,
@@ -254,7 +240,7 @@ internal fun NavigationStudioOverlay(
                 }
                 item(key = "nav-styles", contentType = "styles") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(NavStyle.studioOrder, key = { it.storageId }) { option ->
+                        items(NavStyle.studioOrder, key = { it.storageId }, contentType = { "NavigationStudioScreen-studioOrder" }) { option ->
                             NavStyleCard(
                                 style = option,
                                 selected = option == style,
@@ -301,9 +287,10 @@ internal fun NavigationStudioOverlay(
                         Text(copy[NavStudioText.DestinationsHint], style = MaterialTheme.typography.bodySmall, color = LevyraMuted)
                     }
                 }
-                items(workingOrder, key = { "nav-${NavDestinations.storageId(it)}" }, contentType = { "nav-row" }) { tab ->
+                val rows = navStudioRows(workingOrder, radioBar)
+                items(rows, key = { "nav-${NavDestinations.storageId(it)}" }, contentType = { "nav-row" }) { tab ->
                     val isDragging = dragging == tab
-                    val index = workingOrder.indexOf(tab)
+                    val index = rows.indexOf(tab)
                     val title = labels[tab].orEmpty()
                     val finishDrag: () -> Unit = {
                         dragging = null
@@ -322,7 +309,7 @@ internal fun NavigationStudioOverlay(
                             CustomAccessibilityAction(strings.speedDialCopy().moveEarlier) { moveBy(tab, -1) }
                                 .takeIf { index > 0 },
                             CustomAccessibilityAction(strings.speedDialCopy().moveLater) { moveBy(tab, 1) }
-                                .takeIf { index < workingOrder.lastIndex }
+                                .takeIf { index < rows.lastIndex }
                         ),
                         onMeasured = { rowHeights[tab] = it },
                         onDragStart = {
@@ -333,8 +320,8 @@ internal fun NavigationStudioOverlay(
                         onDragEnd = finishDrag,
                         onDrag = { delta ->
                             dragOffset += delta
-                            navReorderStep(workingOrder, tab, dragOffset, rowHeights)?.let { (order, offset) ->
-                                workingOrder = order
+                            navReorderStep(navStudioRows(workingOrder, radioBar), tab, dragOffset, rowHeights)?.let { (order, offset) ->
+                                workingOrder = navStudioOrder(workingOrder, order, radioBar)
                                 dragOffset = offset
                                 haptics.perform(LevyraHapticAction.Reorder)
                             }
@@ -342,6 +329,7 @@ internal fun NavigationStudioOverlay(
                         onVisible = { shown -> commit(tuning.withVisibility(tab, shown)) }
                     )
                 }
+                if (radioBar) item(key = "nav-radio", contentType = "nav-pinned") { NavPinnedDestinationRow(labels[LevyraTab.Radio].orEmpty()) }
                 navOptionItems(tuning, spec, copy, preview, cancelPreview, commit)
                 item(key = "nav-reset-style", contentType = "actions") {
                     OutlinedButton(
@@ -474,8 +462,8 @@ private fun LazyListScope.navOptionItems(
                 },
                 onSelect = { commit(tuning.copy(colorSource = it)) }
             )
-            if (tuning.colorSource == NavColorSource.Dynamic && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                Text(copy[NavStudioText.DynamicUnavailable], style = MaterialTheme.typography.bodySmall, color = LevyraMuted)
+            if (tuning.colorSource == NavColorSource.Dynamic && !com.luc4n3x.levyra.ui.theme.LevyraWallpaperSeed.nativeDynamic && com.luc4n3x.levyra.ui.theme.LevyraWallpaperSeed.current == null) {
+                Text(LocalLevyraStrings.current.visualCraftCopy[VisualCraftText.WallpaperColorsUnavailable], style = MaterialTheme.typography.bodySmall, color = LevyraMuted)
             }
             if (tuning.colorSource == NavColorSource.Artwork) {
                 Text(copy[NavStudioText.ArtworkHint], style = MaterialTheme.typography.bodySmall, color = LevyraMuted)
@@ -725,6 +713,28 @@ private fun LazyItemScope.NavDestinationRow(
 }
 
 @Composable
+private fun NavPinnedDestinationRow(title: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Lock, contentDescription = null, tint = LevyraMuted)
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = LevyraText,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
 private fun NavVisibilityControl(
     essential: Boolean,
     visible: Boolean,
@@ -857,9 +867,9 @@ private fun NavStyleCard(
         modifier = Modifier
             .width(184.dp)
             .clip(NavStudioCardShape)
-            .background(if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh)
+            .background(scheme.surfaceContainerHigh)
             .border(
-                width = if (selected) 2.dp else 1.dp,
+                width = if (selected) 2.5.dp else 1.dp,
                 color = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.5f),
                 shape = NavStudioCardShape
             )
@@ -895,7 +905,7 @@ private fun NavStyleCard(
             Text(
                 text = name,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold),
-                color = if (selected) scheme.onSecondaryContainer else LevyraText,
+                color = scheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)

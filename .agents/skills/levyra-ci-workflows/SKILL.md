@@ -71,8 +71,12 @@ Treat build-speed changes as performance engineering, not a bag of `gradle.prope
 6. Do not add remote caches, Develocity/Build Scan publishing, third-party analytics, new CI services, or data-uploading plugins merely for diagnostics. Any external upload or persistent service requires an explicit task plus privacy, credential, supply-chain, and maintenance review.
 7. Do not skip tests/lint in CI to make a timing number look better unless the repository already has a safe path-based job design that preserves the mandatory quality gate.
 
-Record the before/after command, environment-relevant differences, and timing or task evidence when claiming a build-performance improvement. SimpMusic's Gradle performance skill is useful here for its baseline -> isolate phase -> one change -> remeasure discipline; its generic flags and services are not Levyra defaults.
+Record the before/after command, environment-relevant differences, and timing or task evidence when claiming a build-performance improvement. Measure a baseline, isolate one phase, make one change, then remeasure. Generic Gradle flags and build services are not Levyra defaults until measured here.
 
 ## Validation
 
 Validate YAML structure, expressions, event filters, permissions, matrix behavior, shell quoting, paths, conditions, output propagation, artifact retention, and secret availability. Compare the workflow with the corresponding local Gradle command. For build-tooling changes, also verify the affected plugin graph, wrapper/version compatibility, and the narrowest relevant Android or Desktop build task. For performance changes, rerun the same representative build used for the baseline and report measured evidence rather than an assumed speedup. Report job-log evidence, checks not reproducible locally, and any manual release verification still required.
+
+## Field notes
+
+Read `references/field-notes.md` in this skill for Gradle daemon, quality gate, review-bot and git hygiene lessons verified on Levyra. It holds owner rulings and measured facts; current code and tests still win when they disagree.

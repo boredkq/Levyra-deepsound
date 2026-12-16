@@ -4,6 +4,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.rounded.Gradient
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.luc4n3x.levyra.ui.glassBackdropSource
+import com.luc4n3x.levyra.ui.glassSurface
+import com.luc4n3x.levyra.ui.rememberGlassBackdropState
+import com.luc4n3x.levyra.ui.rememberGlassBlurAllowed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
@@ -57,7 +70,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.luc4n3x.levyra.ui.LevyraGlassLook
 import com.luc4n3x.levyra.ui.LevyraGlassStyle
+import com.luc4n3x.levyra.ui.components.LevyraUtilitySeed
+import com.luc4n3x.levyra.ui.components.levyraUtilityColors
 import com.luc4n3x.levyra.ui.i18n.GlassStudioCopy
 import kotlin.math.roundToInt
 
@@ -85,34 +101,17 @@ internal fun ThemeStudioGlassSection(
     copy: GlassStudioCopy,
     enabled: Boolean,
     style: LevyraGlassStyle,
-    onStyleChange: (LevyraGlassStyle) -> Unit
+    onStyleChange: (LevyraGlassStyle) -> Unit,
+    look: Int,
+    onLookChange: (Int) -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceMd)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = LevyraPlayerDesign.SpaceXs)
-            ) {
-                Text(
-                    copy.title,
-                    color = LevyraMuted,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.4.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Text(
-                    copy.subtitle,
-                    color = LevyraMuted,
-                    fontSize = 13.sp,
-                    lineHeight = LevyraTypeRhythm.lineHeight(13f),
-                    fontWeight = FontWeight.Medium
-                )
-            }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceMd)) {
+        com.luc4n3x.levyra.ui.components.LevyraStudioSectionHeader(title = copy.title, subtitle = copy.subtitle) {
             FilledTonalButton(
-                onClick = { onStyleChange(LevyraGlassStyle()) },
-                enabled = enabled && style != LevyraGlassStyle(),
+                onClick = onReset,
+                enabled = enabled && (style != LevyraGlassStyle() || look != LevyraGlassLook.DEFAULT),
                 shapes = ButtonDefaults.shapes()
             ) {
                 Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -121,12 +120,19 @@ internal fun ThemeStudioGlassSection(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(GlassTileGap)) {
+            GlassLookTile(
+                copy = copy,
+                stored = look,
+                enabled = enabled,
+                shape = GlassTileFirstShape,
+                onCommit = onLookChange
+            )
             GlassLevelTile(
                 label = copy.blur,
                 icon = Icons.Rounded.BlurOn,
                 value = style.blur,
                 enabled = enabled,
-                shape = GlassTileFirstShape
+                shape = GlassTileMiddleShape
             ) { onStyleChange(style.copy(blur = it)) }
             GlassLevelTile(
                 label = copy.transparency,
@@ -164,17 +170,18 @@ internal fun ThemeStudioGlassSection(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun GlassTileIcon(icon: ImageVector, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
+    val tone = levyraUtilityColors(LevyraUtilitySeed)
     Box(
         modifier = Modifier
             .size(40.dp)
             .clip(MaterialShapes.Cookie9Sided.toShape())
-            .background(if (enabled) scheme.secondaryContainer else scheme.surfaceContainerHighest),
+            .background(if (enabled) tone.softContainer else scheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+            tint = if (enabled) tone.accent else scheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -191,6 +198,14 @@ private fun GlassLevelTile(
     onCommit: (Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val tone = levyraUtilityColors(LevyraUtilitySeed)
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = tone.accent,
+        activeTrackColor = tone.accent,
+        inactiveTrackColor = tone.softContainer,
+        activeTickColor = tone.onAccent,
+        inactiveTickColor = tone.accent
+    )
     var draft by remember(value) { mutableFloatStateOf(value.toFloat()) }
     val percent = "${draft.roundToInt()}%"
     val interactionSource = remember { MutableInteractionSource() }
@@ -219,8 +234,8 @@ private fun GlassLevelTile(
                 )
                 Surface(
                     shape = CircleShape,
-                    color = if (enabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                    contentColor = if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                    color = if (enabled) tone.softContainer else scheme.surfaceContainerHighest,
+                    contentColor = if (enabled) tone.accent else scheme.onSurfaceVariant
                 ) {
                     Text(
                         percent,
@@ -243,11 +258,12 @@ private fun GlassLevelTile(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 thumb = {
-                    SliderDefaults.Thumb(interactionSource = interactionSource, enabled = enabled)
+                    SliderDefaults.Thumb(interactionSource = interactionSource, colors = sliderColors, enabled = enabled)
                 },
                 track = { sliderState: SliderState ->
                     SliderDefaults.Track(
                         sliderState = sliderState,
+                        colors = sliderColors,
                         enabled = enabled,
                         modifier = Modifier.height(GlassSliderTrackHeight)
                     )
@@ -302,6 +318,11 @@ private fun GlassRefractionTile(
                 checked = checked,
                 onCheckedChange = null,
                 enabled = enabled,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = levyraUtilityColors(LevyraUtilitySeed).accent,
+                    checkedThumbColor = levyraUtilityColors(LevyraUtilitySeed).onAccent,
+                    checkedIconColor = levyraUtilityColors(LevyraUtilitySeed).accent
+                ),
                 thumbContent = {
                     Icon(
                         imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
@@ -313,3 +334,147 @@ private fun GlassRefractionTile(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GlassLookTile(
+    copy: GlassStudioCopy,
+    stored: Int,
+    enabled: Boolean,
+    shape: Shape,
+    onCommit: (Int) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tone = levyraUtilityColors(LevyraUtilitySeed)
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = tone.accent,
+        activeTrackColor = tone.accent,
+        inactiveTrackColor = tone.softContainer
+    )
+    var draft by remember(stored) { mutableFloatStateOf(stored.toFloat()) }
+    DisposableEffect(Unit) {
+        onDispose { LevyraGlassLook.preview(LevyraGlassLook.committed) }
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val positionLabel = "${draft.roundToInt()}%"
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassTileIcon(icon = Icons.Rounded.Gradient, enabled = enabled)
+                Text(
+                    copy.look,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+            }
+            GlassLookPreview(enabled = enabled)
+            val sliderState = remember { SliderState(draft, 0, 0f..100f) }
+            sliderState.value = draft
+            Slider(
+                state = sliderState,
+                onValueChange = { raw ->
+                    val snapped = if (kotlin.math.abs(raw - LevyraGlassLook.DEFAULT) < GlassLookSnap) LevyraGlassLook.DEFAULT.toFloat() else raw
+                    draft = snapped
+                    LevyraGlassLook.preview(snapped.roundToInt())
+                },
+                onValueChangeFinished = {
+                    val committed = draft.roundToInt().coerceIn(0, 100)
+                    if (committed != stored) onCommit(committed)
+                },
+                enabled = enabled,
+                interactionSource = interactionSource,
+                thumb = {
+                    SliderDefaults.Thumb(interactionSource = interactionSource, colors = sliderColors, enabled = enabled)
+                },
+                track = { trackState: SliderState ->
+                    SliderDefaults.Track(
+                        sliderState = trackState,
+                        colors = sliderColors,
+                        enabled = enabled,
+                        modifier = Modifier.height(GlassSliderTrackHeight)
+                    )
+                },
+                modifier = Modifier.semantics {
+                    contentDescription = copy.look
+                    stateDescription = positionLabel
+                }
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(copy.lookClear, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                Text(copy.lookTinted, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassLookPreview(enabled: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val tone = levyraUtilityColors(LevyraUtilitySeed)
+    val glass = rememberGlassBackdropState(enabled && rememberGlassBlurAllowed())
+    val pattern = remember(tone.accent, scheme.tertiary, scheme.primary) {
+        listOf(tone.accent, scheme.tertiary, scheme.primary, tone.accent.copy(alpha = 0.6f))
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(GlassLookPreviewHeight)
+            .clip(RoundedCornerShape(GlassTileInnerCorner * 2))
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .glassBackdropSource(glass)
+                .drawBehind {
+                    drawRect(Brush.linearGradient(pattern))
+                    val stripe = size.width / GlassLookStripes
+                    for (index in 0 until GlassLookStripes step 2) {
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.28f),
+                            topLeft = Offset(index * stripe, 0f),
+                            size = Size(stripe, size.height)
+                        )
+                    }
+                }
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .glassSurface(
+                    state = glass,
+                    shape = CircleShape,
+                    tint = scheme.surface.copy(alpha = 0.22f),
+                    fallbackColor = scheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                    borderColor = Color.White.copy(alpha = 0.32f),
+                    blurRadius = 24.dp,
+                    highlightAlpha = 0.07f,
+                    refraction = true,
+                    followsLook = true
+                )
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+private const val GlassLookSnap = 3f
+private const val GlassLookStripes = 12
+private val GlassLookPreviewHeight = 72.dp

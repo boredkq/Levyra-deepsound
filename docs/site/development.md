@@ -2,8 +2,8 @@
 
 Levyra is built as two native applications:
 
-- **Android**: Kotlin, Jetpack Compose, and AndroidX Media3 / ExoPlayer.
-- **Windows**: Kotlin, Compose Multiplatform, and libvlc.
+- **Android.** Kotlin, Jetpack Compose, and AndroidX Media3 / ExoPlayer.
+- **Desktop (Windows and Linux).** Kotlin, Compose Multiplatform, and libvlc.
 
 ## Clone the repository
 
@@ -18,7 +18,7 @@ cd Levyra-deepsound
 
 - JDK 17
 - Android SDK Platform 37
-- Gradle 9.7.0 (using the repository wrapper)
+- Gradle 9.9.3 (using the repository wrapper)
 
 ### Debug build
 
@@ -112,16 +112,16 @@ Each run generates a JSON summary along with raw Logcat output, MediaSession sta
 
 Release builds require a valid signing configuration.
 
-## Windows Desktop
+## Desktop (Windows and Linux)
 
-### Requirements
+### Windows requirements
 
 - Windows 10 or 11 (x64)
 - JDK 21 LTS
 - VLC 3.0.x / libvlc runtime
 - WiX Toolset 3.14 (for MSI installers)
 
-### Building packages
+### Building Windows packages
 
 ```powershell
 cd desktop
@@ -130,19 +130,40 @@ cd desktop
 .\gradlew.bat packageReleaseMsi packageReleaseExe
 ```
 
-Desktop binaries and installers are output to:
+Windows binaries and installers are written to:
 
 ```text
 desktop/app/build/compose/binaries/main-release/
 ```
 
+### Linux requirements
+
+- Linux x64
+- JDK 21 LTS
+- `libvlc5`, `vlc-plugin-base`, `rpm`, and `fakeroot`
+
+### Building Linux packages
+
+```bash
+sudo apt install libvlc5 vlc-plugin-base rpm fakeroot
+cd desktop
+./gradlew assemble check
+./gradlew createReleaseDistributable packageReleaseDeb packageReleaseRpm
+cd ..
+python3 desktop/packaging/linux/prepare_assets.py
+```
+
+Linux DEB, RPM, and portable `tar.gz` assets are written to `desktop/build/linux-assets/`. See [desktop/README.md](https://github.com/LUC4N3X/Levyra-deepsound/blob/main/desktop/README.md) for packaging and runtime details.
+
 ## Repository map
 
 ```text
-app/                 Android client
-desktop/             Windows Desktop client
-baselineprofile/     Android baseline profile definitions
-levyra-recognition/  Audio recognition module
+app/                 Android client shell and shared screens
+providers/           One folder per music service (youtube, jiosaavn, apple, spotify, qobuz, tidal, lastfm)
+skins/               One folder per skin
+modules/             Shared engines: audio-dsp, native-audio, recognition, baselineprofile, nexus, automix
+desktop/             Windows and Linux Desktop client
+vendor/              Vendored third-party sources (QuickJS-NG)
 docs/                Project documentation and website
 scripts/             Build, CI, and validation tools
 ```

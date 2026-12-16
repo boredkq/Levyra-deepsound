@@ -1,0 +1,19 @@
+# Levyra database field notes
+
+- Every Room version bump ships an additive migration, the exported schema JSON
+  and a migration androidTest run on the API 37 emulator against real data.
+- Never reuse a retired SharedPreferences key with a new meaning; add a new key
+  (for example `audio_language_choice_v2`).
+- Changes to persisted settings or profiles keep old data byte-identical and add
+  a test built with the old data.
+- When pulling a database from a device, pull the `-wal` file too, or recent
+  writes look missing.
+- The #1604 stack points to `LocalMediaDao.observeAvailable()`. The catalog
+  and Speed Dial cleanup collected it separately at startup, so Room
+  materialized the full rows twice. The repository shares one observation
+  with one replayed snapshot. Playlist import reads Room directly for a
+  fresh snapshot.
+- Never sort files with `sortedBy { it.lastModified() }` (#1558): the selector
+  runs on every comparison and reads the disk again, so a concurrent write
+  changes the keys mid-sort and TimSort throws `Comparison method violates its
+  general contract!`. Read each `lastModified()` once into pairs, then sort.

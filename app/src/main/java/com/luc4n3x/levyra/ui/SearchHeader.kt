@@ -59,6 +59,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -113,7 +114,8 @@ internal fun SearchHeader(
     onBack: () -> Unit,
     userName: String = "",
     onSettings: () -> Unit = {},
-    spotifyFocus: MutableState<Boolean>? = null
+    spotifyFocus: MutableState<Boolean>? = null,
+    onLyrics: (() -> Unit)? = null
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -145,6 +147,10 @@ internal fun SearchHeader(
         )
         return
     }
+    if (LevyraIsPrismOnly) {
+        PrismSearchHeader(query, isSearching, recognitionAvailable, recognitionBusy, onQuery, onSearch, onClear, onBack, launchVoiceSearch, toggleRecognition, onLyrics)
+        return
+    }
     if (LevyraIsAppleMusic) {
         AppleMusicSearchHeader(
             query, recognitionAvailable, recognitionBusy, onQuery, onSearch, onClear,
@@ -161,13 +167,13 @@ internal fun SearchHeader(
     }
 
     DefaultSearchHeader(query, placeholder, animatePlaceholder, isSearching, recognitionAvailable, recognitionBusy,
-        onQuery, onClear, onBack, launchVoiceSearch, toggleRecognition)
+        onQuery, onClear, onBack, launchVoiceSearch, toggleRecognition, onLyrics)
 }
 
-private data class SearchVoiceActions(val voice: () -> Unit, val recognize: () -> Unit)
+internal data class SearchVoiceActions(val voice: () -> Unit, val recognize: () -> Unit)
 
 @Composable
-private fun rememberSearchVoiceActions(
+internal fun rememberSearchVoiceActions(
     recognitionBusy: Boolean, onRecognize: () -> Unit, onCancelRecognition: () -> Unit,
     onQuery: (String) -> Unit, onSearch: (String) -> Unit
 ): SearchVoiceActions {
@@ -220,7 +226,8 @@ private fun rememberSearchVoiceActions(
 private fun DefaultSearchHeader(
     query: String, placeholder: String, animatePlaceholder: Boolean, isSearching: Boolean,
     recognitionAvailable: Boolean, recognitionBusy: Boolean, onQuery: (String) -> Unit,
-    onClear: () -> Unit, onBack: () -> Unit, launchVoiceSearch: () -> Unit, toggleRecognition: () -> Unit
+    onClear: () -> Unit, onBack: () -> Unit, launchVoiceSearch: () -> Unit, toggleRecognition: () -> Unit,
+    onLyrics: (() -> Unit)? = null
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -229,7 +236,9 @@ private fun DefaultSearchHeader(
     val fieldInteraction = remember { MutableInteractionSource() }
     val fieldFocused by fieldInteraction.collectIsFocusedAsState()
     val scheme = MaterialTheme.colorScheme
-    val (fieldContainer, searchBadgeColor, focusRing, searchIconTint, fieldCorner) = rememberSearchHeaderAppearance(fieldFocused, query, animationsEnabled, scheme)
+    val appearance = rememberSearchHeaderAppearance(fieldFocused, query, animationsEnabled, scheme)
+    val field = searchFieldStyle(appearance, fieldFocused, query.isNotEmpty())
+    val defaultSkin = com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin
 
     Row(
         modifier = Modifier
@@ -244,41 +253,51 @@ private fun DefaultSearchHeader(
                 focusManager.clearFocus()
                 keyboardController?.hide()
             },
-            contentDescription = strings.back
+            contentDescription = strings.back,
+            colors = field.backColors
         )
 
         Surface(
-            color = fieldContainer,
-            border = if (LevyraIsSpotify) null else BorderStroke(if (LevyraIsPrism) 1.5.dp else 2.dp, focusRing),
-            shape = RoundedCornerShape(fieldCorner),
+            color = field.container,
+            border = field.border,
+            shape = field.shape,
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 60.dp)
+                .heightIn(min = field.minHeight)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = if (defaultSkin) 16.dp else 8.dp, end = if (defaultSkin) 4.dp else 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (defaultSkin) 4.dp else 6.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(searchBadgeColor, MaterialShapes.Cookie4Sided.toShape())
-                ) {
+                if (defaultSkin) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = searchIconTint,
+                        tint = field.icon,
                         modifier = Modifier.size(22.dp)
                     )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(field.badge, MaterialShapes.Cookie4Sided.toShape())
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = field.icon,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
 
-                SearchHeaderTextField(query, placeholder, animatePlaceholder, fieldInteraction, onQuery, Modifier.weight(1f).padding(start = 4.dp))
+                SearchHeaderTextField(query, placeholder, animatePlaceholder, fieldInteraction, onQuery, Modifier.weight(1f).padding(start = if (defaultSkin) 8.dp else 4.dp))
 
-                SearchHeaderActionButtons(query, isSearching, fieldFocused, recognitionAvailable, recognitionBusy, onClear, launchVoiceSearch, toggleRecognition)
+                SearchHeaderActionButtons(query, isSearching, fieldFocused, recognitionAvailable, recognitionBusy, onClear, launchVoiceSearch, toggleRecognition, onLyrics)
             }
         }
     }
@@ -325,6 +344,53 @@ internal fun searchFocusRing(scheme: androidx.compose.material3.ColorScheme, foc
 
 private data class SearchHeaderAppearance(val container: Color, val badge: Color, val ring: Brush, val icon: Color, val corner: Dp)
 
+private class SearchFieldStyle(
+    val container: Color,
+    val border: BorderStroke?,
+    val shape: androidx.compose.ui.graphics.Shape,
+    val minHeight: Dp,
+    val badge: Color,
+    val icon: Color,
+    val backColors: androidx.compose.material3.IconButtonColors
+)
+
+@Composable
+private fun searchFieldStyle(appearance: SearchHeaderAppearance, focused: Boolean, hasQuery: Boolean): SearchFieldStyle {
+    if (!com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) {
+        return SearchFieldStyle(
+            container = appearance.container,
+            border = if (LevyraIsSpotify) null else BorderStroke(if (LevyraIsPrism) 1.5.dp else 2.dp, appearance.ring),
+            shape = RoundedCornerShape(appearance.corner),
+            minHeight = 60.dp,
+            badge = appearance.badge,
+            icon = appearance.icon,
+            backColors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors()
+        )
+    }
+    val accent = com.luc4n3x.levyra.ui.components.levyraUtilityColors(com.luc4n3x.levyra.ui.components.LevyraUtilitySeed).accent
+    val fill = defaultSearchGlassFill(focused)
+    return SearchFieldStyle(
+        container = fill,
+        border = BorderStroke(1.dp, defaultSearchGlassEdge(focused, accent)),
+        shape = RoundedCornerShape(50),
+        minHeight = 54.dp,
+        badge = Color.Transparent,
+        icon = if (focused || hasQuery) accent else LevyraMuted,
+        backColors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(containerColor = fill, contentColor = LevyraText)
+    )
+}
+
+private fun defaultSearchGlassFill(focused: Boolean): Color = when {
+    LevyraIsLight -> Color.White.copy(alpha = if (focused) 0.78f else 0.62f)
+    else -> Color.Black.copy(alpha = if (focused) 0.42f else 0.30f)
+}
+
+private fun defaultSearchGlassEdge(focused: Boolean, accent: Color): Color = when {
+    focused -> accent.copy(alpha = 0.85f)
+    LevyraIsLight -> Color(0x1F11131F)
+    else -> Color.White.copy(alpha = 0.16f)
+}
+
 @Composable
 private fun rememberSearchHeaderAppearance(fieldFocused: Boolean, query: String, animationsEnabled: Boolean, scheme: androidx.compose.material3.ColorScheme): SearchHeaderAppearance {
     val fieldContainer by animateColorAsState(
@@ -361,7 +427,7 @@ private fun rememberSearchHeaderAppearance(fieldFocused: Boolean, query: String,
 }
 
 @Composable
-private fun SearchHeaderTextField(query: String, placeholder: String, animatePlaceholder: Boolean, fieldInteraction: MutableInteractionSource, onQuery: (String) -> Unit, modifier: Modifier) {
+internal fun SearchHeaderTextField(query: String, placeholder: String, animatePlaceholder: Boolean, fieldInteraction: MutableInteractionSource, onQuery: (String) -> Unit, modifier: Modifier, placeholderContent: (@Composable (String) -> Unit)? = null) {
     BasicTextField(
         value = query,
         onValueChange = onQuery,
@@ -377,7 +443,9 @@ private fun SearchHeaderTextField(query: String, placeholder: String, animatePla
         cursorBrush = SolidColor(if (LevyraIsTorque) LevyraActivePalette.blue else if (LevyraIsSpotify) SpotifyDesign.greenPress else LevyraCyan),
         decorationBox = { innerTextField ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
+                if (query.isEmpty() && placeholderContent != null) {
+                    placeholderContent(placeholder)
+                } else if (query.isEmpty()) {
                     Crossfade(
                         targetState = placeholder,
                         animationSpec = if (animatePlaceholder) tween(360) else snap(),
@@ -403,7 +471,7 @@ private fun SearchHeaderTextField(query: String, placeholder: String, animatePla
 }
 
 @Composable
-private fun SearchHeaderActionButtons(query: String, isSearching: Boolean, fieldFocused: Boolean, recognitionAvailable: Boolean, recognitionBusy: Boolean, onClear: () -> Unit, launchVoiceSearch: () -> Unit, toggleRecognition: () -> Unit) {
+private fun SearchHeaderActionButtons(query: String, isSearching: Boolean, fieldFocused: Boolean, recognitionAvailable: Boolean, recognitionBusy: Boolean, onClear: () -> Unit, launchVoiceSearch: () -> Unit, toggleRecognition: () -> Unit, onLyrics: (() -> Unit)? = null) {
     val strings = LocalLevyraStrings.current
     val scheme = MaterialTheme.colorScheme
     SearchHeaderClearAction(query, isSearching, onClear)
@@ -411,10 +479,23 @@ private fun SearchHeaderActionButtons(query: String, isSearching: Boolean, field
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(scheme.surfaceContainerHighest.copy(alpha = if (fieldFocused) 0.9f else 0.6f)),
+            .background(
+                if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) Color.Transparent
+                else scheme.surfaceContainerHighest.copy(alpha = if (fieldFocused) 0.9f else 0.6f)
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-    IconButton(
+    if (onLyrics != null && query.isEmpty()) {
+        IconButton(onClick = onLyrics, modifier = Modifier.size(38.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.FormatQuote,
+                contentDescription = strings.lyrics,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+    if (query.isEmpty() || !com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) IconButton(
         onClick = launchVoiceSearch,
         modifier = Modifier.size(38.dp)
     ) {
@@ -431,7 +512,7 @@ private fun SearchHeaderActionButtons(query: String, isSearching: Boolean, field
 }
 
 @Composable
-private fun SearchHeaderClearAction(query: String, isSearching: Boolean, onClear: () -> Unit) {
+internal fun SearchHeaderClearAction(query: String, isSearching: Boolean, onClear: () -> Unit) {
     val animationsEnabled = LocalAnimationsEnabled.current
     val strings = LocalLevyraStrings.current
     if (isSearching) {
@@ -462,10 +543,16 @@ private fun SearchHeaderClearAction(query: String, isSearching: Boolean, onClear
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SearchHeaderRecognitionButton(recognitionBusy: Boolean, toggleRecognition: () -> Unit) {
+internal fun SearchHeaderRecognitionButton(recognitionBusy: Boolean, toggleRecognition: () -> Unit) {
     val animationsEnabled = LocalAnimationsEnabled.current
     val strings = LocalLevyraStrings.current
     val scheme = MaterialTheme.colorScheme
+    val recognitionColors = if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) {
+        val tone = com.luc4n3x.levyra.ui.components.levyraUtilityColors(com.luc4n3x.levyra.ui.components.LevyraUtilitySeed)
+        if (recognitionBusy) tone.onAccent to tone.accent else tone.accent to tone.onAccent
+    } else {
+        if (recognitionBusy) scheme.primary to scheme.onPrimary else scheme.primaryContainer to scheme.onPrimaryContainer
+    }
     val recognitionRotation = if (recognitionBusy && animationsEnabled) {
         val spin = rememberInfiniteTransition(label = "search-recognition-spin")
         spin.animateFloat(
@@ -484,13 +571,13 @@ private fun SearchHeaderRecognitionButton(recognitionBusy: Boolean, toggleRecogn
             .size(40.dp)
             .graphicsLayer { rotationZ = recognitionRotation }
             .clip(MaterialShapes.Cookie9Sided.toShape())
-            .background(if (recognitionBusy) scheme.primary else scheme.primaryContainer)
+            .background(recognitionColors.first)
             .clickable(onClickLabel = strings.recognizeMusic, role = Role.Button, onClick = toggleRecognition)
     ) {
         Icon(
             imageVector = Icons.Rounded.GraphicEq,
             contentDescription = strings.recognizeMusic,
-            tint = if (recognitionBusy) scheme.onPrimary else scheme.onPrimaryContainer,
+            tint = recognitionColors.second,
             modifier = Modifier
                 .size(19.dp)
                 .graphicsLayer { rotationZ = -recognitionRotation }

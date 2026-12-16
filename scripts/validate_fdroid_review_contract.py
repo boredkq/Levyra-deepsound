@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # The coordinate is pinned here as a review contract as well as the Gradle alias:
 # adding a dependency or repointing an existing alias must be reviewed explicitly.
 FDROID_RUNTIME_DEPENDENCIES = {
+    "zxing.embedded": "com.journeyapps:zxing-android-embedded",
     "androidx.core.ktx": "androidx.core:core-ktx",
     "androidx.activity.compose": "androidx.activity:activity-compose",
     "androidx.lifecycle.runtime.ktx": "androidx.lifecycle:lifecycle-runtime-ktx",
@@ -35,6 +36,7 @@ FDROID_RUNTIME_DEPENDENCIES = {
     "androidx.car.app": "androidx.car.app:app",
     "androidx.car.app.projected": "androidx.car.app:app-projected",
     "androidx.media.compat": "androidx.media:media",
+    "androidx.webkit": "androidx.webkit:webkit",
     "androidx.media3.datasource.okhttp": "androidx.media3:media3-datasource-okhttp",
     "androidx.media3.datasource": "androidx.media3:media3-datasource",
     "androidx.media3.database": "androidx.media3:media3-database",
@@ -63,6 +65,8 @@ RUNTIME_DEPENDENCY_CALL = re.compile(
     r"^\s*(?:implementation|api|releaseImplementation|runtimeOnly|coreLibraryDesugaring)\s*\("
 )
 LIBS_ACCESSOR = re.compile(r"\blibs\.([A-Za-z0-9_.]+)")
+PROJECT_DEPENDENCY = re.compile(r'\bproject\(\s*"(:[A-Za-z0-9_.:-]+)"\s*\)')
+FDROID_SOURCE_MODULES = frozenset({":levyra-audio-dsp", ":levyra-js"})
 CATALOG_LIBRARY = re.compile(r'^([A-Za-z0-9_.-]+)\s*=\s*\{(.*)\}\s*$')
 CATALOG_GROUP = re.compile(r'\bgroup\s*=\s*"([^"]+)"')
 CATALOG_NAME = re.compile(r'\bname\s*=\s*"([^"]+)"')
@@ -88,8 +92,11 @@ def _fdroid_runtime_aliases(build: str) -> tuple[list[tuple[int, str]], list[str
             continue
 
         match = LIBS_ACCESSOR.search(line)
+        module = PROJECT_DEPENDENCY.search(line)
         if match:
             aliases.append((line_number, match.group(1)))
+        elif module and module.group(1) in FDROID_SOURCE_MODULES:
+            continue
         else:
             malformed.append(
                 f"line {line_number}: F-Droid runtime dependency must use a reviewed libs.* alias: {line.strip()}"
@@ -270,10 +277,12 @@ def collect_violations(
         "generic MPEG matching would incorrectly accept MP3 as MPEG-4",
     )
 
-    viewmodel_path = (
-        "app/src/main/java/com/luc4n3x/levyra/viewmodel/LevyraViewModel.kt"
+    viewmodel_path = "app/src/main/java/com/luc4n3x/levyra/viewmodel"
+    viewmodel_files = sorted(
+        {path.relative_to(root).as_posix() for path in (root / viewmodel_path).rglob("*.kt")}
+        | {relative for relative in overrides if relative.startswith(viewmodel_path + "/")}
     )
-    viewmodel = read(viewmodel_path)
+    viewmodel = "\n".join(read(relative) for relative in viewmodel_files)
     for forbidden in (
         'offlineExportMessage = "Salvato in',
         'title = "Caricamento playlist"',

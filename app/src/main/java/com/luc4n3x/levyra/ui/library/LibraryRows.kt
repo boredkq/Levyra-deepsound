@@ -1,5 +1,8 @@
 package com.luc4n3x.levyra.ui.library
 
+import com.luc4n3x.levyra.ui.rememberCardTransformSource
+import com.luc4n3x.levyra.ui.cardTransformTrigger
+import com.luc4n3x.levyra.ui.cardTransformArtwork
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -24,6 +27,8 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LibraryAddCheck
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Download
@@ -62,6 +67,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.luc4n3x.levyra.domain.playableTrackCount
+import com.luc4n3x.levyra.domain.totalDurationMs
 import com.luc4n3x.levyra.domain.Playlist
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.ui.components.LevyraArtistAvatar
@@ -107,6 +114,8 @@ internal fun LibraryTrackRow(
     onChangeMatch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsAtelier) return com.luc4n3x.levyra.ui.media.AtelierLibraryTrackRow(track, selected, selectionActive, isCurrent, isPlaying, isFavorite, isDownloaded, downloadProgress, metadata, onClick, onLongClick, onFavorite, onDownload, onQueue, onAddToPlaylist, onEditTags, onKeepOffline, onDeleteDownload, onRemoveFromPlaylist, onChangeMatch, modifier)
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) return com.luc4n3x.levyra.ui.media.MonoLibraryTrackRow(track, selected, selectionActive, isCurrent, isPlaying, isFavorite, isDownloaded, downloadProgress, metadata, onClick, onLongClick, onFavorite, onDownload, onQueue, onAddToPlaylist, onEditTags, onKeepOffline, onDeleteDownload, onRemoveFromPlaylist, onChangeMatch, modifier)
     val strings = LocalLevyraStrings.current
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
@@ -122,6 +131,7 @@ internal fun LibraryTrackRow(
         Box(contentAlignment = Alignment.Center) {
             LibraryArtwork(
                 url = track.largeThumbnailUrl.ifBlank { track.thumbnailUrl },
+                fallbackUrl = com.luc4n3x.levyra.domain.LevyraPersonalOrbit.youtubeFallbackArtwork(track).orEmpty(),
                 title = track.title,
                 modifier = Modifier.size(LevyraCardDesign.RowThumb),
                 shape = LibraryArtworkShape,
@@ -148,6 +158,7 @@ internal fun LibraryTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             LevyraRowText(
                 title = track.title,
+                explicit = track.explicit,
                 subtitle = libraryTrackSubtitle(track, metadata),
                 titleColor = if (isCurrent) LevyraCyan else LevyraText,
                 downloaded = isDownloaded,
@@ -333,7 +344,7 @@ internal fun LibraryPlaylistRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${strings.formatTrackCount(playlist.size)} · ${strings.formatLibraryDuration(playlist.tracks.sumOf { it.durationMs })}",
+                    "${strings.formatTrackCount(playlist.playableTrackCount)} · ${strings.formatLibraryDuration(playlist.totalDurationMs)}",
                     color = LevyraMuted,
                     style = LevyraType.caption
                 )
@@ -352,6 +363,48 @@ internal fun LibraryPlaylistRow(
                         tint = if (playlist.tracks.isNotEmpty()) LevyraCyan else LevyraMuted.copy(alpha = 0.35f)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LibrarySavedPlaylistRow(
+    saved: com.luc4n3x.levyra.domain.SavedPlaylist,
+    removeLabel: String,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val subtitle = listOf(saved.hit.author, saved.hit.trackCountLabel).filter(String::isNotBlank).joinToString(" · ")
+    Surface(
+        color = Color.Transparent,
+        shape = LibraryRowShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(LibraryRowShape)
+            .clickable(onClickLabel = saved.hit.title, onClick = onOpen)
+    ) {
+        Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LibraryArtwork(saved.hit.thumbnailUrl, saved.hit.title, Modifier.size(64.dp), LibraryArtworkShape, false)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    saved.hit.title,
+                    color = LevyraText,
+                    style = LevyraType.contentTitle,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, color = LevyraMuted, style = LevyraType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            IconButton(onClick = onRemove) {
+                Icon(
+                    Icons.Rounded.LibraryAddCheck,
+                    contentDescription = "$removeLabel, ${saved.hit.title}",
+                    tint = LevyraCyan
+                )
             }
         }
     }
@@ -499,8 +552,9 @@ private fun LibraryPlaylistGridCard(
     modifier: Modifier
 ) {
     val strings = LocalLevyraStrings.current
-    Column(modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        Box {
+    val transformSource = rememberCardTransformSource(playlist.coverUrl, LevyraCardDesign.SurfaceCorner)
+    Column(modifier = modifier.cardTransformTrigger(transformSource).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(Modifier.cardTransformArtwork(transformSource)) {
             LibraryArtwork(
                 playlist.coverUrl,
                 playlist.name,
@@ -525,7 +579,7 @@ private fun LibraryPlaylistGridCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Text(strings.formatTrackCount(playlist.size), color = LevyraMuted, style = LevyraType.caption)
+        Text(strings.formatTrackCount(playlist.playableTrackCount), color = LevyraMuted, style = LevyraType.caption)
     }
 }
 
@@ -583,8 +637,9 @@ private fun LibraryAlbumGridCard(
     onLongClick: () -> Unit,
     modifier: Modifier
 ) {
-    Column(modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        Box {
+    val transformSource = rememberCardTransformSource(album.artworkUrl, LevyraCardDesign.SurfaceCorner)
+    Column(modifier = modifier.cardTransformTrigger(transformSource).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(Modifier.cardTransformArtwork(transformSource)) {
             LibraryArtwork(
                 album.artworkUrl,
                 album.title,
@@ -703,9 +758,12 @@ internal fun LibraryArtwork(
     title: String,
     modifier: Modifier,
     shape: androidx.compose.ui.graphics.Shape,
-    selected: Boolean
+    selected: Boolean,
+    fallbackUrl: String = ""
 ) {
-    var failed by remember(url) { mutableStateOf(false) }
+    var failed by remember(url, fallbackUrl) { mutableStateOf(false) }
+    var usingFallback by remember(url, fallbackUrl) { mutableStateOf(url.isBlank()) }
+    val model = if (usingFallback) fallbackUrl else url
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = modifier
@@ -714,12 +772,14 @@ internal fun LibraryArtwork(
             .then(if (selected) Modifier.border(2.dp, LevyraCyan, shape) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        if (url.isNotBlank() && !failed) {
+        if (model.isNotBlank() && !failed) {
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onError = { failed = true },
+                onError = {
+                    if (!usingFallback && fallbackUrl.isNotBlank() && fallbackUrl != url) usingFallback = true else failed = true
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else {

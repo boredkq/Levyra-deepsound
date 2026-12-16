@@ -83,6 +83,8 @@ val canvasClientKey = if (isFdroidBuild) {
 } else {
     envOrProperty("LEVYRA_CANVAS_CLIENT_KEY", "levyraCanvasClientKey").ifBlank { "levyra_canvas_client_key" }
 }
+val publicLastFmApiKey = "91b4cb20fcbb97e574f8046f762ef963"
+val lastFmApiKey = envOrProperty("LASTFM_API_KEY", "lastFmApiKey").ifBlank { publicLastFmApiKey }
 val releaseStoreFilePath = envOrProperty("LEVYRA_KEYSTORE_FILE", "levyraStoreFile").ifBlank { "app/levyra-release.jks" }
 val releaseStorePassword = envOrProperty("LEVYRA_KEYSTORE_PASSWORD", "levyraStorePassword").ifBlank { "levyra_release_2026" }
 val releaseKeyAlias = envOrProperty("LEVYRA_KEY_ALIAS", "levyraKeyAlias").ifBlank { "levyra_release" }
@@ -113,7 +115,7 @@ if (isReleaseTaskRequested() && !isFdroidBuild && !releaseSigningAvailable) {
 fun normalizedVersionName(value: String): String {
     val clean = value.trim().removePrefix("v").removePrefix("V")
     val match = Regex("\\d+(?:\\.\\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?").find(clean)?.value
-    return match ?: clean.ifBlank { "3.0.5" }
+    return match ?: clean.ifBlank { "3.2.11" }
 }
 
 fun generatedVersionCode(versionName: String): Int {
@@ -144,7 +146,7 @@ val levyraVersionName = normalizedVersionName(
     (findProperty("levyraVersionName") as? String)
         ?: System.getenv("LEVYRA_VERSION_NAME")
         ?: githubTagVersionName()
-        ?: "3.0.5"
+        ?: "3.2.11"
 )
 
 val levyraVersionCode = ((findProperty("levyraVersionCode") as? String)
@@ -153,9 +155,29 @@ val levyraVersionCode = ((findProperty("levyraVersionCode") as? String)
     ?.takeIf { it > 0 }
     ?: generatedVersionCode(levyraVersionName)
 
+apply(from = rootProject.file("gradle/levyra-l10n.gradle.kts"))
+
+@Suppress("UNCHECKED_CAST")
+val registerLevyraL10nCompile = extra["registerLevyraL10nCompile"] as (
+    String,
+    String,
+    java.io.File,
+    org.gradle.api.provider.Provider<org.gradle.api.file.Directory>
+) -> org.gradle.api.tasks.TaskProvider<out org.gradle.api.Task>
+
+val generatedAppL10nResources = layout.buildDirectory.dir("generated/resources/levyraL10nApp")
+val compileAppL10n = registerLevyraL10nCompile(
+    "compileAppL10n",
+    "app",
+    rootProject.file("l10n/app"),
+    generatedAppL10nResources
+)
+
 android {
     namespace = "com.luc4n3x.levyra"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.luc4n3x.levyra"
@@ -172,16 +194,33 @@ android {
         buildConfigField("String", "YOUTUBE_INNERTUBE_API_KEY", buildConfigString(youtubeInnertubeApiKey))
         buildConfigField("String", "CANVAS_RESOLVER_URL", buildConfigString(canvasResolverUrl))
         buildConfigField("String", "CANVAS_CLIENT_KEY", buildConfigString(canvasClientKey))
+        buildConfigField("boolean", "DONATION_GOAL_ENABLED", (!isFdroidBuild).toString())
+        buildConfigField("String", "LASTFM_API_KEY", buildConfigString(lastFmApiKey))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    sourceSets.getByName("main").resources.directories.add(
+        generatedAppL10nResources.get().asFile.absolutePath
+    )
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 
     sourceSets.getByName("main").kotlin.directories.add(
         if (isFdroidBuild) "src/fdroid/java" else "src/upstream/java"
     )
+    listOf("apple", "jiosaavn", "lastfm", "qobuz", "spotify", "tidal", "youtube").forEach { provider ->
+        sourceSets.getByName("main").kotlin.directories.add("../providers/$provider/android/src/main/java")
+        sourceSets.getByName("test").kotlin.directories.add("../providers/$provider/android/src/test/java")
+    }
+    listOf(
+        "apple-music-style", "atelier", "default", "ivory", "mono", "nocturne78",
+        "prism", "qobuz-style", "spotify-style", "torque", "youtube-music-style"
+    ).forEach { skin ->
+        sourceSets.getByName("main").kotlin.directories.add("../skins/$skin/src/main/java")
+        sourceSets.getByName("test").kotlin.directories.add("../skins/$skin/src/test/java")
+    }
     if (!isFdroidBuild) {
         sourceSets.getByName("main").jniLibs.directories.add("src/upstream/jniLibs")
+        sourceSets.getByName("main").assets.directories.add("src/upstream/assets")
     }
     sourceSets.getByName("debug").kotlin.directories.add("src/noDiagnostics/java")
     sourceSets.getByName("release").kotlin.directories.add("src/noDiagnostics/java")
@@ -290,6 +329,13 @@ android {
 }
 
 
+tasks.matching {
+    it.name.contains("JavaRes", ignoreCase = true) ||
+        it.name.contains("JavaResource", ignoreCase = true)
+}.configureEach {
+    dependsOn(compileAppL10n)
+}
+
 kotlin {
     jvmToolchain(if (isFdroidBuild) 21 else 17)
 }
@@ -303,7 +349,9 @@ configurations.configureEach {
 }
 
 dependencies {
+    implementation(libs.zxing.embedded)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.activity.compose)
     if (!isFdroidBuild) implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -318,6 +366,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.text.googlefonts)
     implementation(libs.androidx.media3.exoplayer)
     if (!isFdroidBuild) implementation(project(":levyra-native-audio"))
+    implementation(project(":levyra-audio-dsp"))
+    implementation(project(":levyra-js"))
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.session)

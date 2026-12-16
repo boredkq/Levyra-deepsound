@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ThumbUp
@@ -24,12 +25,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.luc4n3x.levyra.domain.playableTrackCount
 import com.luc4n3x.levyra.domain.Playlist
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.ui.CoverImage
 import com.luc4n3x.levyra.ui.StableRemoteArtwork
 import com.luc4n3x.levyra.ui.YouTubeMusicChipRow
 import com.luc4n3x.levyra.ui.YouTubeMusicIconAction
+import com.luc4n3x.levyra.ui.YouTubeMusicSectionHeader
 import com.luc4n3x.levyra.ui.components.LevyraPressScale
 import com.luc4n3x.levyra.ui.components.levyraPressable
 import com.luc4n3x.levyra.ui.theme.YouTubeMusicDesign
@@ -42,6 +45,14 @@ internal class YouTubeMusicLibraryRows(
     val artistLabel: String,
     val moreLabel: String,
     val trackCount: (Int) -> String
+)
+
+internal class YouTubeMusicShortcutRow(
+    val title: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val colors: List<Color>,
+    val onOpen: () -> Unit
 )
 
 internal class YouTubeMusicLibraryActions(
@@ -79,7 +90,10 @@ internal fun YouTubeMusicLibraryOverview(
     albums: List<LibraryAlbum>,
     artists: List<LibraryArtist>,
     copy: YouTubeMusicLibraryRows,
-    actions: YouTubeMusicLibraryActions
+    actions: YouTubeMusicLibraryActions,
+    savedPlaylists: List<com.luc4n3x.levyra.domain.SavedPlaylist> = emptyList(),
+    onOpenSavedPlaylist: (com.luc4n3x.levyra.domain.SavedPlaylist) -> Unit = {},
+    shortcuts: List<YouTubeMusicShortcutRow> = emptyList()
 ) {
     Column(Modifier.youTubeMusicBleed(16.dp)) {
         YouTubeMusicLibraryRow(
@@ -96,14 +110,38 @@ internal fun YouTubeMusicLibraryOverview(
                 }
             }
         )
+        shortcuts.forEach { row ->
+            YouTubeMusicLibraryRow(
+                title = row.title,
+                subtitle = row.subtitle,
+                pinned = true,
+                onClick = row.onOpen,
+                artwork = {
+                    Box(
+                        Modifier.fillMaxSize().background(Brush.linearGradient(row.colors)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(row.icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
+                }
+            )
+        }
         playlists.forEach { playlist ->
             YouTubeMusicLibraryRow(
                 title = playlist.name,
-                subtitle = "${copy.playlistLabel} • ${copy.trackCount(playlist.size)}",
+                subtitle = "${copy.playlistLabel} • ${copy.trackCount(playlist.playableTrackCount)}",
                 onClick = { actions.onOpenPlaylist(playlist) },
                 onMore = { actions.onPlaylistMore(playlist) },
                 moreLabel = copy.moreLabel,
                 artwork = { YouTubeMusicLibraryCover(playlist.coverUrl, playlist.tracks.firstOrNull()) }
+            )
+        }
+        savedPlaylists.forEach { saved ->
+            YouTubeMusicLibraryRow(
+                title = saved.hit.title,
+                subtitle = listOf(copy.playlistLabel, saved.hit.author).filter(String::isNotBlank).joinToString(" • "),
+                onClick = { onOpenSavedPlaylist(saved) },
+                artwork = { YouTubeMusicLibraryCover(saved.hit.thumbnailUrl, null) }
             )
         }
         albums.forEach { album ->
@@ -123,6 +161,23 @@ internal fun YouTubeMusicLibraryOverview(
                 artwork = { YouTubeMusicLibraryCover(artist.artworkUrl, artist.tracks.firstOrNull()) }
             )
         }
+    }
+}
+
+@Composable
+internal fun YouTubeMusicInsightsShelf(header: String, title: String, subtitle: String, onOpen: () -> Unit) {
+    Column {
+        YouTubeMusicSectionHeader(header)
+        YouTubeMusicLibraryRow(
+            title = title,
+            subtitle = subtitle,
+            onClick = onOpen,
+            artwork = {
+                Box(Modifier.fillMaxSize().background(Brush.linearGradient(YouTubeMusicPulseColors)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Insights, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+            }
+        )
     }
 }
 

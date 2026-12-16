@@ -2,6 +2,7 @@ package com.luc4n3x.levyra.data
 
 import com.luc4n3x.levyra.data.local.DownloadEntity
 import com.luc4n3x.levyra.domain.DownloadOwnership
+import com.luc4n3x.levyra.domain.SponsorSegment
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,7 +29,9 @@ class BackupDownloadedTracksTest {
             downloadPreset = "high",
             downloadQuality = "256k",
             savedAt = 123_456L,
-            ownership = DownloadOwnership.SMART_OFFLINE.name
+            ownership = DownloadOwnership.SMART_OFFLINE.name,
+            artworkUrl = "https://lh3.googleusercontent.com/cover=w544-h544",
+            sponsorSegmentsJson = encodeOfflineSponsorSegments(listOf(SponsorSegment(10L, 1_000L, "intro")))
         )
 
         val restored = parseDownloads(JSONArray().put(downloadToJson(download)))
@@ -40,10 +43,24 @@ class BackupDownloadedTracksTest {
     fun legacyBackupWithoutOwnershipRestoresAsProtectedManualDownload() {
         val legacy = downloadToJson(download("track-1", "content://downloads/1", "Track.m4a"))
         legacy.remove("ownership")
+        legacy.remove("sponsorSegmentsJson")
 
         val restored = parseDownloads(JSONArray().put(legacy)).single()
 
         assertEquals(DownloadOwnership.MANUAL.name, restored.ownership)
+        assertEquals("", restored.sponsorSegmentsJson)
+    }
+
+    @Test
+    fun restoredArtworkAcceptsOnlyHttpsAndDefaultsToEmpty() {
+        val legacy = downloadToJson(download("track-1", "content://downloads/1", "Track.flac"))
+        legacy.remove("artworkUrl")
+        val unsafe = downloadToJson(download("track-2", "content://downloads/2", "Other.flac"))
+            .put("artworkUrl", "file:///data/data/other/cover.jpg")
+
+        val restored = parseDownloads(JSONArray().put(legacy).put(unsafe))
+
+        assertEquals(listOf("", ""), restored.map { it.artworkUrl })
     }
 
     @Test
@@ -65,7 +82,12 @@ class BackupDownloadedTracksTest {
             trackId = "track-1",
             uri = "content://media/external/audio/media/7",
             fileName = "Artist - Track.m4a"
-        ).copy(embeddedMetadata = true, downloadPreset = "automatic", downloadQuality = "best")
+        ).copy(
+            embeddedMetadata = true,
+            downloadPreset = "automatic",
+            downloadQuality = "best",
+            sponsorSegmentsJson = encodeOfflineSponsorSegments(listOf(SponsorSegment(10L, 1_000L, "intro")))
+        )
         val discovered = download(
             trackId = "",
             uri = "content://media/external/audio/media/42",
@@ -81,6 +103,13 @@ class BackupDownloadedTracksTest {
         assertEquals(backup.downloadPreset, restored.downloadPreset)
         assertEquals(backup.downloadQuality, restored.downloadQuality)
         assertTrue(restored.embeddedMetadata)
+        assertEquals(backup.sponsorSegmentsJson, restored.sponsorSegmentsJson)
+
+        val differentRecording = discovered.copy(durationMs = discovered.durationMs + 8_000L)
+        val restoredDifferent = reconcileDownloadedTracks(listOf(backup), listOf(differentRecording)) {
+            it == differentRecording.uri
+        }.single()
+        assertEquals("", restoredDifferent.sponsorSegmentsJson)
     }
 
     @Test

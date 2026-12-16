@@ -17,12 +17,9 @@ description: Automatically use for Levyra pre-merge/pre-release validation, Andr
 
 Do not change versions, publish, tag, merge, upload, or release unless those actions are separately and explicitly authorized.
 
-Android and Desktop versioning are independent:
+Android, Windows, and Linux use `levyraVersionName` from the root `gradle.properties`. Android uses `levyraVersionCode` for APK upgrades.
 
-- Android uses `levyraVersionName` and `levyraVersionCode` in the existing Android configuration.
-- Desktop uses `desktop/version.properties` and `desktop-v<version>` tags.
-
-Never update one platform's version merely because the other platform is releasing.
+Verify the `v<version>` APK release, then attach Windows and Linux packages built from the same commit. The initial 3.2.5 Desktop packages use the commit enabling the shared release.
 
 ## Release-note authoring contract
 
@@ -85,8 +82,24 @@ When an Android change needs runtime verification, prefer semantic, reproducible
 - For playback changes, verify the exact affected path (song/audio mode, native-video mode, queue transition, background/foreground, notification, or other relevant behavior) rather than treating a successful app launch as playback validation.
 - Emulator success does not prove physical-device, Android Auto, notification, Bluetooth/media-key, battery, OEM, or hardware-decoder behavior. Report each category separately.
 
-This adopts the strongest idea from SimpMusic's Android emulator workflow: semantic navigation and structured evidence instead of brittle pixel automation, without vendoring its helper scripts into Levyra.
+## Field lessons for local Android evidence
+
+- Drive `com.luc4n3x.levyra.debug` (the debug `applicationIdSuffix`); a release `com.luc4n3x.levyra` may share the device.
+- Build local debug APKs with `-PlevyraFdroidBuild=true` so InnerTube search, album and playlist tracks load without CI secrets. Without it, album-track checks are BLOCKED by environment, not app failures.
+- Never pipe Gradle into `tail`/`grep` when its status matters: log to a file, print the exit code, and confirm the APK timestamp changed before installing.
+- In Git Bash, export `MSYS_NO_PATHCONV=1` before `adb` commands with device paths such as `/sdcard/...`; otherwise they are rewritten to Windows paths.
+- Confirm `mCurrentFocus` is the Levyra activity before recording; a stray `BACK` leaves the app and the capture shows the launcher.
+- Read playback state per package from `dumpsys media_session`; the first `state=` line may belong to another session.
+- Clear text fields with `input keyevent 123` then repeated `67`; `input keycombination` injects stray characters. Close the IME (`mInputShown=false`) before any swipe, or glide typing corrupts the field.
+- Levyra requests `FULL_USER` orientation outside PiP, so test phone landscape at the device's normal size with `wm user-rotation lock 1`. Check adaptive tablet layouts separately with `wm size 1600x2560` and `wm density 320`. Reset size, density and rotation afterwards.
+- Inject motion with `adb emu sensor set acceleration x:y:z`. The emulator accelerometer reports about every 66 ms, so hold each shake direction about 90 ms. `dumpsys sensorservice` lists registrations with batching and result (`OK`/`BAD_VALUE`).
+- Emulator frame time sits near 20 ms at p50 even at rest. Compare `gfxinfo` before and after on the same target and never present emulator jank as device performance.
+- Frame-by-frame review: `screenrecord` then `ffmpeg -vf "fps=30,crop=...,tile=12x6"` contact sheets of the changed region.
 
 ## Reporting
 
 List every command/check with its result. A blocked or skipped check is not a pass. Report manual playback, Android Auto, notification, PiP, Windows installer, update, protocol, media-key, and native VLC checks as unverified unless actually performed.
+
+## Field notes
+
+Read `references/field-notes.md` in this skill for wireless adb, DHU, emulator and release-notes procedures verified on Levyra. It holds owner rulings and measured facts; current code and tests still win when they disagree.

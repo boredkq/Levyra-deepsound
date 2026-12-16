@@ -13,44 +13,48 @@ internal data class YoutubeMusicCopy(
     val upToDate: String, val playlistOnly: String
 )
 
-internal fun youtubeMusicCopy(code: String): YoutubeMusicCopy = when (code.substringBefore('-')) {
-    "it" -> YoutubeMusicCopy(
-        "Collega YouTube Music", "Ritrova le tue playlist e la musica che hai salvato.", "Libreria YouTube Music", "Account",
-        "Aggiungi account", "Scollega", "Scollega tutti", "In uso",
-        "Playlist", "Mi piace", "Album", "Artisti", "Aggiorna", "Carica altri", "Importa e aggiorna",
-        "Aggiunge i brani mancanti in Levyra senza rimuovere la tua musica. Gli aggiornamenti si avviano da qui.",
-        "Musica importata in Levyra", "Non ci sono contenuti da mostrare", "Connessione non riuscita. Riprova tra poco.",
-        "Accedi di nuovo per collegare questo account.", "YouTube Music ha restituito dati non leggibili. Riprova.",
-        "Non è stato possibile salvare o leggere la sessione.", "La libreria supera il limite di 10.000 elementi. Importa una playlist alla volta.",
-        "Riprova", "Indietro", "Accedi a YouTube Music", "Verifica dell’account…", "Riproduci", "Importa brano",
-        "Scollegare l’account?", "La sessione verrà rimossa da Levyra. La musica già importata resterà nella tua libreria.",
-        "Annulla", "Collegamento facoltativo", "Accedi di nuovo",
-        "La playlist è già aggiornata", "Playlist salvata. Non è stato possibile aggiornare i preferiti: riprova l’importazione."
-    )
-    "ru" -> YoutubeMusicCopy(
-        "Подключить YouTube Music", "Ваши плейлисты и сохранённая музыка.", "Библиотека YouTube Music", "Аккаунты",
-        "Добавить аккаунт", "Отключить", "Отключить все", "Выбран",
-        "Плейлисты", "Понравившиеся", "Альбомы", "Исполнители", "Обновить", "Загрузить ещё", "Импорт и обновление",
-        "Добавляет недостающие треки в Levyra, не удаляя вашу музыку. Обновление запускается здесь.",
-        "Музыка импортирована в Levyra", "Здесь пока ничего нет", "Не удалось подключиться. Попробуйте позже.",
-        "Войдите снова, чтобы подключить аккаунт.", "Не удалось прочитать ответ YouTube Music. Попробуйте снова.",
-        "Не удалось сохранить или прочитать сессию.", "Библиотека превышает лимит в 10 000 элементов. Импортируйте плейлисты отдельно.",
-        "Повторить", "Назад", "Вход в YouTube Music", "Проверка аккаунта…", "Воспроизвести", "Импорт трека",
-        "Отключить аккаунт?", "Сессия будет удалена из Levyra. Импортированная музыка останется в библиотеке.",
-        "Отмена", "Подключение необязательно", "Войти снова",
-        "Плейлист уже обновлён", "Плейлист сохранён. Не удалось обновить избранное: повторите импорт."
-    )
-    else -> YoutubeMusicCopy(
-        "Connect YouTube Music", "Find your playlists and the music you saved.", "YouTube Music library", "Accounts",
-        "Add account", "Disconnect", "Disconnect all", "Selected",
-        "Playlists", "Liked songs", "Albums", "Artists", "Refresh", "Load more", "Import and update",
-        "Adds missing songs to Levyra without removing your music. Start updates here.",
-        "Music imported into Levyra", "There is nothing here yet", "Could not connect. Try again shortly.",
-        "Sign in again to connect this account.", "Could not read YouTube Music’s response. Try again.",
-        "Could not save or read your session.", "The library exceeds the 10,000 item limit. Import playlists separately.",
-        "Retry", "Back", "Sign in to YouTube Music", "Checking your account…", "Play", "Import song",
-        "Disconnect account?", "Your session will be removed from Levyra. Imported music will stay in your library.",
-        "Cancel", "Optional connection", "Sign in again",
-        "The playlist is already up to date", "Playlist saved. Favorites could not be updated: retry the import."
-    )
-}
+internal fun youtubeMusicCopyLocalizationCodes(): Set<String> = LevyraL10n.appLocales()
+
+internal fun youtubeMusicCopyCompleteLocalizationCodes(): Set<String> = LevyraL10n.appLocales()
+
+internal fun youtubeMusicCopy(code: String): YoutubeMusicCopy =
+    LevyraL10n.app(code).memo("youtube_music") { p ->
+        YoutubeMusicCopy(
+            connect = p["youtube_music_connect"],
+            introduction = p["youtube_music_introduction"],
+            library = p["youtube_music_library"],
+            accounts = p["youtube_music_accounts"],
+            addAccount = p["youtube_music_add_account"],
+            logout = p["youtube_music_logout"],
+            logoutAll = p["youtube_music_logout_all"],
+            selected = p["youtube_music_selected"],
+            playlists = p["youtube_music_playlists"],
+            likes = p["youtube_music_likes"],
+            albums = p["youtube_music_albums"],
+            artists = p["youtube_music_artists"],
+            refresh = p["youtube_music_refresh"],
+            more = p["youtube_music_more"],
+            import = p["youtube_music_import"],
+            importDescription = p["youtube_music_import_description"],
+            imported = p["youtube_music_imported"],
+            empty = p["youtube_music_empty"],
+            networkError = p["youtube_music_network_error"],
+            signInError = p["youtube_music_sign_in_error"],
+            protocolError = p["youtube_music_protocol_error"],
+            storageError = p["youtube_music_storage_error"],
+            limitError = p["youtube_music_limit_error"],
+            retry = p["youtube_music_retry"],
+            back = p["youtube_music_back"],
+            login = p["youtube_music_login"],
+            checking = p["youtube_music_checking"],
+            play = p["youtube_music_play"],
+            importSong = p["youtube_music_import_song"],
+            disconnectTitle = p["youtube_music_disconnect_title"],
+            disconnectMessage = p["youtube_music_disconnect_message"],
+            cancel = p["youtube_music_cancel"],
+            optional = p["youtube_music_optional"],
+            reconnect = p["youtube_music_reconnect"],
+            upToDate = p["youtube_music_up_to_date"],
+            playlistOnly = p["youtube_music_playlist_only"]
+        )
+    }

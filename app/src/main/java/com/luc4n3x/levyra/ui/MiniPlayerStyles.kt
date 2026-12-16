@@ -1,5 +1,7 @@
 package com.luc4n3x.levyra.ui
 
+import com.luc4n3x.levyra.ui.components.LevyraMarqueeSpec
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.theme.*
 import com.luc4n3x.levyra.ui.theme.LevyraIsNocturne
 
@@ -49,8 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import com.luc4n3x.levyra.ui.artwork.rememberArtworkPalette
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +76,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.onClick
@@ -181,7 +183,6 @@ internal class MiniPlayerPalette(
 
 @Composable
 private fun rememberMiniArtworkPalette(track: Track): ArtworkPalette {
-    val context = LocalContext.current
     val fallback = remember(track.accentStart, track.accentEnd) {
         ArtworkPalette(track.accentStart, track.accentEnd)
     }
@@ -192,14 +193,13 @@ private fun rememberMiniArtworkPalette(track: Track): ArtworkPalette {
             largeThumbnailUrl = track.largeThumbnailUrl
         )
     }
-    val memory = remember(key) { ArtworkPaletteCache.peek(key) }
-    val state = remember(key) { mutableStateOf(memory ?: fallback) }
-    LaunchedEffect(key) {
-        if (memory == null) {
-            ArtworkPaletteCache.load(context, key)?.let { state.value = it }
-        }
-    }
-    return state.value
+    val palette by rememberArtworkPalette(
+        paletteKey = key,
+        artworkUrl = track.largeThumbnailUrl.ifBlank { track.thumbnailUrl },
+        fallback = fallback,
+        retainPreviousUntilLoaded = true
+    )
+    return palette
 }
 
 @Composable
@@ -231,6 +231,18 @@ private fun rememberSkinMiniPlayerPalette(track: Track, animated: Boolean): Mini
     }
     if (LevyraIsYouTubeMusic) {
         return MiniPlayerPalette(Color.White, Color.White, YouTubeMusicDesign.miniPlayer, YouTubeMusicDesign.text, YouTubeMusicDesign.textSecondary, true)
+    }
+    if (LevyraIsAtelier) {
+        val artwork = rememberMiniArtworkPalette(track)
+        val target = remember(artwork) { Color(0xFF111114) }
+        val surface by androidx.compose.animation.animateColorAsState(target, androidx.compose.animation.core.tween(if (animated) 420 else 0), label = "atelier-mini-surface")
+        return MiniPlayerPalette(AtelierDesign.accent, AtelierDesign.accent, surface, AtelierDesign.text, AtelierDesign.textSecondary, true)
+    }
+    if (LevyraIsMono) {
+        return MiniPlayerPalette(MonoDesign.accent, MonoDesign.accent, MonoDesign.surface, MonoDesign.text, MonoDesign.textSecondary, true)
+    }
+    if (LevyraIsQobuz) {
+        return MiniPlayerPalette(QobuzDesign.textAccent, QobuzDesign.textAccent, QobuzDesign.miniPlayer, QobuzDesign.textPrimary, QobuzDesign.textSecondary, !LevyraActivePalette.isLight)
     }
     if (LevyraIsIvory) {
         return MiniPlayerPalette(IvoryDesign.rose, IvoryDesign.ink, LevyraActivePalette.ink, scheme.onSurface, scheme.onSurfaceVariant, !LevyraActivePalette.isLight)
@@ -287,6 +299,11 @@ internal fun miniArtworkShape(shape: MiniArtworkShape): Shape = when (shape) {
     MiniArtworkShape.Square -> RoundedCornerShape(12)
 }
 
+internal fun miniArtworkShapeIsConvex(shape: MiniArtworkShape): Boolean = when (shape) {
+    MiniArtworkShape.Cookie, MiniArtworkShape.Clover -> false
+    MiniArtworkShape.Circle, MiniArtworkShape.Rounded, MiniArtworkShape.Square -> true
+}
+
 private fun miniTitleStyle(typography: MiniTypography, compact: Boolean): TextStyle {
     val base = if (compact) 14f else 15f
     return when (typography) {
@@ -340,11 +357,14 @@ private class StyledMiniLayout(style: MiniPlayerStyle, tuning: MiniPlayerTuning)
         else -> StyledMiniGutter
     }
     val topGap = if (style == MiniPlayerStyle.YtMusic) 0.dp else StyledMiniTrayTop
-    val bottomGap = when (style) {
+    val bottomGap = when {
+        LevyraIsQobuz || LevyraIsAtelier -> 0.dp
+        else -> when (style) {
         MiniPlayerStyle.Floating, MiniPlayerStyle.LiquidGlass -> StyledMiniFloatingBottom
         MiniPlayerStyle.LiquidCapsule -> LiquidCapsuleMiniBottom
         MiniPlayerStyle.YtMusic, MiniPlayerStyle.Connected -> 0.dp
         else -> StyledMiniTrayBottom
+        }
     }
 }
 
@@ -368,7 +388,7 @@ private fun rememberMiniContainerShape(
     return if (style == MiniPlayerStyle.SuperExpressive) {
         RoundedCornerShape(expressiveCorner)
     } else {
-        RoundedCornerShape(skinMiniPlayerCorner(tuning))
+        if (LevyraIsAtelier) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else if (LevyraIsMono) GlacierSlabShape else RoundedCornerShape(skinMiniPlayerCorner(tuning))
     }
 }
 
@@ -395,6 +415,7 @@ private fun MiniFillProgress(progress: () -> Float, palette: MiniPlayerPalette) 
     )
 }
 
+@Suppress("ComplexMethod", "CognitiveComplexMethod")
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun StyledMiniPlayer(
@@ -466,7 +487,12 @@ internal fun StyledMiniPlayer(
                 .miniOutline(style, palette, containerShape)
                 .then(interaction)
         ) {
-            MiniBackdropLayers(style, tuning, track, palette, progress, liveRadio)
+            if (LevyraIsMono) {
+                val artwork = rememberMiniArtworkPalette(track)
+                GlacierMiniBackdrop(Color(artwork.start), progress, !liveRadio, model.isPlaying)
+            } else {
+                MiniBackdropLayers(style, tuning, track, palette, progress, liveRadio)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -598,7 +624,7 @@ private fun morphedSeam(morph: DockMorph?, seam: () -> Dp): () -> Dp =
     if (morph == null) seam else { { seam() * (1f - morph.fraction) } }
 
 private fun miniDockCompaction(style: MiniPlayerStyle, compaction: () -> Float): () -> Float =
-    if (style == MiniPlayerStyle.YtMusic || LevyraIsAppleMusic) StyledMiniFixedDock else compaction
+    if (style == MiniPlayerStyle.YtMusic || LevyraIsAppleMusic || LevyraIsQobuz) StyledMiniFixedDock else compaction
 
 private fun miniContentBottom(tuning: MiniPlayerTuning): Dp =
     if (tuning.progress == MiniProgressStyle.Wavy) 4.dp else 0.dp
@@ -762,6 +788,7 @@ private fun BoxScope.MiniBottomProgress(
     height: Dp,
     waving: Boolean
 ) {
+    if (LevyraIsMono) return
     when (tuning.progress) {
         MiniProgressStyle.Line -> when (style) {
             MiniPlayerStyle.YtMusic -> MiniEdgeProgress(
@@ -871,6 +898,7 @@ private fun Modifier.miniBackground(
                 state = glass,
                 blurRadius = if (capsule) 30.dp else 24.dp,
                 refractionShape = shape,
+                followsLook = true,
                 onDrawFrosted = {
                     drawRect(tint.copy(alpha = alpha))
                     drawRect(sheen)
@@ -1005,6 +1033,18 @@ private fun MiniStyledArtwork(
         Box(modifier.background(YouTubeMusicDesign.placeholder)) { CoverImage(track, Modifier.fillMaxSize()) }
         return
     }
+    if (LevyraIsAtelier) {
+        AtelierMiniSleeve(track, playing, animated, modifier)
+        return
+    }
+    if (LevyraIsMono) {
+        MonoMiniArtwork(track, playing, animated, modifier)
+        return
+    }
+    if (LevyraIsQobuz) {
+        Box(modifier.clip(QobuzDesign.artworkShape).background(QobuzDesign.placeholder)) { CoverImage(track, Modifier.fillMaxSize()) }
+        return
+    }
     if (LevyraIsPrism) {
         SkinSpinningArtwork(track, playing, animated, modifier)
         return
@@ -1047,7 +1087,7 @@ private fun MiniStyledArtwork(
     Box(
         modifier = modifier
             .then(
-                if (style == MiniPlayerStyle.ArtworkFocus) {
+                if (style == MiniPlayerStyle.ArtworkFocus && miniArtworkShapeIsConvex(tuning.artworkShape)) {
                     Modifier.shadow(
                         elevation = 10.dp,
                         shape = shape,
@@ -1091,25 +1131,35 @@ private fun MiniStyledMetadata(
                         .size(12.dp)
                 )
             }
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit, marqueeEnabled = animated, iterations = LevyraMarqueeSpec.PlayerIterations, initialDelayMillis = LevyraMarqueeSpec.PlayerInitialDelayMillis, velocity = LevyraMarqueeSpec.PlayerVelocity,
                 color = palette.content,
-                style = if (LevyraIsSpotify) MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 17.sp) else if (LevyraIsYouTubeMusic) MaterialTheme.typography.titleMedium else if (LevyraIsAppleMusic) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp) else miniTitleStyle(tuning.typography, compact),
+                style = miniStyledTitleTextStyle(tuning.typography, compact),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.levyraMarquee(enabled = animated, repeatDelayMillis = 3_200)
+                modifier = Modifier
             )
         }
         Text(
             text = if (editorial) subtitle.uppercase() else subtitle,
             color = palette.contentMuted,
-            style = if (LevyraIsSpotify) MaterialTheme.typography.bodySmall else if (LevyraIsYouTubeMusic) MaterialTheme.typography.bodyLarge else if (LevyraIsAppleMusic) MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal) else miniArtistStyle(tuning.typography, compact),
+            style = miniStyledSubtitleTextStyle(tuning.typography, compact),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = if (compact) Modifier else Modifier.dockFoldHeight(compaction)
         )
     }
 }
+
+@Composable
+@ReadOnlyComposable
+private fun miniStyledTitleTextStyle(typography: MiniTypography, compact: Boolean): TextStyle =
+    if (LevyraIsAtelier || LevyraIsMono) MaterialTheme.typography.titleSmall else if (LevyraIsSpotify) MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 17.sp) else if (LevyraIsQobuz) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium) else if (LevyraIsYouTubeMusic) MaterialTheme.typography.titleMedium else if (LevyraIsAppleMusic) MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, lineHeight = 16.sp) else miniTitleStyle(typography, compact)
+
+@Composable
+@ReadOnlyComposable
+private fun miniStyledSubtitleTextStyle(typography: MiniTypography, compact: Boolean): TextStyle =
+    if (LevyraIsAtelier || LevyraIsMono) MaterialTheme.typography.bodySmall else if (LevyraIsSpotify) MaterialTheme.typography.bodySmall else if (LevyraIsQobuz) MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp) else if (LevyraIsYouTubeMusic) MaterialTheme.typography.bodyLarge else if (LevyraIsAppleMusic) MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal) else miniArtistStyle(typography, compact)
 
 @Composable
 private fun MiniEqualizerBars(playing: Boolean, animated: Boolean, color: Color, modifier: Modifier) {
@@ -1225,6 +1275,18 @@ private fun MiniStyledControls(
     val strings = LocalLevyraStrings.current
     if (LevyraIsSpotify && !liveRadio) {
         SpotifyMiniControls(isPlaying, isResolving, isFavorite, playbackActions.favorite, onToggle)
+        return
+    }
+    if (LevyraIsAtelier && !liveRadio) {
+        AtelierMiniControls(isPlaying, isResolving, onToggle, playbackActions.next)
+        return
+    }
+    if (LevyraIsMono) {
+        MonoMiniControls(isPlaying, isResolving, isFavorite, !liveRadio, animated, playbackActions.favorite, onToggle, playbackActions.close)
+        return
+    }
+    if (LevyraIsQobuz && !liveRadio) {
+        QobuzMiniControls(isPlaying, isResolving, isFavorite, playbackActions.favorite, onToggle)
         return
     }
     val skipSize = 38.dp * (tuning.controlScale / 100f)

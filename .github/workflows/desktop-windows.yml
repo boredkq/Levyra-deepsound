@@ -5,7 +5,26 @@ on:
     paths:
       - "desktop/**"
       - "!desktop/macos-test/**"
-      - "third_party/LevyraExtractor/**"
+      - "gradle.properties"
+      - "app/src/main/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "providers/*/android/src/main/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/main/java/com/luc4n3x/levyra/data/PlaybackConcurrency.kt"
+      - "providers/spotify/android/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyArtistAudience.kt"
+      - "providers/spotify/android/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyHttpBody.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/update/LevyraReleaseContent.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/theme/LevyraTypeRhythm.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/AppUpdateProgress.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/ReleaseHighlights.kt"
+      - "app/src/main/res/drawable*/onboarding_levyra_brand.*"
+      - "app/src/main/java/com/luc4n3x/levyra/domain/**"
+      - "providers/*/android/src/main/java/com/luc4n3x/levyra/domain/**"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/i18n/**"
+      - "providers/tidal/android/src/main/java/com/luc4n3x/levyra/player/offline/TidalDashFlac.kt"
+      - "app/src/test/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/test/java/com/luc4n3x/levyra/core/LevyraSourceRoots.kt"
+      - "providers/*/android/src/test/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/test/resources/**"
+      - "providers/youtube/extractor/**"
       - ".github/workflows/desktop-windows.yml"
   push:
     branches:
@@ -14,16 +33,27 @@ on:
     paths:
       - "desktop/**"
       - "!desktop/macos-test/**"
-      - "third_party/LevyraExtractor/**"
+      - "gradle.properties"
+      - "providers/youtube/extractor/**"
       - ".github/workflows/desktop-windows.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        description: Version of the verified Android release
+        type: string
+        required: true
+      apk_commit:
+        description: Commit pinned by the verified APK release tag
+        type: string
+        required: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: desktop-windows-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-windows-${{ github.ref }}-${{ inputs.release_version || 'build' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GRADLE_OPTS: -Dorg.gradle.daemon=false
@@ -80,6 +110,8 @@ jobs:
     name: Windows installer
     runs-on: windows-latest
     needs: verify
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -95,13 +127,16 @@ jobs:
       - name: Resolve desktop version
         id: version
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
-          $versionFile = "desktop/version.properties"
+          $versionFile = "gradle.properties"
           if (-not (Test-Path $versionFile)) { throw "$versionFile non trovato" }
-          $line = Get-Content $versionFile | Where-Object { $_ -match '^levyraDesktopVersion=' } | Select-Object -First 1
-          if (-not $line) { throw "levyraDesktopVersion non trovato in $versionFile" }
+          $line = Get-Content $versionFile | Where-Object { $_ -match '^levyraVersionName=' } | Select-Object -First 1
+          if (-not $line) { throw "levyraVersionName non trovato in $versionFile" }
           $version = ($line -split '=', 2)[1].Trim()
           if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$') { throw "Versione Levyra Desktop non valida: $version" }
+          if ($env:RELEASE_VERSION -and $version -cne $env:RELEASE_VERSION) { throw "La versione Windows non corrisponde alla release Android $env:RELEASE_VERSION" }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Levyra Desktop version: $version"
       - name: Install WiX Toolset
@@ -124,11 +159,11 @@ jobs:
       - name: Build portable distribution
         shell: pwsh
         working-directory: desktop
-        run: .\gradlew.bat --stacktrace createReleaseDistributable -PlevyraDesktopVersion="${{ steps.version.outputs.version }}"
+        run: .\gradlew.bat --stacktrace createReleaseDistributable
       - name: Build installers
         shell: pwsh
         working-directory: desktop
-        run: .\gradlew.bat --stacktrace packageReleaseMsi packageReleaseExe -PlevyraDesktopVersion="${{ steps.version.outputs.version }}"
+        run: .\gradlew.bat --stacktrace packageReleaseMsi packageReleaseExe
       - name: Prepare Windows release assets
         shell: pwsh
         run: |
@@ -164,6 +199,27 @@ jobs:
               throw "Asset Windows obbligatorio non trovato: $name"
             }
           }
+      - name: Smoke test the Windows MSI
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $msi = Join-Path $PWD "release-assets/LEVYRA-Windows-$version-x64.msi"
+          $installDir = Join-Path $env:RUNNER_TEMP "levyra-msi-smoke"
+          $log = Join-Path $env:RUNNER_TEMP "levyra-msi-smoke.log"
+          $arguments = '/i "{0}" INSTALLDIR="{1}" /quiet /norestart /L*v "{2}"' -f $msi, $installDir, $log
+          $install = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "MSI install failed with exit code $($install.ExitCode)" }
+          if (-not (Test-Path -LiteralPath (Join-Path $installDir "Levyra.exe") -PathType Leaf)) {
+            throw "Levyra.exe missing from the MSI installation"
+          }
+      - name: Upload MSI smoke test log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: levyra-windows-msi-smoke
+          path: ${{ runner.temp }}/levyra-msi-smoke.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -171,17 +227,32 @@ jobs:
           path: release-assets/*
           retention-days: 14
           if-no-files-found: error
-      - name: Publish immutable desktop release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+  publish:
+    name: Attach Windows packages to APK release
+    if: inputs.release_version != '' && github.ref == 'refs/heads/main'
+    needs: installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: levyra-desktop-windows-${{ needs.installer.outputs.version }}
+          path: release-assets
+      - name: Upload checksummed Windows packages
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          LEVYRA_DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+          LEVYRA_DESKTOP_VERSION: ${{ needs.installer.outputs.version }}
+          APK_COMMIT: ${{ inputs.apk_commit }}
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $false
           $version = $env:LEVYRA_DESKTOP_VERSION
-          $tag = "desktop-v$version"
+          $tag = "v$version"
           $repo = $env:GITHUB_REPOSITORY
           $remote = "https://github.com/$repo.git"
           $releaseAssets = Join-Path $PWD "release-assets"
@@ -257,32 +328,15 @@ jobs:
             return $path
           }
 
-          gh release view $tag --repo $repo *> $null
-          $releaseExists = $LASTEXITCODE -eq 0
-          $remoteTag = git ls-remote --exit-code --tags $remote "refs/tags/$tag" 2>$null
-          $tagQueryExit = $LASTEXITCODE
-          $tagExists = switch ($tagQueryExit) {
-            0 { $true }
-            2 { $false }
-            default { throw "Impossibile verificare l'esistenza del tag remoto $tag (git ls-remote exit $tagQueryExit)" }
+          $tagCommit = Resolve-TagCommit $tag
+          if ($env:APK_COMMIT -notmatch '^[0-9a-f]{40}$' -or $tagCommit -cne $env:APK_COMMIT) {
+            throw "Il tag APK $tag non corrisponde al commit verificato"
           }
-
-          if ($tagExists) {
-            $tagCommit = Resolve-TagCommit $tag
-            if (-not $tagCommit) { throw "Impossibile risolvere il commit del tag $tag" }
-            if ($tagCommit -ne $env:GITHUB_SHA) {
-              throw "La versione Desktop $version è già legata al commit $tagCommit. Incrementare desktop/version.properties prima di pubblicare un nuovo build."
-            }
-          }
-
-          if (-not $releaseExists) {
-            gh release create $tag --repo $repo --target $env:GITHUB_SHA --title "Levyra Desktop $version" --notes "Independent Windows release. Android and Desktop keep separate versions and release channels." --latest=false
-            if ($LASTEXITCODE -ne 0) { throw "Impossibile creare la release desktop $tag" }
-          }
-
-          $releaseJson = gh release view $tag --repo $repo --json assets
-          if ($LASTEXITCODE -ne 0) { throw "Impossibile leggere gli asset esistenti di $tag" }
-          $remoteAssets = @((($releaseJson | ConvertFrom-Json).assets))
+          $releaseJson = gh release view $tag --repo $repo --json assets,isDraft
+          if ($LASTEXITCODE -ne 0) { throw "La release APK $tag non è disponibile" }
+          $release = $releaseJson | ConvertFrom-Json
+          if ($release.isDraft) { throw "La release APK $tag è ancora una bozza" }
+          $remoteAssets = @($release.assets)
           foreach ($remoteAsset in $remoteAssets) {
             $remoteAssetsByName[[string]$remoteAsset.name] = $remoteAsset
           }
@@ -339,7 +393,7 @@ jobs:
               $existingChecksum = Download-ReleaseAsset $pair.Checksum $pairDirectory
               $declaredExistingDigest = Read-Checksum $existingChecksum
               if ($localDigest -ne $declaredExistingDigest) {
-                throw "La release $tag contiene $($pair.Checksum) per un build differente. Incrementare desktop/version.properties o rimuovere manualmente l'asset orfano."
+                throw "La release $tag contiene $($pair.Checksum) per un build differente. Aggiornare levyraVersionName in gradle.properties o rimuovere manualmente l'asset orfano."
               }
               gh release upload $tag $localArtifact --repo $repo
               if ($LASTEXITCODE -ne 0) {
@@ -364,4 +418,4 @@ jobs:
               throw "Release incompleta: manca la coppia $($pair.Artifact) / $($pair.Checksum)"
             }
           }
-          Write-Host "Release immutabile $tag completa: tutte le coppie artifact/checksum sono presenti e coerenti."
+          Write-Host "Pacchetti Windows e checksum verificati sulla release $tag."

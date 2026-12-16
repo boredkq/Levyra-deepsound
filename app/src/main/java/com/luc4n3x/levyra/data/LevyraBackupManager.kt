@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.data
 
+import com.luc4n3x.levyra.automix.plan.MixIntensity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -12,12 +13,18 @@ import androidx.room.withTransaction
 import com.luc4n3x.levyra.BuildConfig
 import com.luc4n3x.levyra.data.local.DEFAULT_QUEUE_SPACE_ID
 import com.luc4n3x.levyra.data.local.DownloadEntity
+import com.luc4n3x.levyra.player.offline.isOfflineAudioStoreUri
 import com.luc4n3x.levyra.data.local.LEVYRA_DATABASE_VERSION
 import com.luc4n3x.levyra.data.local.LevyraDatabase
 import com.luc4n3x.levyra.data.local.ListenEventEntity
 import com.luc4n3x.levyra.data.local.PlaybackQueueItemEntity
 import com.luc4n3x.levyra.data.local.PlaybackQueueStateEntity
+import com.luc4n3x.levyra.data.local.PlaylistAlbumEntity
 import com.luc4n3x.levyra.data.local.PlaylistEntity
+import com.luc4n3x.levyra.data.local.decodePlaylistAlbumTracks
+import com.luc4n3x.levyra.data.local.layoutSlots
+import com.luc4n3x.levyra.data.local.toAlbumHit
+import com.luc4n3x.levyra.data.local.toPlaylistAlbumEntity
 import com.luc4n3x.levyra.data.local.QueueSpaceEntity
 import com.luc4n3x.levyra.data.local.toFavoriteTrackEntity
 import com.luc4n3x.levyra.data.local.toPlaylistTrackEntity
@@ -37,8 +44,15 @@ import com.luc4n3x.levyra.domain.PlaylistCoverMode
 import com.luc4n3x.levyra.domain.isExcludableArtist
 import com.luc4n3x.levyra.domain.normalizePlaylistTagName
 import com.luc4n3x.levyra.domain.LevyraAudioSettings
+import com.luc4n3x.levyra.domain.OrbitLayout
 import com.luc4n3x.levyra.domain.AudioOffloadPreference
+import com.luc4n3x.levyra.domain.DEFAULT_GENTLE_WAKE_DAYS
+import com.luc4n3x.levyra.domain.GentleWakeSettings
+import com.luc4n3x.levyra.domain.GentleWakeSourceType
+import com.luc4n3x.levyra.domain.MotionControlSettings
+import com.luc4n3x.levyra.domain.MotionShakeSensitivity
 import com.luc4n3x.levyra.domain.ReplayGainMode
+import com.luc4n3x.levyra.domain.SleepWithMusicSettings
 import com.luc4n3x.levyra.domain.PlaybackBufferMode
 import com.luc4n3x.levyra.domain.PlaybackBufferSettings
 import com.luc4n3x.levyra.domain.LevyraBackupFrequency
@@ -49,6 +63,7 @@ import com.luc4n3x.levyra.domain.LevyraBackupSettings
 import com.luc4n3x.levyra.domain.LevyraBedtimeSchedule
 import com.luc4n3x.levyra.domain.LevyraCanvasQuality
 import com.luc4n3x.levyra.domain.LevyraVisualPerformance
+import com.luc4n3x.levyra.domain.ArtworkCropMode
 import com.luc4n3x.levyra.domain.LevyraCanvasSource
 import com.luc4n3x.levyra.domain.LevyraDownloadSettings
 import com.luc4n3x.levyra.domain.LevyraSmartOfflineSettings
@@ -61,6 +76,7 @@ import com.luc4n3x.levyra.domain.LevyraHomeStudioSettings
 import com.luc4n3x.levyra.domain.LevyraMiniPlayerStudioSettings
 import com.luc4n3x.levyra.domain.LevyraNavigationStudioSettings
 import com.luc4n3x.levyra.domain.LevyraLyricsStudioSettings
+import com.luc4n3x.levyra.domain.LyricsFontFormat
 import com.luc4n3x.levyra.domain.LyricsProviderOrdering
 import com.luc4n3x.levyra.domain.PlayerBackgroundMode
 import com.luc4n3x.levyra.domain.ReactiveAuraPreset
@@ -73,6 +89,7 @@ import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.VideoQualityTarget
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -102,13 +119,29 @@ internal fun restorableDownloadDestinationTreeUri(
     return normalized.takeIf { it.isNotBlank() && canWrite(it) }.orEmpty()
 }
 
+internal fun syncFileShouldWrite(linked: Boolean, writesEnabled: Boolean, hasPermission: Boolean): Boolean =
+    linked && writesEnabled && hasPermission
+
+internal fun <T : Any> openTruncatingOrOverwriting(open: (String) -> T?): T? =
+    try {
+        open("wt")
+    } catch (unsupported: Exception) {
+        if (unsupported is FileNotFoundException || unsupported is IllegalArgumentException || unsupported is UnsupportedOperationException) {
+            open("rwt")
+        } else {
+            throw unsupported
+        }
+    }
+
 class LevyraBackupManager(private val context: Context) {
     private val appContext = context.applicationContext
     private val database = LevyraDatabase.get(appContext)
     private val preferences = LevyraPreferences(appContext)
     private val followedArtistsStore = FollowedArtistsStore(appContext)
+    private val savedPlaylistsStore = SavedPlaylistsStore(database.savedPlaylistsDao())
     private val excludedArtistsStore = ExcludedArtistsStore(appContext)
     private val playlistCoverStore = PlaylistCoverStore(appContext)
+    private val lyricsFontLibrary = LyricsFontLibrary.get(appContext)
     private val tagsDao get() = database.playlistTagsDao()
 
     suspend fun exportTo(uri: Uri): LevyraBackupResult = withContext(Dispatchers.IO) {
@@ -126,7 +159,7 @@ class LevyraBackupManager(private val context: Context) {
             val treeUri = preferences.backupTreeUri()
                 .takeIf { it.isNotBlank() }
                 ?.let { raw -> try { Uri.parse(raw) } catch (_: Throwable) { null } }
-            if (treeUri != null && hasPersistedTreeAccess(treeUri)) {
+            if (treeUri != null && hasPersistedAccess(treeUri)) {
                 try {
                     exportAutomaticToTree(treeUri, retentionCount)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -144,6 +177,31 @@ class LevyraBackupManager(private val context: Context) {
                     result
                 }
             }
+        }
+    }
+
+    suspend fun exportToSyncFile(): Boolean = withContext(Dispatchers.IO) {
+        LevyraVaultOperationMutex.withLock {
+            val uri = preferences.vaultSyncFileUri().takeIf { it.isNotBlank() }?.let(Uri::parse)
+            val shouldWrite = syncFileShouldWrite(
+                linked = uri != null,
+                writesEnabled = preferences.vaultSyncFileWritesEnabled(),
+                hasPermission = uri != null && hasPersistedAccess(uri)
+            )
+            if (!shouldWrite || uri == null) return@withLock false
+            val staging = File.createTempFile("levyra-sync", VAULT_EXTENSION, appContext.cacheDir)
+            try {
+                staging.outputStream().buffered().use { writeArchive(it) }
+                withContext(NonCancellable) {
+                    val output = openTruncatingOrOverwriting { mode -> appContext.contentResolver.openOutputStream(uri, mode) }
+                        ?: throw IOException("Unable to open the sync file")
+                    output.use { target -> staging.inputStream().use { source -> source.copyTo(target) } }
+                }
+            } finally {
+                staging.delete()
+            }
+            preferences.setVaultSyncFileLastWriteAt(System.currentTimeMillis())
+            true
         }
     }
 
@@ -174,9 +232,9 @@ class LevyraBackupManager(private val context: Context) {
         return result
     }
 
-    private fun hasPersistedTreeAccess(treeUri: Uri): Boolean =
+    fun hasPersistedAccess(uri: Uri): Boolean =
         appContext.contentResolver.persistedUriPermissions.any {
-            it.uri == treeUri && it.isReadPermission && it.isWritePermission
+            it.uri == uri && it.isReadPermission && it.isWritePermission
         }
 
     private suspend fun exportAutomaticToTree(treeUri: Uri, retentionCount: Int): LevyraBackupResult {
@@ -302,19 +360,26 @@ class LevyraBackupManager(private val context: Context) {
             } else {
                 vaultSnapshot(entries)
             }
-            val rollback = currentSnapshot()
-            val downloads = reconcileDownloadedTracks(target.downloads, scanLevyraDownloads(), ::downloadUriReadable)
+            val stagedFonts = target.lyricsFonts?.let { lyricsFontLibrary.stageRestore(it) }
             try {
-                applySnapshot(target, downloads)
-            } catch (restoreError: Throwable) {
-                withContext(NonCancellable) {
-                    try {
-                        applySnapshot(rollback, rollback.downloads)
-                    } catch (rollbackError: Throwable) {
-                        restoreError.addSuppressed(rollbackError)
+                val rollback = currentSnapshot()
+                val retainedOfflineAudio = database.downloadedTracksDao().all().filter { isOfflineAudioStoreUri(it.uri) }
+                val downloads = reconcileDownloadedTracks(target.downloads, scanLevyraDownloads() + retainedOfflineAudio, ::downloadUriReadable)
+                try {
+                    applySnapshot(target, downloads)
+                    stagedFonts?.let { lyricsFontLibrary.commitRestore(it) }
+                } catch (restoreError: Throwable) {
+                    withContext(NonCancellable) {
+                        try {
+                            applySnapshot(rollback, rollback.downloads)
+                        } catch (rollbackError: Throwable) {
+                            restoreError.addSuppressed(rollbackError)
+                        }
                     }
+                    throw restoreError
                 }
-                throw restoreError
+            } finally {
+                stagedFonts?.let(lyricsFontLibrary::discardRestore)
             }
             LevyraBackupResult("Ripristino completato", "")
         }
@@ -323,6 +388,7 @@ class LevyraBackupManager(private val context: Context) {
     private suspend fun writeArchive(output: OutputStream): LevyraBackupResult {
         val sections = linkedMapOf<String, SectionInfo>()
         ZipOutputStream(output.buffered()).use { zip ->
+            val playlistSyncs = database.playlistSyncDao().all()
             val playlistEntities = database.playlistDao().allPlaylists()
             val customCoverPlaylists = playlistEntities.filter { it.coverMode == PlaylistCoverMode.CUSTOM.name }
             if (customCoverPlaylists.size > MAX_PLAYLIST_COVER_ENTRIES) {
@@ -341,12 +407,26 @@ class LevyraBackupManager(private val context: Context) {
                 sections[name] = writeBinarySection(zip, name, bytes)
                 coverEntries[playlist.id] = name
             }
+            val fontItems = lyricsFontLibrary.backupItems(MAX_TOTAL_BYTES - coverBytesTotal - DATA_SECTIONS_RESERVE_BYTES)
+            fontItems.forEach { item ->
+                val name = lyricsFontBackupEntry(item.entry.id, item.entry.format)
+                sections[name] = writeBinarySection(zip, name, item.bytes)
+            }
+            sections[LYRICS_FONTS_ENTRY] = writeJsonSection(zip, LYRICS_FONTS_ENTRY) { writer ->
+                writeJsonArray(writer, fontItems) { lyricsFontEntryToJson(it.entry).toString() }
+            }
             sections[FAVORITES_ENTRY] = writeJsonSection(zip, FAVORITES_ENTRY) { writer ->
                 val favorites = database.favoriteTracksDao().all().map { it.toTrack() }
                 writeJsonArray(writer, favorites) { TrackJson.toJson(it).toString() }
             }
             sections[FOLLOWED_ARTISTS_ENTRY] = writeJsonSection(zip, FOLLOWED_ARTISTS_ENTRY) { writer ->
                 writeJsonArray(writer, followedArtistsStore.load()) { followedArtistToJson(it).toString() }
+            }
+            sections[SAVED_PLAYLISTS_ENTRY] = writeJsonSection(zip, SAVED_PLAYLISTS_ENTRY) { writer ->
+                writeJsonArray(writer, savedPlaylistsStore.load()) { savedPlaylistToJson(it).toString() }
+            }
+            sections[PLAYLIST_SYNC_ENTRY] = writeJsonSection(zip, PLAYLIST_SYNC_ENTRY) { writer ->
+                writeJsonArray(writer, playlistSyncs) { playlistSyncToJson(it).toString() }
             }
             sections[PLAYLISTS_ENTRY] = writeJsonSection(zip, PLAYLISTS_ENTRY) { writer ->
                 writer.write("[")
@@ -373,6 +453,13 @@ class LevyraBackupManager(private val context: Context) {
                         .put("hidden", playlist.hidden)
                         .put("tagIds", JSONArray(tagsDao.tagIdsOf(playlist.id)))
                         .put("tracks", JSONArray().apply { tracks.forEach { put(TrackJson.toJson(it.toTrack())) } })
+                        .put(
+                            "albums",
+                            JSONArray().apply {
+                                playlistAlbumBackups(tracks, database.playlistDao().albumsOf(playlist.id))
+                                    .forEach { put(PlaylistAlbumBackupJson.toJson(it)) }
+                            }
+                        )
                         .toString()
                     writer.write(json)
                 }
@@ -528,12 +615,15 @@ class LevyraBackupManager(private val context: Context) {
             settings = parseSettings(settingsJson),
             favorites = entries[FAVORITES_ENTRY].toJsonArray().toTrackList(),
             followedArtists = parseFollowedArtists(entries[FOLLOWED_ARTISTS_ENTRY].toJsonArray()),
+            savedPlaylists = entries[SAVED_PLAYLISTS_ENTRY]?.let { parseSavedPlaylists(it.toJsonArray()) },
+            playlistSyncs = entries[PLAYLIST_SYNC_ENTRY]?.toJsonArray(),
             excludedArtists = parseExcludedArtists(entries[ORGANIZATION_ENTRY].toJsonObject()),
             playlistTags = parsePlaylistTags(entries[ORGANIZATION_ENTRY].toJsonObject()),
             playlists = parsePlaylists(entries[PLAYLISTS_ENTRY].toJsonArray(), entries),
             history = parseHistory(entries[HISTORY_ENTRY].toJsonArray()),
             downloads = parseDownloads(entries[DOWNLOADS_ENTRY].toJsonArray()),
-            queue = parseQueueBackup(queueJson)
+            queue = parseQueueBackup(queueJson),
+            lyricsFonts = entries[LYRICS_FONTS_ENTRY]?.toJsonArray()?.let { parseLyricsFontBackup(it, entries) }
         )
     }
 
@@ -554,6 +644,7 @@ class LevyraBackupManager(private val context: Context) {
             settings = parseSettings(root.optJSONObject("settings") ?: JSONObject()),
             favorites = root.optJSONArray("favorites").toTrackList(),
             followedArtists = parseFollowedArtists(root.optJSONArray("followedArtists")),
+            savedPlaylists = null,
             excludedArtists = emptyList(),
             playlistTags = emptyList(),
             playlists = parsePlaylists(root.optJSONArray("playlists") ?: JSONArray()),
@@ -582,8 +673,10 @@ class LevyraBackupManager(private val context: Context) {
 
     private suspend fun currentSnapshot(): VaultSnapshot {
         val snapshot = preferences.snapshot()
+        val playlistSyncs = database.playlistSyncDao().all()
         val playlists = database.playlistDao().allPlaylists().map { playlist ->
-            val tracks = database.playlistDao().tracksOf(playlist.id).map { it.toTrack() }
+            val trackRows = database.playlistDao().tracksOf(playlist.id)
+            val tracks = trackRows.map { it.toTrack() }
             val requestedMode = PlaylistCoverMode.from(playlist.coverMode)
             val coverBytes = if (requestedMode == PlaylistCoverMode.CUSTOM) {
                 playlistCoverStore.readBackup(playlist.coverUrl)
@@ -608,13 +701,16 @@ class LevyraBackupManager(private val context: Context) {
                 updatedAt = playlist.updatedAt,
                 hidden = playlist.hidden,
                 tagIds = tagsDao.tagIdsOf(playlist.id),
-                tracks = tracks
+                tracks = tracks,
+                albums = playlistAlbumBackups(trackRows, database.playlistDao().albumsOf(playlist.id))
             )
         }
         return VaultSnapshot(
             settings = snapshot,
             favorites = database.favoriteTracksDao().all().map { it.toTrack() },
             followedArtists = followedArtistsStore.load(),
+            savedPlaylists = savedPlaylistsStore.load(),
+            playlistSyncs = JSONArray().also { array -> playlistSyncs.forEach { array.put(playlistSyncToJson(it)) } },
             excludedArtists = excludedArtistsStore.load(),
             playlistTags = tagsDao.allTags().map(::toPlaylistTag),
             playlists = playlists,
@@ -634,6 +730,7 @@ class LevyraBackupManager(private val context: Context) {
         )
         preferences.restoreSnapshot(restoredSettings)
         followedArtistsStore.saveDurable(payload.followedArtists)
+        payload.savedPlaylists?.let { savedPlaylistsStore.replaceAll(it) }
         excludedArtistsStore.replaceAll(payload.excludedArtists)
         val now = System.currentTimeMillis()
         val restoredCoverReferences = hashSetOf<String>()
@@ -642,6 +739,9 @@ class LevyraBackupManager(private val context: Context) {
                 database.favoriteTracksDao().replaceAll(payload.favorites.mapIndexed { index, track -> track.toFavoriteTrackEntity(now - index) })
                 restorePlaylists(payload.playlists, restoredCoverReferences)
                 restorePlaylistTags(payload.playlistTags, payload.playlists)
+                payload.playlistSyncs?.let { links ->
+                    database.playlistSyncDao().replaceAll(parsePlaylistSyncs(links, payload.playlists.mapTo(hashSetOf()) { it.id }))
+                }
                 database.listenEventsDao().replaceAll(payload.history)
                 database.downloadedTracksDao().replaceAll(downloads)
                 restoreQueue(payload.queue)
@@ -651,6 +751,7 @@ class LevyraBackupManager(private val context: Context) {
         playlistCoverStore.prune(restoredCoverReferences)
         AutomaticBackupScheduler.schedule(appContext, restoredSettings.backupSettings)
         SmartOfflineScheduler.schedule(appContext, restoredSettings.smartOfflineSettings)
+        com.luc4n3x.levyra.player.GentleWakeScheduler.apply(appContext, restoredSettings.gentleWakeSettings)
     }
 
     private fun scanLevyraDownloads(): List<DownloadEntity> {
@@ -754,13 +855,47 @@ class LevyraBackupManager(private val context: Context) {
                     playlist.coverMode.name
                 )
             )
+            val layout = restoredPlaylistLayout(playlist.tracks.size, playlist.albums.map { it.slot })
             if (playlist.tracks.isNotEmpty()) {
                 dao.insertTracks(
-                    playlist.tracks.mapIndexed { position, track ->
-                        track.toPlaylistTrackEntity(playlist.id, position, playlist.createdAt + position)
+                    playlist.tracks.mapIndexed { index, track ->
+                        track.toPlaylistTrackEntity(playlist.id, layout.trackPositions[index], playlist.createdAt + index)
                     }
                 )
             }
+            if (playlist.albums.isNotEmpty()) {
+                dao.insertAlbums(
+                    playlist.albums.mapIndexed { index, entry ->
+                        entry.album.toPlaylistAlbumEntity(
+                            playlistId = playlist.id,
+                            entryId = entry.entryId,
+                            position = layout.albumPositions[index],
+                            tracks = entry.tracks,
+                            addedAt = entry.addedAt
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private fun playlistAlbumBackups(
+        tracks: List<com.luc4n3x.levyra.data.local.PlaylistTrackEntity>,
+        albums: List<PlaylistAlbumEntity>
+    ): List<PlaylistAlbumBackup> {
+        if (albums.isEmpty()) return emptyList()
+        val slots = layoutSlots(tracks, albums)
+        val slotByEntry = slots.withIndex().filter { it.value.isAlbum }.associate { it.value.entryId to it.index }
+        return albums.mapNotNull { album ->
+            val albumTracks = decodePlaylistAlbumTracks(album.tracksJson)
+            if (albumTracks.isEmpty()) return@mapNotNull null
+            PlaylistAlbumBackup(
+                entryId = album.entryId,
+                slot = slotByEntry[album.entryId] ?: slots.size,
+                album = album.toAlbumHit(),
+                tracks = albumTracks,
+                addedAt = album.addedAt
+            )
         }
     }
 
@@ -1007,7 +1142,8 @@ class LevyraBackupManager(private val context: Context) {
                         updatedAt = updatedAt,
                         hidden = json.optBoolean("hidden", false),
                         tagIds = json.optJSONArray("tagIds").toStringList(),
-                        tracks = json.optJSONArray("tracks").toTrackList()
+                        tracks = json.optJSONArray("tracks").toTrackList(),
+                        albums = PlaylistAlbumBackupJson.parseArray(json.optJSONArray("albums"), createdAt)
                     )
                 )
             }
@@ -1020,18 +1156,24 @@ class LevyraBackupManager(private val context: Context) {
             .put("tastes", JSONArray(snapshot.tastes.toList()))
             .put("userName", snapshot.userName)
             .put("languageCode", snapshot.languageCode)
+            .put("musicRegionId", snapshot.musicRegionId)
             .put("animationsEnabled", snapshot.animationsEnabled)
             .put("motionArtworkEnabled", snapshot.motionArtworkEnabled)
             .put("dynamicColor", snapshot.dynamicColor)
             .put("sponsorBlock", snapshot.sponsorBlock)
             .put("skipSilence", snapshot.skipSilence)
+            .put("preferLocalAudio", snapshot.preferLocalAudio)
+            .put("localModeEnabled", snapshot.localModeEnabled)
             .put("audioQuality", snapshot.audioQuality)
             .put("highQualityAudioMode", snapshot.highQualityAudioMode.storageValue)
+            .put("qobuzEnabled", snapshot.qobuzEnabled)
             .put("audioNormalization", snapshot.audioNormalization)
             .put("lyricsTranslationEnabled", snapshot.lyricsTranslationEnabled)
             .put("lyricsLatencyProfiles", JSONObject(snapshot.lyricsLatencyProfiles.encode()))
             .put("lyricsStudioSettings", JSONObject(snapshot.lyricsStudioSettings.encode()))
             .put("homeStudioSettings", JSONObject(snapshot.homeStudioSettings.encode()))
+            .put("homeCompositionSettings", JSONObject(snapshot.homeCompositionSettings.encode()))
+            .put("audioLanguageChoice", snapshot.preferredAudioLanguage)
             .put("miniPlayerStudioSettings", JSONObject(snapshot.miniPlayerStudioSettings.encode()))
             .put("navigationStudioSettings", JSONObject(snapshot.navigationStudioSettings.encode()))
             .put("customThemes", JSONObject(LevyraCustomThemes.encode(snapshot.customThemes)))
@@ -1046,6 +1188,9 @@ class LevyraBackupManager(private val context: Context) {
             .put("smartOfflineSettings", smartOfflineSettingsToJson(snapshot.smartOfflineSettings))
             .put("backupSettings", backupSettingsToJson(snapshot.backupSettings))
             .put("automationSettings", automationSettingsToJson(snapshot.automationSettings))
+            .put("motionControlSettings", motionControlSettingsToJson(snapshot.motionControlSettings))
+            .put("gentleWakeSettings", gentleWakeSettingsToJson(snapshot.gentleWakeSettings))
+            .put("sleepWithMusicSettings", sleepWithMusicSettingsToJson(snapshot.sleepWithMusicSettings))
             .put("jamDisplayName", snapshot.jamDisplayName)
             .put("recentSearches", JSONArray().apply { snapshot.recentSearches.forEach { put(TrackJson.toJson(it)) } })
             .put("personalOrbitTracks", JSONArray().apply { snapshot.personalOrbitTracks.forEach { put(TrackJson.toJson(it)) } })
@@ -1057,7 +1202,7 @@ class LevyraBackupManager(private val context: Context) {
         val legacyVisualMode = if (json.has("playerVisualMode")) {
             PlayerVisualMode.from(json.optString("playerVisualMode"))
         } else if (json.optBoolean("motionArtworkEnabled", true)) {
-            PlayerVisualMode.CanvasCard
+            PlayerVisualMode.Cinema
         } else {
             PlayerVisualMode.Artwork
         }
@@ -1066,15 +1211,19 @@ class LevyraBackupManager(private val context: Context) {
             tastes = json.optJSONArray("tastes").toStringSet(),
             userName = json.optString("userName"),
             languageCode = json.optString("languageCode"),
+            musicRegionId = backupMusicRegionId(json),
             animationsEnabled = json.optBoolean("animationsEnabled", true),
             motionArtworkEnabled = json.optBoolean("motionArtworkEnabled", true),
             dynamicColor = json.optBoolean("dynamicColor", true),
             sponsorBlock = json.optBoolean("sponsorBlock", true),
             skipSilence = json.optBoolean("skipSilence", false),
+            preferLocalAudio = json.optBoolean("preferLocalAudio", false),
+            localModeEnabled = json.optBoolean("localModeEnabled", false),
             audioQuality = backupAudioQualityFromJson(json),
             highQualityAudioMode = HighQualityAudioMode.fromStorage(
                 json.optString("highQualityAudioMode", HighQualityAudioMode.DEFAULT.storageValue)
             ),
+            qobuzEnabled = json.optBoolean("qobuzEnabled", true),
             dismissedUpdateVersion = preferences.dismissedUpdateVersion(),
             lastTrack = json.optJSONObject("lastTrack")?.let(TrackJson::fromJson),
             lastPositionMs = json.optLong("lastPositionMs").coerceAtLeast(0L),
@@ -1090,6 +1239,15 @@ class LevyraBackupManager(private val context: Context) {
                 ?.toString()
                 ?.let(LevyraLyricsStudioSettings::decode)
                 ?: preferences.lyricsStudioSettings(),
+            homeCompositionSettings = json.optJSONObject("homeCompositionSettings")
+                ?.toString()
+                ?.let(com.luc4n3x.levyra.domain.LevyraHomeCompositionSettings::decode)
+                ?: preferences.homeCompositionSettings(),
+            preferredAudioLanguage = if (json.has("audioLanguageChoice")) {
+                com.luc4n3x.levyra.data.AudioLanguageIntelligence.normalizeLanguage(json.optString("audioLanguageChoice"))
+            } else {
+                preferences.preferredAudioLanguage()
+            },
             homeStudioSettings = json.optJSONObject("homeStudioSettings")
                 ?.toString()
                 ?.let(LevyraHomeStudioSettings::decode)
@@ -1117,6 +1275,9 @@ class LevyraBackupManager(private val context: Context) {
             smartOfflineSettings = parseSmartOfflineSettings(json.optJSONObject("smartOfflineSettings")),
             backupSettings = parseBackupSettings(json.optJSONObject("backupSettings")),
             automationSettings = parseAutomationSettings(json.optJSONObject("automationSettings")),
+            motionControlSettings = parseMotionControlSettings(json.optJSONObject("motionControlSettings")),
+            gentleWakeSettings = parseGentleWakeSettings(json.optJSONObject("gentleWakeSettings")),
+            sleepWithMusicSettings = parseSleepWithMusicSettings(json.optJSONObject("sleepWithMusicSettings")),
             jamDisplayName = json.optString("jamDisplayName"),
             videoQualityTarget = VideoQualityTarget.fromStorage(json.optString("videoQualityTarget")),
             lyricsProviderOrdering = json.optJSONArray("lyricsProviderOrdering")
@@ -1178,6 +1339,106 @@ class LevyraBackupManager(private val context: Context) {
         ).normalized()
     }
 
+    private fun motionControlSettingsToJson(value: MotionControlSettings): JSONObject {
+        val normalized = value.normalized()
+        return JSONObject()
+            .put("enabled", normalized.enabled)
+            .put("flipToPauseEnabled", normalized.flipToPauseEnabled)
+            .put("shakeToSkipEnabled", normalized.shakeToSkipEnabled)
+            .put("shakeSensitivity", normalized.shakeSensitivity.id)
+            .put("allowScreenOffWhenSupported", normalized.allowScreenOffWhenSupported)
+            .put("flipConfirmationDelayMs", normalized.flipConfirmationDelayMs)
+    }
+
+    private fun parseMotionControlSettings(json: JSONObject?): MotionControlSettings {
+        if (json == null) return preferences.motionControlSettings()
+        val defaults = MotionControlSettings()
+        return MotionControlSettings(
+            enabled = json.optBoolean("enabled", defaults.enabled),
+            flipToPauseEnabled = json.optBoolean("flipToPauseEnabled", defaults.flipToPauseEnabled),
+            shakeToSkipEnabled = json.optBoolean("shakeToSkipEnabled", defaults.shakeToSkipEnabled),
+            shakeSensitivity = MotionShakeSensitivity.from(json.optString("shakeSensitivity", defaults.shakeSensitivity.id)),
+            allowScreenOffWhenSupported = json.optBoolean("allowScreenOffWhenSupported", defaults.allowScreenOffWhenSupported),
+            flipConfirmationDelayMs = json.optLong("flipConfirmationDelayMs", defaults.flipConfirmationDelayMs)
+        ).normalized()
+    }
+
+    private fun gentleWakeSettingsToJson(value: GentleWakeSettings): JSONObject {
+        val normalized = value.normalized()
+        return JSONObject()
+            .put("enabled", normalized.enabled)
+            .put("hour", normalized.hour)
+            .put("minute", normalized.minute)
+            .put("days", JSONArray().apply { normalized.days.forEach { put(it.name) } })
+            .put("sourceType", normalized.sourceType.id)
+            .put("sourceId", normalized.sourceId)
+            .put("sourceTitle", normalized.sourceTitle)
+            .put("sourceSubtitle", normalized.sourceSubtitle)
+            .put("sourceArtworkUrl", normalized.sourceArtworkUrl)
+            .put("sourcePayloadJson", normalized.sourcePayloadJson)
+            .put("crescendoMinutes", normalized.crescendoMinutes)
+            .put("maxVolumeFraction", normalized.maxVolumeFraction.toDouble())
+            .put("snoozeMinutes", normalized.snoozeMinutes)
+            .put("dismissedDateIso", normalized.dismissedDateIso)
+    }
+
+    private fun parseGentleWakeSettings(json: JSONObject?): GentleWakeSettings {
+        if (json == null) return preferences.gentleWakeSettings()
+        val defaults = GentleWakeSettings()
+        val storedDays = json.optJSONArray("days")
+        val days = if (storedDays == null) {
+            DEFAULT_GENTLE_WAKE_DAYS
+        } else {
+            (0 until storedDays.length())
+                .mapNotNull { index ->
+                    runCatching { java.time.DayOfWeek.valueOf(storedDays.optString(index)) }.getOrNull()
+                }
+                .toSet()
+        }
+        return GentleWakeSettings(
+            enabled = json.optBoolean("enabled", defaults.enabled),
+            hour = json.optInt("hour", defaults.hour),
+            minute = json.optInt("minute", defaults.minute),
+            days = days,
+            sourceType = GentleWakeSourceType.from(json.optString("sourceType", defaults.sourceType.id)),
+            sourceId = json.optString("sourceId", defaults.sourceId),
+            sourceTitle = json.optString("sourceTitle", defaults.sourceTitle),
+            sourceSubtitle = json.optString("sourceSubtitle", defaults.sourceSubtitle),
+            sourceArtworkUrl = json.optString("sourceArtworkUrl", defaults.sourceArtworkUrl),
+            sourcePayloadJson = json.optString("sourcePayloadJson", defaults.sourcePayloadJson),
+            crescendoMinutes = json.optInt("crescendoMinutes", defaults.crescendoMinutes),
+            maxVolumeFraction = json.optDouble("maxVolumeFraction", defaults.maxVolumeFraction.toDouble()).toFloat(),
+            snoozeMinutes = json.optInt("snoozeMinutes", defaults.snoozeMinutes),
+            dismissedDateIso = json.optString("dismissedDateIso", defaults.dismissedDateIso)
+        ).normalized()
+    }
+
+    private fun sleepWithMusicSettingsToJson(value: SleepWithMusicSettings): JSONObject {
+        val normalized = value.normalized()
+        return JSONObject()
+            .put("preferSmartSleepMode", normalized.preferSmartSleepMode)
+            .put("defaultDurationMinutes", normalized.defaultDurationMinutes)
+            .put("timbreSofteningEnabled", normalized.timbreSofteningEnabled)
+            .put("morningResumeEnabled", normalized.morningResumeEnabled)
+            .put("morningPromptHour", normalized.morningPromptHour)
+            .put("morningPromptMinute", normalized.morningPromptMinute)
+            .put("linkMorningPromptToGentleWake", normalized.linkMorningPromptToGentleWake)
+    }
+
+    private fun parseSleepWithMusicSettings(json: JSONObject?): SleepWithMusicSettings {
+        if (json == null) return preferences.sleepWithMusicSettings()
+        val defaults = SleepWithMusicSettings()
+        return SleepWithMusicSettings(
+            preferSmartSleepMode = json.optBoolean("preferSmartSleepMode", defaults.preferSmartSleepMode),
+            defaultDurationMinutes = json.optInt("defaultDurationMinutes", defaults.defaultDurationMinutes),
+            timbreSofteningEnabled = json.optBoolean("timbreSofteningEnabled", defaults.timbreSofteningEnabled),
+            morningResumeEnabled = json.optBoolean("morningResumeEnabled", defaults.morningResumeEnabled),
+            morningPromptHour = json.optInt("morningPromptHour", defaults.morningPromptHour),
+            morningPromptMinute = json.optInt("morningPromptMinute", defaults.morningPromptMinute),
+            linkMorningPromptToGentleWake = json.optBoolean("linkMorningPromptToGentleWake", defaults.linkMorningPromptToGentleWake)
+        ).normalized()
+    }
+
     private fun audioSettingsToJson(value: LevyraAudioSettings): JSONObject =
         backupAudioSettingsToJson(value)
 
@@ -1189,7 +1450,7 @@ class LevyraBackupManager(private val context: Context) {
 
     private fun parseInterfaceSettings(
         json: JSONObject?,
-        legacyVisualMode: PlayerVisualMode = PlayerVisualMode.CanvasCard
+        legacyVisualMode: PlayerVisualMode = PlayerVisualMode.Cinema
     ): LevyraInterfaceSettings =
         backupInterfaceSettingsFromJson(json, legacyVisualMode)
 
@@ -1198,6 +1459,7 @@ class LevyraBackupManager(private val context: Context) {
         .put("chargingOnly", value.chargingOnly)
         .put("resumable", value.resumable)
         .put("maxConcurrentDownloads", value.maxConcurrentDownloads)
+        .put("destination", value.destination.name)
         .put("destinationTreeUri", value.destinationTreeUri)
 
     private fun parseDownloadSettings(json: JSONObject?): LevyraDownloadSettings {
@@ -1207,6 +1469,10 @@ class LevyraBackupManager(private val context: Context) {
             chargingOnly = json.optBoolean("chargingOnly"),
             resumable = json.optBoolean("resumable", true),
             maxConcurrentDownloads = json.optInt("maxConcurrentDownloads", 2),
+            destination = com.luc4n3x.levyra.domain.LevyraDownloadDestination.from(
+                json.optString("destination"),
+                json.optString("destinationTreeUri")
+            ),
             destinationTreeUri = json.optString("destinationTreeUri")
         ).normalized()
     }
@@ -1271,6 +1537,16 @@ class LevyraBackupManager(private val context: Context) {
             }
         }
     }
+
+    private fun savedPlaylistToJson(value: com.luc4n3x.levyra.domain.SavedPlaylist): JSONObject = JSONObject()
+        .put("playlistId", value.hit.playlistId)
+        .put("browseId", value.hit.browseId)
+        .put("appleStorefront", value.appleStorefront)
+        .put("title", value.hit.title)
+        .put("author", value.hit.author)
+        .put("thumbnailUrl", value.hit.thumbnailUrl)
+        .put("trackCountLabel", value.hit.trackCountLabel)
+        .put("savedAt", value.savedAt)
 
     private fun listenEventToJson(value: ListenEventEntity): JSONObject = JSONObject()
         .put("trackId", value.trackId)
@@ -1424,19 +1700,23 @@ class LevyraBackupManager(private val context: Context) {
         val updatedAt: Long,
         val hidden: Boolean,
         val tagIds: List<String>,
-        val tracks: List<Track>
+        val tracks: List<Track>,
+        val albums: List<PlaylistAlbumBackup> = emptyList()
     )
 
     private data class VaultSnapshot(
         val settings: LevyraPreferencesSnapshot,
         val favorites: List<Track>,
         val followedArtists: List<FollowedArtist>,
+        val savedPlaylists: List<com.luc4n3x.levyra.domain.SavedPlaylist>?,
         val excludedArtists: List<ExcludedArtist>,
+        val playlistSyncs: JSONArray? = null,
         val playlistTags: List<PlaylistTag>,
         val playlists: List<PlaylistBackup>,
         val history: List<ListenEventEntity>,
         val downloads: List<DownloadEntity>,
-        val queue: QueueBackup
+        val queue: QueueBackup,
+        val lyricsFonts: List<LyricsFontBackupItem>? = null
     )
 
     private data class QueueBackup(
@@ -1477,14 +1757,18 @@ class LevyraBackupManager(private val context: Context) {
         const val SETTINGS_ENTRY = "data/settings.json"
         const val FAVORITES_ENTRY = "data/favorites.json"
         const val FOLLOWED_ARTISTS_ENTRY = "data/followed_artists.json"
+        const val SAVED_PLAYLISTS_ENTRY = "data/saved_playlists.json"
+        const val PLAYLIST_SYNC_ENTRY = "data/playlist_sync.json"
         const val PLAYLISTS_ENTRY = "data/playlists.json"
         const val HISTORY_ENTRY = "data/history.json"
         const val DOWNLOADS_ENTRY = "data/downloads.json"
         const val QUEUE_ENTRY = "data/queue.json"
         const val ORGANIZATION_ENTRY = "data/library_organization.json"
-        const val MAX_ZIP_ENTRIES = 528
+        const val LYRICS_FONTS_ENTRY = "data/lyrics_fonts.json"
+        const val MAX_ZIP_ENTRIES = 544
         const val MAX_ENTRY_BYTES = 64L * 1024L * 1024L
         const val MAX_TOTAL_BYTES = 96L * 1024L * 1024L
+        const val DATA_SECTIONS_RESERVE_BYTES = 16L * 1024L * 1024L
         const val MAX_PLAYLIST_COVER_ENTRIES = 512
         const val MAX_PLAYLIST_COVER_TOTAL_BYTES = 64L * 1024L * 1024L
         const val MAX_AUTOMATIC_BACKUPS = 12
@@ -1496,11 +1780,14 @@ class LevyraBackupManager(private val context: Context) {
             SETTINGS_ENTRY,
             FAVORITES_ENTRY,
             FOLLOWED_ARTISTS_ENTRY,
+            SAVED_PLAYLISTS_ENTRY,
+            PLAYLIST_SYNC_ENTRY,
             PLAYLISTS_ENTRY,
             ORGANIZATION_ENTRY,
             HISTORY_ENTRY,
             DOWNLOADS_ENTRY,
             QUEUE_ENTRY,
+            LYRICS_FONTS_ENTRY,
             LEGACY_PAYLOAD_ENTRY
         )
     }
@@ -1521,11 +1808,12 @@ data class VaultPreview(
 
 internal fun vaultEntryAllowed(name: String): Boolean {
     if (name.isEmpty() || name.startsWith("/") || name.contains("..") || name.contains('\\')) return false
-    return name in LevyraBackupManager.ALLOWED_VAULT_ENTRIES || playlistCoverBackupEntryAllowed(name)
+    return name in LevyraBackupManager.ALLOWED_VAULT_ENTRIES || playlistCoverBackupEntryAllowed(name) || lyricsFontBackupEntryAllowed(name)
 }
 
 private fun vaultEntryLimit(name: String): Long =
     if (playlistCoverBackupEntryAllowed(name)) MAX_PLAYLIST_COVER_BACKUP_BYTES.toLong()
+    else if (lyricsFontBackupEntryAllowed(name)) LyricsFontLibrary.MAX_FONT_BYTES
     else LevyraBackupManager.MAX_ENTRY_BYTES
 
 internal val REQUIRED_VAULT_ENTRIES = setOf(
@@ -1576,6 +1864,8 @@ internal fun downloadToJson(value: DownloadEntity): JSONObject = JSONObject()
     .put("downloadQuality", value.downloadQuality)
     .put("savedAt", value.savedAt)
     .put("ownership", value.ownership)
+    .put("artworkUrl", value.artworkUrl)
+    .put("sponsorSegmentsJson", value.sponsorSegmentsJson)
 
 internal fun parseDownloads(array: JSONArray?): List<DownloadEntity> {
     if (array == null) return emptyList()
@@ -1598,7 +1888,11 @@ internal fun parseDownloads(array: JSONArray?): List<DownloadEntity> {
                     downloadPreset = json.optString("downloadPreset"),
                     downloadQuality = json.optString("downloadQuality"),
                     savedAt = json.optLong("savedAt").coerceAtLeast(0L),
-                    ownership = DownloadOwnership.fromStorage(json.optString("ownership")).name
+                    ownership = DownloadOwnership.fromStorage(json.optString("ownership")).name,
+                    artworkUrl = json.optString("artworkUrl").takeIf { it.startsWith("https://", ignoreCase = true) }.orEmpty(),
+                    sponsorSegmentsJson = encodeOfflineSponsorSegments(
+                        decodeOfflineSponsorSegments(json.optString("sponsorSegmentsJson"))
+                    )
                 )
             )
         }
@@ -1621,7 +1915,9 @@ internal fun reconcileDownloadedTracks(
         discovered.forEach { available ->
             val exactIndex = unmatched.indexOfFirst { it.uri == available.uri }
             val metadataIndex = if (exactIndex >= 0) exactIndex else unmatched.indexOfFirst {
-                it.fileName.restoreKey() == available.fileName.restoreKey() &&
+                !isOfflineAudioStoreUri(available.uri) &&
+                    !isOfflineAudioStoreUri(it.uri) &&
+                    it.fileName.restoreKey() == available.fileName.restoreKey() &&
                     it.title.restoreKey() == available.title.restoreKey() &&
                     it.artist.restoreKey() == available.artist.restoreKey() &&
                     it.album.restoreKey() == available.album.restoreKey()
@@ -1638,7 +1934,10 @@ internal fun reconcileDownloadedTracks(
                 uri = available.uri,
                 mimeType = backup.mimeType.ifBlank { available.mimeType },
                 savedAt = backup.savedAt.takeIf { it > 0L } ?: available.savedAt,
-                ownership = if (exactIndex >= 0) backup.ownership else DownloadOwnership.MANUAL.name
+                ownership = if (exactIndex >= 0) backup.ownership else DownloadOwnership.MANUAL.name,
+                sponsorSegmentsJson = backup.sponsorSegmentsJson
+                    .takeIf { it.isNotBlank() && (exactIndex >= 0 || backup.matchesRestoredRecording(available)) }
+                    ?: available.sponsorSegmentsJson
             ) ?: available.copy(id = 0L)
             if (isReadable(candidate.uri)) add(candidate)
         }
@@ -1648,6 +1947,11 @@ internal fun reconcileDownloadedTracks(
     }
     return restored.distinctBy(DownloadEntity::uri).sortedByDescending(DownloadEntity::savedAt)
 }
+
+private fun DownloadEntity.matchesRestoredRecording(available: DownloadEntity): Boolean =
+    (available.trackId.isBlank() || available.trackId == trackId) &&
+        durationMs > 0L && available.durationMs > 0L &&
+        kotlin.math.abs(durationMs - available.durationMs) <= 2_000L
 
 private fun String.restoreKey(): String = trim().lowercase(Locale.ROOT)
 
@@ -1699,10 +2003,16 @@ internal fun backupAudioSettingsToJson(value: LevyraAudioSettings): JSONObject =
     .put("bandLevels", JSONArray(value.bandLevels))
     .put("bassBoost", value.bassBoost)
     .put("virtualizer", value.virtualizer)
+    .put("headphoneSpatializationEnabled", value.headphoneSpatializationEnabled)
     .put("preampDb", value.preampDb.toDouble())
     .put("limiterEnabled", value.limiterEnabled)
     .put("crossfadeSeconds", value.crossfadeSeconds)
     .put("djSoftMode", value.djSoftMode)
+    .put("autoMixEnabled", value.autoMixEnabled)
+    .put("autoMixAutomatic", value.autoMixAutomatic)
+    .put("autoMixIntensity", value.autoMixIntensity.name)
+    .put("autoMixSmartLoop", value.autoMixSmartLoop)
+    .put("autoMixHarmonic", value.autoMixHarmonic)
     .put("replayGainEnabled", value.replayGainActive)
     .put("replayGainMode", value.effectiveReplayGainMode.storageValue)
     .put("replayGainPreampDb", value.replayGainPreampDb.toDouble())
@@ -1720,8 +2030,20 @@ internal fun backupAudioSettingsToJson(value: LevyraAudioSettings): JSONObject =
     .put("customParametricProfiles", JSONArray().apply {
         value.customParametricProfiles.forEach { put(parametricProfileToJson(it)) }
     })
+    .put("orbitLayout", value.orbitLayout?.encoded())
     .put("enhancedAudioEnabled", value.enhancedAudioEnabled)
     .put("audioOffloadPreference", value.audioOffloadPreference.storageValue)
+    .put("spectrumVisualizerStyle", value.spectrumVisualizerStyle.storageValue)
+    .put("nightListeningEnabled", value.nightListeningEnabled)
+    .put("nightListeningPreset", value.nightListeningPreset.storageValue)
+    .put("nightListeningTrimDb", value.nightListeningTrimDb.toDouble())
+    .put("smartAudioProfilesEnabled", value.smartAudioProfilesEnabled)
+    .put("smartAudioProfiles", JSONArray().apply { value.smartAudioProfiles.forEach { put(smartAudioProfileToJson(it)) } })
+    .put("smartResumeEnabled", value.smartResumeEnabled)
+    .put("smartResumeProfile", value.smartResumeProfile.storageValue)
+    .put("smartResumeMinPauseSeconds", value.smartResumeMinPauseSeconds)
+    .put("adaptiveListeningSensitivity", value.adaptiveListeningSensitivity.storageValue)
+    .put("adaptiveListeningMaxBoostDb", value.adaptiveListeningMaxBoostDb.toDouble())
     .put("playbackBuffer", JSONObject()
         .put("mode", value.playbackBuffer.mode.storageValue)
         .put("minSeconds", value.playbackBuffer.minBufferSeconds.toDouble())
@@ -1731,6 +2053,13 @@ internal fun backupAudioSettingsToJson(value: LevyraAudioSettings): JSONObject =
 
 internal fun backupAudioQualityFromJson(settings: JSONObject): String =
     LevyraAudioQuality.normalize(settings.optString("audioQuality"))
+
+internal fun backupMusicRegionId(json: JSONObject): String =
+    if (json.has("musicRegionId")) {
+        com.luc4n3x.levyra.domain.LevyraMusicRegion.normalize(json.optString("musicRegionId"))
+    } else {
+        com.luc4n3x.levyra.domain.LevyraMusicRegion.selectedId
+    }
 
 internal fun backupAudioSettingsFromJson(json: JSONObject?): LevyraAudioSettings {
     if (json == null) return LevyraAudioSettings()
@@ -1776,10 +2105,16 @@ internal fun backupAudioSettingsFromJson(json: JSONObject?): LevyraAudioSettings
         bandLevels = levels,
         bassBoost = json.optInt("bassBoost"),
         virtualizer = json.optInt("virtualizer"),
+        headphoneSpatializationEnabled = json.optBoolean("headphoneSpatializationEnabled", false),
         preampDb = json.optDouble("preampDb", 0.0).toFloat(),
         limiterEnabled = json.optBoolean("limiterEnabled", true),
         crossfadeSeconds = json.optInt("crossfadeSeconds"),
         djSoftMode = json.optBoolean("djSoftMode"),
+        autoMixEnabled = json.optBoolean("autoMixEnabled", false),
+        autoMixAutomatic = json.optBoolean("autoMixAutomatic", true),
+        autoMixIntensity = MixIntensity.entries.firstOrNull { it.name == json.optString("autoMixIntensity") } ?: MixIntensity.BALANCED,
+        autoMixSmartLoop = json.optBoolean("autoMixSmartLoop", true),
+        autoMixHarmonic = json.optBoolean("autoMixHarmonic", true),
         replayGainEnabled = replayGainMode != ReplayGainMode.OFF,
         replayGainMode = replayGainMode,
         replayGainPreampDb = json.optDouble("replayGainPreampDb", 0.0).toFloat(),
@@ -1795,8 +2130,21 @@ internal fun backupAudioSettingsFromJson(json: JSONObject?): LevyraAudioSettings
         parametricEqualizerEnabled = json.optBoolean("parametricEqualizerEnabled", false),
         activeParametricProfile = json.optJSONObject("activeParametricProfile")?.let(::parametricProfileFromJson),
         customParametricProfiles = customParametricProfiles,
+        orbitLayout = OrbitLayout.decode(json.optString("orbitLayout")),
         enhancedAudioEnabled = json.optBoolean("enhancedAudioEnabled", true),
         audioOffloadPreference = AudioOffloadPreference.fromStorage(json.optString("audioOffloadPreference")),
+        spectrumVisualizerStyle = com.luc4n3x.levyra.domain.SpectrumVisualizerStyle.fromStorage(json.optString("spectrumVisualizerStyle")),
+        nightListeningEnabled = json.optBoolean("nightListeningEnabled", false),
+        nightListeningPreset = com.luc4n3x.levyra.domain.NightListeningPreset.fromStorage(json.optString("nightListeningPreset")),
+        nightListeningTrimDb = json.optDouble("nightListeningTrimDb", 0.0).toFloat(),
+        smartAudioProfilesEnabled = json.optBoolean("smartAudioProfilesEnabled", false),
+        smartAudioProfiles = smartAudioProfilesFromJson(json.optJSONArray("smartAudioProfiles")?.toString().orEmpty()),
+        smartResumeEnabled = json.optBoolean("smartResumeEnabled", false),
+        smartResumeProfile = com.luc4n3x.levyra.domain.SmartResumeProfile.fromStorage(json.optString("smartResumeProfile")),
+        smartResumeMinPauseSeconds = json.optInt("smartResumeMinPauseSeconds", com.luc4n3x.levyra.domain.SmartResumeCurve.DEFAULT_PAUSE_SECONDS),
+        adaptiveListeningEnabled = false,
+        adaptiveListeningSensitivity = com.luc4n3x.levyra.domain.AdaptiveSensitivity.fromStorage(json.optString("adaptiveListeningSensitivity")),
+        adaptiveListeningMaxBoostDb = json.optDouble("adaptiveListeningMaxBoostDb", com.luc4n3x.levyra.domain.AdaptiveListeningLimits.DEFAULT_BOOST_DB.toDouble()).toFloat(),
         playbackBuffer = playbackBuffer
     ).normalized()
 }
@@ -1822,14 +2170,20 @@ internal fun backupInterfaceSettingsToJson(value: LevyraInterfaceSettings): JSON
     .put("canvasQuality", value.canvasQuality.name)
     .put("canvasSource", value.canvasSource.name)
     .put("visualPerformance", value.visualPerformance.name)
+    .put("artworkCrop", value.artworkCrop.storageId)
     .put("liquidGlassEnabled", value.liquidGlassEnabled)
     .put("glassBlur", value.glassBlur)
     .put("glassTransparency", value.glassTransparency)
     .put("glassTint", value.glassTint)
+    .put("glassLook", value.glassLook)
     .put("glassRefraction", value.glassRefraction)
     .put("motionArtworkWifiOnly", value.motionArtworkWifiOnly)
     .put("enhanceVideoMetadata", value.enhanceVideoMetadata)
+    .put("keepScreenOnWhilePlaying", value.keepScreenOnWhilePlaying)
     .put("pureBlack", value.pureBlack)
+    .put("startupAnimation", value.startupAnimation)
+    .put("listEntrance", value.listEntrance.storageValue)
+    .put("listEntranceOnlyFirst", value.listEntranceOnlyFirst)
     .put("skin", value.skin.name)
     .put("prismAppearance", value.prism.appearance.name)
     .put("prismPlayerLayout", value.prism.playerLayout.name)
@@ -1843,16 +2197,22 @@ internal fun backupInterfaceSettingsToJson(value: LevyraInterfaceSettings): JSON
     .put("immersiveEverywhere", value.immersive.everywhere)
     .put("musicVideoPreference", value.musicVideoPreference.storageValue)
     .put("lastMusicVideoMode", value.lastMusicVideoMode)
+    .put("playerFocusEnabled", value.playerFocusEnabled)
+    .put("floatingNavEnabled", value.floatingNav.enabled)
+    .put("floatingNavSide", value.floatingNav.side.storageId)
+    .put("floatingNavAnchor", value.floatingNav.normalized().anchor.toDouble())
+    .put("floatingNavHideBottomBar", value.floatingNav.hideBottomBar)
     .put("playerVisualMode", value.playerVisualMode.name)
     .put("playerBackground", value.playerBackground.name)
     .put("reactiveAuraPreset", value.reactiveAuraPreset.name)
     .put("reactiveAuraIntensity", value.reactiveAuraIntensity)
+    .put("playerVolumeBar", value.playerVolumeBar)
     .put("playerColorMode", value.playerColorMode.name)
     .put("playerColorAccent", value.playerColorAccent)
 
 internal fun backupInterfaceSettingsFromJson(
     json: JSONObject?,
-    legacyVisualMode: PlayerVisualMode = PlayerVisualMode.CanvasCard
+    legacyVisualMode: PlayerVisualMode = PlayerVisualMode.Cinema
 ): LevyraInterfaceSettings {
     if (json == null) return LevyraInterfaceSettings(playerVisualMode = legacyVisualMode).normalized()
     val visualMode = if (json.has("playerVisualMode")) {
@@ -1888,14 +2248,20 @@ internal fun backupInterfaceSettingsFromJson(
         canvasQuality = LevyraCanvasQuality.from(json.optString("canvasQuality")),
         canvasSource = LevyraCanvasSource.from(json.optString("canvasSource")),
         visualPerformance = LevyraVisualPerformance.from(json.optString("visualPerformance")),
+        artworkCrop = ArtworkCropMode.from(json.optString("artworkCrop")),
         liquidGlassEnabled = json.optBoolean("liquidGlassEnabled", true),
         glassBlur = json.optInt("glassBlur", LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL),
         glassTransparency = json.optInt("glassTransparency", LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL),
         glassTint = json.optInt("glassTint", LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL),
+        glassLook = json.optInt("glassLook", LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL),
         glassRefraction = json.optBoolean("glassRefraction", true),
         motionArtworkWifiOnly = json.optBoolean("motionArtworkWifiOnly", false),
         enhanceVideoMetadata = json.optBoolean("enhanceVideoMetadata", false),
+        keepScreenOnWhilePlaying = json.optBoolean("keepScreenOnWhilePlaying", false),
         pureBlack = json.optBoolean("pureBlack", false),
+        startupAnimation = json.optBoolean("startupAnimation", true),
+        listEntrance = com.luc4n3x.levyra.domain.ListEntranceStyle.fromStorage(json.optString("listEntrance")),
+        listEntranceOnlyFirst = json.optBoolean("listEntranceOnlyFirst", false),
         skin = com.luc4n3x.levyra.domain.LevyraSkin.from(json.optString("skin")),
         prism = com.luc4n3x.levyra.domain.PrismSettings.from(
             json.optString("prismAppearance"),
@@ -1915,6 +2281,16 @@ internal fun backupInterfaceSettingsFromJson(
             json.optString("musicVideoPreference")
         ),
         lastMusicVideoMode = json.optBoolean("lastMusicVideoMode", false),
+        playerFocusEnabled = json.optBoolean("playerFocusEnabled", false),
+        floatingNav = com.luc4n3x.levyra.domain.LevyraFloatingNavSettings(
+            enabled = json.optBoolean("floatingNavEnabled", false),
+            side = com.luc4n3x.levyra.domain.FloatingNavSide.from(json.optString("floatingNavSide")),
+            anchor = json.optDouble(
+                "floatingNavAnchor",
+                com.luc4n3x.levyra.domain.LevyraFloatingNavSettings.DEFAULT_ANCHOR.toDouble()
+            ).toFloat(),
+            hideBottomBar = json.optBoolean("floatingNavHideBottomBar", false)
+        ),
         playerVisualMode = visualMode,
         playerBackground = backgroundMode,
         reactiveAuraPreset = ReactiveAuraPreset.from(json.optString("reactiveAuraPreset")),
@@ -1922,7 +2298,21 @@ internal fun backupInterfaceSettingsFromJson(
             "reactiveAuraIntensity",
             LevyraInterfaceSettings.DEFAULT_REACTIVE_AURA_INTENSITY
         ),
+        playerVolumeBar = json.optBoolean("playerVolumeBar", true),
         playerColorMode = PlayerColorMode.from(json.optString("playerColorMode")),
         playerColorAccent = json.optInt("playerColorAccent", PlayerColorMode.DEFAULT_ACCENT)
     ).normalized()
 }
+
+private val LYRICS_FONT_BACKUP_ENTRY = Regex("fonts/lyrics/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(ttf|otf)")
+
+internal fun lyricsFontBackupEntry(id: String, format: LyricsFontFormat): String = "fonts/lyrics/$id.${format.extension}"
+
+internal fun lyricsFontBackupEntryAllowed(name: String): Boolean = LYRICS_FONT_BACKUP_ENTRY.matches(name)
+
+internal fun parseLyricsFontBackup(json: JSONArray, entries: Map<String, ByteArray>): List<LyricsFontBackupItem> =
+    (0 until json.length()).mapNotNull { index ->
+        val entry = json.optJSONObject(index)?.let(::lyricsFontEntryFromJson) ?: return@mapNotNull null
+        val bytes = entries[lyricsFontBackupEntry(entry.id, entry.format)] ?: return@mapNotNull null
+        LyricsFontBackupItem(entry, bytes)
+    }

@@ -19,6 +19,8 @@ class DesktopStringsTest {
                 strings.navLibrary,
                 strings.navSettings,
                 strings.navNowPlaying,
+                strings.navBack,
+                strings.moreOptions,
                 strings.searchPlaceholder,
                 strings.searchExploreTitle,
                 strings.homeGreeting,
@@ -95,6 +97,23 @@ class DesktopStringsTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun portugueseVariantsUseTheirOwnVocabulary() {
+        val portugal = stringsFor(AppLanguage.PORTUGUESE)
+        val brazil = stringsFor(AppLanguage.BRAZILIAN_PORTUGUESE)
+        assertEquals("Definições", portugal.navSettings)
+        assertEquals("Configurações", brazil.navSettings)
+        assertEquals("Transferir", portugal.downloadAction)
+        assertEquals("Baixar", brazil.downloadAction)
+    }
+
+    @Test
+    fun homeGreetingReflectsDayPartHour() {
+        val morning = stringsFor(AppLanguage.ENGLISH, "Luca", 9)
+        val evening = stringsFor(AppLanguage.ENGLISH, "Luca", 21)
+        assertNotEquals(morning.homeGreeting, evening.homeGreeting)
     }
 
     @Test

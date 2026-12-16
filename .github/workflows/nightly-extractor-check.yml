@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CANARY_CONFIG: third_party/LevyraExtractor/canary/config.json
-  CANARY_BASELINE: third_party/LevyraExtractor/canary/baseline.json
+  CANARY_CONFIG: providers/youtube/extractor/canary/config.json
+  CANARY_BASELINE: providers/youtube/extractor/canary/baseline.json
 
 jobs:
   youtube_canary:
@@ -146,7 +146,7 @@ jobs:
 
             After this baseline is merged, material regressions are confirmed twice before the repair agent is allowed to prepare a draft extractor fix PR. Player-JS hash changes alone never trigger a repair.
           add-paths: |
-            third_party/LevyraExtractor/canary/baseline.json
+            providers/youtube/extractor/canary/baseline.json
           labels: extractor
 
   repair_pr:
@@ -187,12 +187,13 @@ jobs:
           set -euo pipefail
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
             "platforms;android-36" \
+            "platforms;android-37.0" \
+            "platforms;android-37.1" \
             "build-tools;36.0.0"
 
       - name: Setup Gradle before sandbox hardening
-        uses: gradle/actions/setup-gradle@v6.4.0
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-disabled: true
 
@@ -216,38 +217,35 @@ jobs:
         if: steps.confirm.outputs.decision == 'repair'
         shell: bash
         env:
-          CANARY_OPENROUTER_API_KEY: ${{ secrets.LEVYRA_CANARY_OPENROUTER_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -n "${CANARY_OPENROUTER_API_KEY}" ]; then
+          if [ -n "${CLAUDE_CODE_OAUTH_TOKEN}" ]; then
             echo "available=true" >> "${GITHUB_OUTPUT}"
           else
             echo "available=false" >> "${GITHUB_OUTPUT}"
           fi
 
-      - name: Run constrained Codex repair agent through OpenRouter
-        id: codex
+      - name: Run constrained Claude repair agent
+        id: agent_run
         if: steps.confirm.outputs.decision == 'repair' && steps.agent.outputs.available == 'true'
         continue-on-error: true
-        uses: openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675 # v1.13
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         with:
-          openai-api-key: ${{ secrets.LEVYRA_CANARY_OPENROUTER_API_KEY }}
-          responses-api-endpoint: https://openrouter.ai/api/v1/responses
-          model: openrouter/free
-          prompt-file: third_party/LevyraExtractor/canary/CODEX_REPAIR_PROMPT.md
-          output-file: artifacts/youtube-canary-repair/codex-final.md
-          working-directory: ${{ github.workspace }}
-          permission-profile: ":workspace"
-          safety-strategy: drop-sudo
-          effort: high
-          allow-bots: true
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: "Read providers/youtube/extractor/canary/REPAIR_PROMPT.md and follow it exactly."
+          claude_args: >-
+            --max-turns 60
+            --allowedTools Read,Edit,Write,Glob,Grep
+            --disallowedTools Bash,WebFetch,WebSearch
 
       - name: Enforce autonomous repair scope
         id: scope
         if: >-
           steps.confirm.outputs.decision == 'repair' &&
           steps.agent.outputs.available == 'true' &&
-          steps.codex.outcome == 'success'
+          steps.agent_run.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -256,13 +254,14 @@ jobs:
 
           allowed_exact = {
               "app/src/main/java/com/luc4n3x/levyra/data/PlaybackResolver.kt",
-              "app/src/main/java/com/luc4n3x/levyra/data/YoutubeLocalDecoder.kt",
-              "app/src/main/java/com/luc4n3x/levyra/data/network/YoutubeClientIdentityInterceptor.kt",
+              "providers/youtube/android/src/main/java/com/luc4n3x/levyra/data/YoutubeLocalDecoder.kt",
+              "providers/youtube/android/src/main/java/com/luc4n3x/levyra/data/network/YoutubeClientIdentityInterceptor.kt",
           }
           allowed_prefixes = (
-              "third_party/LevyraExtractor/extractor/src/main/",
-              "third_party/LevyraExtractor/extractor/src/test/",
+              "providers/youtube/extractor/extractor/src/main/",
+              "providers/youtube/extractor/extractor/src/test/",
               "app/src/test/java/com/luc4n3x/levyra/data/",
+              "providers/youtube/android/src/test/java/com/luc4n3x/levyra/data/",
           )
           ignored_prefixes = ("artifacts/",)
 
@@ -289,7 +288,7 @@ jobs:
         if: >-
           steps.confirm.outputs.decision == 'repair' &&
           steps.agent.outputs.available == 'true' &&
-          steps.codex.outcome == 'success' &&
+          steps.agent_run.outcome == 'success' &&
           steps.scope.outputs.scope_ok == 'true' &&
           steps.scope.outputs.production_changed == 'true'
         continue-on-error: true
@@ -308,7 +307,7 @@ jobs:
         shell: bash
         env:
           AGENT_AVAILABLE: ${{ steps.agent.outputs.available }}
-          CODEX_OUTCOME: ${{ steps.codex.outcome }}
+          AGENT_OUTCOME: ${{ steps.agent_run.outcome }}
           SCOPE_OK: ${{ steps.scope.outputs.scope_ok }}
           PRODUCTION_CHANGED: ${{ steps.scope.outputs.production_changed }}
           VALIDATION_OUTCOME: ${{ steps.validate.outcome }}
@@ -317,7 +316,7 @@ jobs:
           mode="diagnostic"
 
           if [ "${AGENT_AVAILABLE:-false}" = "true" ] && \
-             [ "${CODEX_OUTCOME:-skipped}" = "success" ] && \
+             [ "${AGENT_OUTCOME:-skipped}" = "success" ] && \
              [ "${SCOPE_OK:-false}" = "true" ] && \
              [ "${PRODUCTION_CHANGED:-false}" = "true" ] && \
              [ "${VALIDATION_OUTCOME:-skipped}" = "success" ]; then
@@ -331,10 +330,10 @@ jobs:
             git clean -fd
           fi
 
-          mkdir -p third_party/LevyraExtractor/canary/incidents
+          mkdir -p providers/youtube/extractor/canary/incidents
           python scripts/youtube_canary.py incident \
             --report /tmp/levyra-youtube-canary-report.md \
-            --destination third_party/LevyraExtractor/canary/incidents/current.md
+            --destination providers/youtube/extractor/canary/incidents/current.md
 
           echo "mode=${mode}" >> "${GITHUB_OUTPUT}"
           if [ "${mode}" = "repair" ]; then
@@ -349,7 +348,7 @@ jobs:
         env:
           MODE: ${{ steps.finalize.outputs.mode }}
           AGENT_AVAILABLE: ${{ steps.agent.outputs.available }}
-          CODEX_OUTCOME: ${{ steps.codex.outcome }}
+          AGENT_OUTCOME: ${{ steps.agent_run.outcome }}
           SCOPE_OK: ${{ steps.scope.outputs.scope_ok }}
           PRODUCTION_CHANGED: ${{ steps.scope.outputs.production_changed }}
           VALIDATION_OUTCOME: ${{ steps.validate.outcome }}
@@ -366,8 +365,8 @@ jobs:
             else
               echo "A material live YouTube regression was observed twice, but the workflow did **not** accept an autonomous production fix. This draft PR intentionally contains only the sanitized incident report."
               echo
-              echo "- OpenRouter repair-agent credential available: \`${AGENT_AVAILABLE:-false}\`"
-              echo "- Codex action outcome: \`${CODEX_OUTCOME:-not-run}\`"
+              echo "- Claude repair-agent credential available: \`${AGENT_AVAILABLE:-false}\`"
+              echo "- Claude agent outcome: \`${AGENT_OUTCOME:-not-run}\`"
               echo "- Generated production change: \`${PRODUCTION_CHANGED:-false}\`"
               echo "- Scope gate: \`${SCOPE_OK:-not-run}\`"
               echo "- Validation outcome: \`${VALIDATION_OUTCOME:-not-run}\`"
@@ -380,7 +379,7 @@ jobs:
             echo "- API keys, visitor data, cookies, signed media URLs, and media query strings are not persisted."
             echo "- Production edits are restricted to the extractor/protocol allowlist."
             echo
-            cat third_party/LevyraExtractor/canary/incidents/current.md
+            cat providers/youtube/extractor/canary/incidents/current.md
           } > artifacts/youtube-canary-pr-body.md
 
       - name: Create or update autonomous draft PR
@@ -398,14 +397,15 @@ jobs:
           title: ${{ steps.finalize.outputs.title }}
           body-path: artifacts/youtube-canary-pr-body.md
           add-paths: |
-            third_party/LevyraExtractor/extractor/src/main/**
-            third_party/LevyraExtractor/extractor/src/test/**
+            providers/youtube/extractor/extractor/src/main/**
+            providers/youtube/extractor/extractor/src/test/**
             app/src/main/java/com/luc4n3x/levyra/data/PlaybackResolver.kt
-            app/src/main/java/com/luc4n3x/levyra/data/YoutubeLocalDecoder.kt
-            app/src/main/java/com/luc4n3x/levyra/data/network/YoutubeClientIdentityInterceptor.kt
+            providers/youtube/android/src/main/java/com/luc4n3x/levyra/data/YoutubeLocalDecoder.kt
+            providers/youtube/android/src/main/java/com/luc4n3x/levyra/data/network/YoutubeClientIdentityInterceptor.kt
             app/src/test/java/com/luc4n3x/levyra/data/**
-            third_party/LevyraExtractor/canary/baseline.json
-            third_party/LevyraExtractor/canary/incidents/current.md
+            providers/youtube/android/src/test/java/com/luc4n3x/levyra/data/**
+            providers/youtube/extractor/canary/baseline.json
+            providers/youtube/extractor/canary/incidents/current.md
           labels: extractor
 
   nightly_build:
@@ -438,12 +438,13 @@ jobs:
           set -euo pipefail
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
             "platforms;android-36" \
+            "platforms;android-37.0" \
+            "platforms;android-37.1" \
             "build-tools;36.0.0"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.4.0
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-disabled: true
 

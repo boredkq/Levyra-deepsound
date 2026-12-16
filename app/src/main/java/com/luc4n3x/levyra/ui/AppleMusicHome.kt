@@ -30,8 +30,11 @@ import com.luc4n3x.levyra.data.apple.AppleMusicHomeShelves
 import com.luc4n3x.levyra.domain.AlbumHit
 import com.luc4n3x.levyra.domain.ArtistHit
 import com.luc4n3x.levyra.domain.ChartsCatalog
+import com.luc4n3x.levyra.domain.HomeBlock
 import com.luc4n3x.levyra.domain.HomeSection
+import com.luc4n3x.levyra.domain.HomeSectionId
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.ui.i18n.speedDialCopy
 import com.luc4n3x.levyra.ui.i18n.LevyraAppleMusicStrings
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
 import com.luc4n3x.levyra.ui.theme.AppleMusicDesign
@@ -48,7 +51,9 @@ internal class AppleMusicHomeActions(
     val openCollection: (String) -> Unit,
     val openSettings: () -> Unit,
     val pickCountry: () -> Unit,
-    val onTrackActions: (Track) -> Unit
+    val onTrackActions: (Track) -> Unit,
+    val openGenreChart: (com.luc4n3x.levyra.domain.ExploreZone) -> Unit = {},
+    val openComments: (Track) -> Unit = {}
 )
 
 internal class AppleMusicHomeData(
@@ -67,7 +72,9 @@ internal class AppleMusicHomeData(
     val countryLabel: String = "",
     val charts: List<Track> = emptyList(),
     val chartsTitle: String = "",
-    val listener: HomeListener = HomeListener("", "", 0L, "")
+    val listener: HomeListener = HomeListener("", "", 0L, ""),
+    val resonanceTracks: List<Track> = emptyList(),
+    val resonanceComments: Map<String, com.luc4n3x.levyra.domain.ResonanceCommentSnippet> = emptyMap()
 )
 
 internal class HomeListener(val name: String, val photoPath: String, val photoVersion: Long, val avatarUrl: String)
@@ -81,39 +88,59 @@ internal fun AppleMusicHomeContent(
     homeBottomInset: Dp,
     homeRefreshing: Boolean,
     homePullState: PullToRefreshState,
-    onPullRefresh: () -> Unit
+    onPullRefresh: () -> Unit,
+    composition: ComposedHomeRequest? = null,
+    pins: List<ComposedCard> = emptyList()
 ) {
     val homeRadio = LocalHomeRadio.current
     val strings = LocalLevyraStrings.current
+    val showsFeed = composition?.showsSkinFeed != false
     val editorialViewModel = viewModel<AppleMusicEditorialViewModel>()
     val editorial by editorialViewModel.state.collectAsStateWithLifecycle()
     val storefront = remember(data.selectedChartId) { ChartsCatalog.region(data.selectedChartId).country }
-    LaunchedEffect(storefront, strings.code) { editorialViewModel.load(storefront, strings.code) }
+    LaunchedEffect(storefront, strings.code, showsFeed) { if (showsFeed) editorialViewModel.load(storefront, strings.code) }
     val copy = remember(strings.code) { LevyraAppleMusicStrings.forCode(strings.code) }
-    val shelves = remember(editorial.newMusic) { AppleMusicHomeShelves.select(editorial.newMusic) }
+    val shelves = remember(editorial.newMusic, showsFeed) { if (showsFeed) AppleMusicHomeShelves.select(editorial.newMusic) else emptyList() }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val openItem = remember(actions, editorialViewModel) { appleMusicItemOpener(actions, editorialViewModel::openCollection) }
     var levyraChartOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var seeAllShelfId by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    val plan = AppleMusicHomePlan.of(shelves, appleMusicLevyraBlocks(data, actions, copy, strings) { levyraChartOpen = true })
+    val levyraBlocks = if (composition == null) appleMusicLevyraBlocks(data, actions, copy, strings) { levyraChartOpen = true } else emptyList()
+    val plan = AppleMusicHomePlan.of(shelves, levyraBlocks)
     val reload = { editorialViewModel.load(storefront, strings.code, force = true) }
+    val composedKit = remember(copy.explicit) { AppleMusicComposedKit(copy.explicit) { levyraChartOpen = true } }
+    val countryLabel = data.countryLabel.takeIf {
+        composition == null || showsFeed || HomeBlock.Section(HomeSectionId.Charts) in composition.blocks
+    }.orEmpty()
+    val feedShelf: @Composable (AppleHomeShelf) -> Unit = { homeShelf ->
+        AppleMusicEditorialShelf(homeShelf, data.currentId, copy.explicit, openItem, actions.onTrackActions) { seeAllShelfId = homeShelf.shelf.id }
+    }
     Box(Modifier.fillMaxSize().background(AppleMusicDesign.background)) {
         LazyColumn(
             state = homeListState,
             modifier = Modifier.fillMaxSize().pullToRefresh(isRefreshing = homeRefreshing, state = homePullState, onRefresh = {
                 onPullRefresh()
-                reload()
+                if (showsFeed) reload()
             }),
             contentPadding = PaddingValues(top = statusBarTop + 8.dp, bottom = homeBottomInset),
             verticalArrangement = Arrangement.spacedBy(AppleMusicDesign.sectionGap)
         ) {
             item(key = "apple-home-title", contentType = "apple-home-title") {
-                AppleMusicHomeTitle(strings.home, copy.more, data.countryLabel, actions)
+                AppleMusicHomeTitle(strings.home, copy.more, countryLabel, actions)
             }
-            appleMusicHomeNotices(editorial, shelves.isEmpty(), copy, reload)
-            favoriteRadioSection(homeRadio)
-            appleMusicHomeSections(plan) { homeShelf ->
-                AppleMusicEditorialShelf(homeShelf, data.currentId, copy.explicit, openItem, actions.onTrackActions) { seeAllShelfId = homeShelf.shelf.id }
+            if (composition == null) {
+                if (pins.isNotEmpty()) item(key = "apple-home-pins", contentType = "composed-cards") { composedKit.Cards(strings.speedDialCopy().title, pins) }
+                appleMusicHomeNotices(editorial, shelves.isEmpty(), copy, reload)
+                favoriteRadioSection(homeRadio)
+                appleMusicHomeSections(plan, feedShelf)
+            } else {
+                composedHomeSections(composition, composedKit) {
+                    appleMusicHomeNotices(editorial, shelves.isEmpty(), copy, reload)
+                    if (shelves.isEmpty() && editorial.loading) {
+                        item(key = "apple-home-loading", contentType = "composed-loading") { composedKit.LoadingShelf("") }
+                    }
+                    appleMusicHomeSections(plan, feedShelf)
+                }
             }
         }
         AppleMusicHomeTopChrome(statusBarTop, homeRefreshing, homePullState)
@@ -126,7 +153,7 @@ internal fun AppleMusicHomeContent(
         plan.shelf(seeAllShelfId)?.let { homeShelf ->
             AppleMusicShelfScreen(homeShelf, data.currentId, copy.explicit, homeBottomInset, openItem, actions.onTrackActions) { seeAllShelfId = null }
         }
-        editorial.collection?.let { collection ->
+        editorial.collection?.takeIf { showsFeed }?.let { collection ->
             AppleMusicEditorialCollectionOverlay(collection, data.currentId, homeBottomInset, actions, editorialViewModel)
         }
     }
@@ -304,8 +331,12 @@ private fun appleMusicLevyraBlocks(
     openCharts: () -> Unit
 ): List<AppleHomeBlock> = listOfNotNull(
     songsBlock(TOP50_KEY, data.chartsTitle, data.charts, data, actions, copy.explicit, openCharts, limit = 20),
+    genreHitsBlock(data.charts.isNotEmpty()) { AppleMusicGenreHitsShelf(actions.openGenreChart) },
     soundtrackBlock(data.soundtrack),
     songsBlock("levyra-orbit", strings.personalOrbitTitle, data.personalTracks.takeIf { data.showPersonal }.orEmpty(), data, actions, copy.explicit),
+    "levyra-discover-for-you" to @Composable {
+        com.luc4n3x.levyra.ui.discovery.LocalHomeDiscovery.current?.let { handle -> com.luc4n3x.levyra.ui.discovery.SkinDiscoverForYou(handle, LocalAnimationsEnabled.current) }
+    },
     data.quickPicks?.let { section -> songsBlock("levyra-quick-picks", section.title.ifBlank { strings.quickPicks }, section.tracks, data, actions, copy.explicit) },
     cardsBlock("levyra-albums", strings.albumsForYou, data.albums.takeIf { data.showAlbums }.orEmpty().map { album ->
         AppleMusicCardModel("album-${album.title}-${album.artist}", album.title, album.artist, album.thumbnailUrl, album.explicit) { actions.openAlbum(album) }
@@ -353,24 +384,31 @@ private fun cardsBlock(key: String, title: String, cards: List<AppleMusicCardMod
     }
 }
 
+private fun genreHitsBlock(visible: Boolean, shelf: @Composable () -> Unit): AppleHomeBlock? =
+    if (visible) "levyra-genre-hits" to shelf else null
+
 private fun soundtrackBlock(hero: StudioHero?): AppleHomeBlock? {
     hero ?: return null
-    return "levyra-soundtrack" to @Composable {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AppleMusicSectionHeader(hero.label)
-            Box(Modifier.padding(horizontal = AppleMusicDesign.gutter)) {
-                AppleMusicHeroCard(
-                    AppleMusicHeroModel(
-                        key = "soundtrack-${hero.track.id}", heading = "", title = hero.track.artist, subtitle = hero.track.title,
-                        description = hero.lead, imageUrl = hero.artistArtworkUrl,
-                        coverUrl = hero.track.largeThumbnailUrl.ifBlank { hero.track.thumbnailUrl },
-                        backgroundColor = Color(hero.track.accentStart), onClick = hero.onOpen
-                    )
+    return "levyra-soundtrack" to @Composable { AppleMusicSoundtrackSection(hero) }
+}
+
+@Composable
+internal fun AppleMusicSoundtrackSection(hero: StudioHero) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AppleMusicSectionHeader(hero.label)
+        Box(Modifier.padding(horizontal = AppleMusicDesign.gutter)) {
+            AppleMusicHeroCard(
+                AppleMusicHeroModel(
+                    key = "soundtrack-${hero.track.id}", heading = "", title = hero.track.artist, subtitle = hero.track.title,
+                    description = hero.lead, imageUrl = hero.artistArtworkUrl,
+                    coverUrl = hero.track.largeThumbnailUrl.ifBlank { hero.track.thumbnailUrl },
+                    backgroundColor = Color(hero.track.accentStart), onClick = hero.onOpen
                 )
-            }
+            )
         }
     }
 }
+
 @Composable
 internal fun AppleMusicEditorialShelf(
     homeShelf: AppleHomeShelf,

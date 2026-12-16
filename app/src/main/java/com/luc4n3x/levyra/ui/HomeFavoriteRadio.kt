@@ -36,6 +36,8 @@ import com.luc4n3x.levyra.feature.radio.RadioStation
 import com.luc4n3x.levyra.ui.components.levyraPressable
 import com.luc4n3x.levyra.ui.components.rememberLevyraPlayMorphShape
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_FAVORITE_RADIO
+import com.luc4n3x.levyra.ui.i18n.defaultHomeSubtitle
 import com.luc4n3x.levyra.ui.i18n.LevyraLiveRadioCatalog
 import com.luc4n3x.levyra.ui.i18n.radioLibraryCopy
 import com.luc4n3x.levyra.ui.theme.*
@@ -60,23 +62,40 @@ internal fun LazyListScope.favoriteRadioSection(radio: HomeRadioState) {
 private fun HomeFavoriteRadio(radio: HomeRadioState) {
     val strings = LocalLevyraStrings.current
     val title = radioLibraryCopy(strings.code).favorites
-    val inset = when { LevyraIsAppleMusic -> AppleMusicDesign.gutter; LevyraIsYouTubeMusic -> YouTubeMusicDesign.gutter; else -> 24.dp }
+    val inset = when {
+        LevyraIsAppleMusic -> AppleMusicDesign.gutter
+        LevyraIsYouTubeMusic -> YouTubeMusicDesign.gutter
+        LevyraIsQobuz -> QobuzDesign.gutter
+        LevyraIsAtelier -> AtelierDesign.gutter
+        else -> 24.dp
+    }
     Column(verticalArrangement = Arrangement.spacedBy(if (LevyraSkinManagesLayout) 8.dp else 12.dp)) {
-        if (LevyraSkinManagesLayout && !LevyraIsAppleMusic && !LevyraIsYouTubeMusic) SkinSectionTitle(title, inset)
-        else Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LevyraText,
-            modifier = Modifier.padding(horizontal = inset).semantics { heading() })
+        if (LevyraIsQobuz) QobuzSectionHeader(title, null, "", null, Modifier.padding(top = QobuzDesign.sectionGap))
+        else if (LevyraIsAtelier) AtelierSectionLabel(title)
+        else if (LevyraSkinManagesLayout && !LevyraIsAppleMusic && !LevyraIsYouTubeMusic) SkinSectionTitle(title, inset)
+        else androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = inset), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            homeSectionMedallion(HOME_SUBTITLE_FAVORITE_RADIO)?.let { medallion ->
+                HomeSectionMedallionBadge(medallion)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.CaptionLineGap)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LevyraText,
+                    modifier = Modifier.semantics { heading() })
+                defaultHomeSubtitle(HOME_SUBTITLE_FAVORITE_RADIO, "")?.let { Text(it, color = LevyraMuted, style = LevyraType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+        }
         when {
             LevyraIsNocturne || LevyraIsTorque || LevyraIsIvory -> LazyRow(
                 contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(radio.stations.chunked(3), key = { it.first().uuid }) { group ->
+                items(radio.stations.chunked(3), key = { it.first().uuid }, contentType = { "HomeFavoriteRadio-chunked" }) { group ->
                     Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         group.forEach { station -> CompactHomeRadio(station, radio) }
                     }
                 }
             }
             else -> LazyRow(contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(if (LevyraIsYouTubeMusic) 16.dp else 12.dp)) {
-                items(radio.stations, key = RadioStation::uuid) { station ->
+                items(radio.stations, key = RadioStation::uuid, contentType = { "HomeFavoriteRadio-stations" }) { station ->
                     if (LevyraSkinManagesLayout) SkinHomeRadio(station, radio) else ExpressiveHomeRadio(station, radio)
                 }
             }

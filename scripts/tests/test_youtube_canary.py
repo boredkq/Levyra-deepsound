@@ -608,7 +608,7 @@ class YoutubeCanaryTest(unittest.TestCase):
     def test_web_player_user_agent_mirrors_youtube_web_client_identity(self):
         source = (
             Path(__file__).resolve().parents[2]
-            / "app/src/main/java/com/luc4n3x/levyra/data/YoutubeWebClientIdentity.kt"
+            / "providers/youtube/android/src/main/java/com/luc4n3x/levyra/data/YoutubeWebClientIdentity.kt"
         ).read_text(encoding="utf-8")
         match = re.search(r'const\s+val\s+USER_AGENT\s*=\s*"([^"]+)"', source)
         self.assertIsNotNone(match)
@@ -781,7 +781,7 @@ class YoutubeCanaryTest(unittest.TestCase):
     def test_required_sentinels_expect_adaptive_video(self):
         root = Path(__file__).resolve().parents[2]
         config = json.loads(
-            (root / "third_party/LevyraExtractor/canary/config.json").read_text(encoding="utf-8")
+            (root / "providers/youtube/extractor/canary/config.json").read_text(encoding="utf-8")
         )
         required = [item for item in config["sentinels"] if item.get("required", True)]
         self.assertTrue(required)
@@ -834,21 +834,20 @@ class YoutubeCanaryTest(unittest.TestCase):
     def test_repository_canary_workflow_keeps_repair_draft_and_scoped(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/nightly-extractor-check.yml").read_text(encoding="utf-8")
-        self.assertIn("openai/codex-action@bdf19a4a223ec2549a3e2274a0cf61556bc07675", workflow)
-        self.assertIn("LEVYRA_CANARY_OPENROUTER_API_KEY", workflow)
-        self.assertNotIn("LEVYRA_CANARY_OPENAI_API_KEY", workflow)
-        self.assertIn("responses-api-endpoint: https://openrouter.ai/api/v1/responses", workflow)
-        self.assertIn("model: openrouter/free", workflow)
+        self.assertIn("anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f", workflow)
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", workflow)
+        self.assertIn("--disallowedTools Bash,WebFetch,WebSearch", workflow)
+        self.assertNotIn("openrouter", workflow.lower())
+        self.assertNotIn("openai/codex-action", workflow)
+        self.assertIn("persist-credentials: false", workflow)
         self.assertIn("draft: always-true", workflow)
-        self.assertIn("permission-profile: \":workspace\"", workflow)
-        self.assertIn("safety-strategy: drop-sudo", workflow)
         self.assertNotIn("pull_request_target", workflow)
         self.assertNotIn("enable-auto-merge", workflow)
 
     def test_repository_canary_requires_multiple_semantic_sentinels(self):
         root = Path(__file__).resolve().parents[2]
         config = json.loads(
-            (root / "third_party/LevyraExtractor/canary/config.json").read_text(encoding="utf-8")
+            (root / "providers/youtube/extractor/canary/config.json").read_text(encoding="utf-8")
         )
         required = [item for item in config["sentinels"] if item.get("required", True)]
         self.assertGreaterEqual(len(required), 2)
@@ -964,8 +963,9 @@ class YoutubeCanaryCapabilityCheckTest(unittest.TestCase):
     def test_shipped_config_declares_both_capability_checks(self):
         config_path = (
             Path(__file__).resolve().parents[2]
-            / "third_party"
-            / "LevyraExtractor"
+            / "providers"
+            / "youtube"
+            / "extractor"
             / "canary"
             / "config.json"
         )
@@ -993,6 +993,36 @@ class YoutubeCanaryCapabilityCheckTest(unittest.TestCase):
             },
             flags,
         )
+
+    def test_bootstrap_blocks_unhealthy_capabilities_with_healthy_sentinels(self):
+        for name in (canary.CAPABILITY_MADE_FOR_KIDS, canary.CAPABILITY_POTOKEN):
+            for status in (canary.CAPABILITY_STATUS_FAIL, canary.CAPABILITY_STATUS_BLOCKED):
+                with self.subTest(name=name, status=status):
+                    observation = self._observation([
+                        {"name": check["name"], "status": status if check["name"] == name else "PASS"}
+                        for check in canary.DEFAULT_CAPABILITY_CHECKS
+                    ])
+                    observation["sentinels"] = [{"name": "required", "required": True, "ok": True}]
+
+                    decision = canary._classify({"observation": None}, observation, {})
+
+                    self.assertEqual("blocked", decision["decision"])
+                    self.assertEqual([], decision["material_changes"])
+                    self.assertIn(f"{name} {status}", " ".join(decision["informational_changes"]))
+
+    def test_bootstrap_accepts_healthy_capabilities_and_ignores_optional_probe_failure(self):
+        observation = self._observation([
+            {"name": check["name"], "status": canary.CAPABILITY_STATUS_PASS}
+            for check in canary.DEFAULT_CAPABILITY_CHECKS
+        ])
+        observation["sentinels"] = [
+            {"name": "required", "required": True, "ok": True},
+            {"name": "optional", "required": False, "ok": False},
+        ]
+
+        decision = canary._classify({"observation": None}, observation, {})
+
+        self.assertEqual("bootstrap", decision["decision"])
 
     def test_made_for_kids_failure_is_material_even_when_sentinels_stay_healthy(self):
         baseline = {

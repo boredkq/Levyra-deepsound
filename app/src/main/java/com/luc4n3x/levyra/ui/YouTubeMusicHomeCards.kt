@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -51,10 +52,13 @@ internal class YouTubeMusicCommunityActions(
     val trackActions: (Track) -> Unit
 )
 
+private const val CommunityCardPreviewRows = 3
+private val CommunityCardHeaderMinHeight = 112.dp
+
 @Composable
 internal fun YouTubeMusicCommunityCarousel(
     items: List<YoutubeMusicHomeItem>,
-    previews: Map<String, List<Track>>,
+    previews: (String) -> List<Track>,
     explicitLabel: String,
     labels: Triple<String, String, String>,
     actions: YouTubeMusicCommunityActions
@@ -64,10 +68,10 @@ internal fun YouTubeMusicCommunityCarousel(
         contentPadding = PaddingValues(horizontal = YouTubeMusicDesign.gutter),
         horizontalArrangement = Arrangement.spacedBy(YouTubeMusicDesign.itemGap)
     ) {
-        items(items, key = { it.key }) { item ->
+        items(items, key = { it.key }, contentType = { "YouTubeMusicHomeCards-items" }) { item ->
             val playlistId = item.playlist?.playlistId.orEmpty()
             LaunchedEffect(playlistId) { actions.requestPreview(playlistId) }
-            YouTubeMusicCommunityCard(item, previews[playlistId].orEmpty(), width, explicitLabel, labels, actions)
+            YouTubeMusicCommunityCard(item, previews(playlistId), width, explicitLabel, labels, actions)
         }
     }
 }
@@ -90,7 +94,8 @@ private fun YouTubeMusicCommunityCard(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().levyraPressable(onClick = { actions.open(item) }, role = Role.Button, pressedScale = LevyraPressScale.Surface),
+            Modifier.fillMaxWidth().heightIn(min = CommunityCardHeaderMinHeight)
+                .levyraPressable(onClick = { actions.open(item) }, role = Role.Button, pressedScale = LevyraPressScale.Surface),
             verticalAlignment = Alignment.CenterVertically
         ) {
             YouTubeMusicMosaic(item.thumbnailUrl, tracks.take(4), 100.dp)
@@ -100,8 +105,8 @@ private fun YouTubeMusicCommunityCard(
                 Text(item.subtitle, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        Column {
-            tracks.take(3).forEach { track ->
+        Column(Modifier.height(YouTubeMusicDesign.compactRow * CommunityCardPreviewRows)) {
+            tracks.take(CommunityCardPreviewRows).forEach { track ->
                 YouTubeMusicSongRow(
                     track = track, subtitle = track.artist, current = false, explicitLabel = explicitLabel,
                     onClick = { actions.play(tracks, track) }, onMore = { actions.trackActions(track) },
@@ -170,7 +175,7 @@ internal fun YouTubeMusicDiscoveryCarousel(cards: List<YouTubeMusicDiscoveryCard
         contentPadding = PaddingValues(horizontal = YouTubeMusicDesign.gutter),
         horizontalArrangement = Arrangement.spacedBy(YouTubeMusicDesign.itemGap)
     ) {
-        items(cards, key = { it.key }) { card ->
+        items(cards, key = { it.key }, contentType = { "YouTubeMusicHomeCards-cards" }) { card ->
             val track = card.track
             Box(
                 Modifier.size(width).clip(shape).background(YouTubeMusicDesign.placeholder)
@@ -309,8 +314,8 @@ private fun YouTubeMusicSpeedTile(track: Track, current: Boolean, onClick: () ->
             )
         )
         if (current) YouTubeMusicNowPlayingBars(Modifier.align(Alignment.Center))
-        Text(
-            track.title, color = Color.White, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+        LevyraMediaTitle(
+            track.title, explicit = track.explicit,  color = Color.White, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 10.dp, bottom = 8.dp)
         )

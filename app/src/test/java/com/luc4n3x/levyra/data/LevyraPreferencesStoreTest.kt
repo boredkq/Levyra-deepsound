@@ -88,6 +88,7 @@ class LevyraPreferencesStoreTest {
     @After
     fun tearDown() {
         scopes.forEach { it.cancel() }
+        com.luc4n3x.levyra.domain.LevyraMusicRegion.apply(com.luc4n3x.levyra.domain.LevyraMusicRegion.AUTO)
     }
 
     private fun open(): Pair<LevyraPreferencesStore, LevyraPreferences> {
@@ -110,7 +111,8 @@ class LevyraPreferencesStoreTest {
         )
         val saved = LevyraInterfaceSettings(
             skin = com.luc4n3x.levyra.domain.LevyraSkin.Prism,
-            prism = prism, playerVisualMode = PlayerVisualMode.Flow, pureBlack = true
+            prism = prism, playerVisualMode = PlayerVisualMode.Flow, pureBlack = true, startupAnimation = false,
+            listEntrance = com.luc4n3x.levyra.domain.ListEntranceStyle.ReverseScale, listEntranceOnlyFirst = true
         )
         preferences.setInterfaceSettings(saved)
         flush(store)
@@ -120,6 +122,7 @@ class LevyraPreferencesStoreTest {
         assertEquals(prism, reopen().interfaceSettings().prism)
         assertEquals(PlayerVisualMode.Flow, reopen().interfaceSettings().playerVisualMode)
         assertTrue(reopen().interfaceSettings().pureBlack)
+        assertFalse(reopen().interfaceSettings().startupAnimation)
     }
 
     @Test
@@ -198,6 +201,21 @@ class LevyraPreferencesStoreTest {
     }
 
     @Test
+    fun restoringASnapshotKeepsThisDeviceVaultSyncFileLink() {
+        val (store, preferences) = open()
+        val snapshot = preferences.snapshot()
+        runBlocking { preferences.persistVaultSyncFile("content://drive/document/levyra-sync", writesEnabled = true) }
+        preferences.setVaultSyncFileLastWriteAt(42L)
+        runBlocking { preferences.restoreSnapshot(snapshot) }
+        flush(store)
+
+        val reopened = reopen()
+        assertEquals("content://drive/document/levyra-sync", reopened.vaultSyncFileUri())
+        assertTrue(reopened.vaultSyncFileWritesEnabled())
+        assertEquals(42L, reopened.vaultSyncFileLastWriteAt())
+    }
+
+    @Test
     fun persistedValuesAndLegacyMappingsLoadIntoMemory() {
         runBlocking {
             disk.edit {
@@ -212,7 +230,7 @@ class LevyraPreferencesStoreTest {
         assertTrue(preferences.isOnboarded())
         assertEquals("Luca", preferences.userName())
         assertEquals(6, preferences.audioSettings().crossfadeSeconds)
-        assertEquals(PlayerVisualMode.CanvasCard, preferences.interfaceSettings().playerVisualMode)
+        assertEquals(PlayerVisualMode.Cinema, preferences.interfaceSettings().playerVisualMode)
     }
 
     @Test
@@ -223,6 +241,7 @@ class LevyraPreferencesStoreTest {
         preferences.setLanguageCode("it")
         preferences.setDynamicColor(false)
         preferences.setSkipSilence(true)
+        preferences.setInterfaceSettings(LevyraInterfaceSettings(keepScreenOnWhilePlaying = true))
         preferences.setJamDisplayName("  DJ Luca  ")
         assertEquals("Luca", preferences.userName())
         assertEquals("it", preferences.languageCode())
@@ -237,6 +256,7 @@ class LevyraPreferencesStoreTest {
         assertEquals("it", reopened.languageCode())
         assertFalse(reopened.dynamicColor())
         assertTrue(reopened.skipSilence())
+        assertTrue(reopened.interfaceSettings().keepScreenOnWhilePlaying)
         assertEquals("DJ Luca", reopened.jamDisplayName())
     }
 
@@ -471,7 +491,7 @@ class LevyraPreferencesStoreTest {
                 customPresets = listOf(customPreset),
                 crossfadeSeconds = 5
             ),
-            interfaceSettings = LevyraInterfaceSettings(playerVisualMode = PlayerVisualMode.CanvasCard),
+            interfaceSettings = LevyraInterfaceSettings(playerVisualMode = PlayerVisualMode.Cinema),
             automationSettings = LevyraAutomationSettings(pauseOnMute = true),
             jamDisplayName = "Jam"
         )
@@ -493,7 +513,7 @@ class LevyraPreferencesStoreTest {
         assertEquals(customPreset.id, snapshot.audioSettings.presetId)
         assertEquals(listOf(customPreset), snapshot.audioSettings.customPresets)
         assertEquals(5, snapshot.audioSettings.crossfadeSeconds)
-        assertEquals(PlayerVisualMode.CanvasCard, snapshot.interfaceSettings.playerVisualMode)
+        assertEquals(PlayerVisualMode.Cinema, snapshot.interfaceSettings.playerVisualMode)
         assertTrue(snapshot.automationSettings.pauseOnMute)
         assertEquals("Jam", snapshot.jamDisplayName)
     }
@@ -537,6 +557,41 @@ class LevyraPreferencesStoreTest {
         preferences.saveLastPlayback(null, 0L)
         assertNull(preferences.lastTrack())
         assertEquals(0L, preferences.lastPositionMs())
+    }
+
+    @Test
+    fun manualMusicRegionSurvivesLanguageChangeRestartAndBackup() {
+        val (store, preferences) = open()
+        assertEquals("", preferences.musicRegionId())
+
+        preferences.setMusicRegionId("br")
+        preferences.setLanguageCode("it")
+        assertEquals("br", preferences.musicRegionId())
+        assertEquals("it", preferences.languageCode())
+        assertEquals("br", com.luc4n3x.levyra.domain.LevyraMusicRegion.selectedId)
+        flush(store)
+
+        val snapshot = preferences.snapshot()
+        assertEquals("br", snapshot.musicRegionId)
+        val (_, restarted) = open()
+        assertEquals("br", restarted.musicRegionId())
+
+        preferences.setMusicRegionId("")
+        assertEquals("", com.luc4n3x.levyra.domain.LevyraMusicRegion.selectedId)
+        runBlocking { preferences.restoreSnapshot(snapshot) }
+        assertEquals("br", preferences.musicRegionId())
+        assertEquals("br", com.luc4n3x.levyra.domain.LevyraMusicRegion.selectedId)
+        preferences.setMusicRegionId("")
+    }
+
+    @Test
+    fun storedPortugueseStaysPortugalAndBrazilStaysBrazil() {
+        val (_, preferences) = open()
+        preferences.setLanguageCode("pt")
+        assertEquals("pt", preferences.languageCode())
+        preferences.setLanguageCode("pt_BR")
+        assertEquals("pt-BR", preferences.languageCode())
+        assertEquals("pt-BR", preferences.snapshot().languageCode)
     }
 
     @Test

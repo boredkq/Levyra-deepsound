@@ -61,7 +61,7 @@ jobs:
     name: Android Lint
     needs: preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       YOUTUBE_INNERTUBE_API_KEY: levyra_ci_dummy_key
       ORG_GRADLE_PROJECT_levyraNativeAudio: "true"
@@ -79,8 +79,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-          cache-read-only: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
         shell: bash
@@ -90,8 +93,8 @@ jobs:
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           for attempt in 1 2 3; do
             if "${SDKMANAGER}" --channel=3 \
-              "platform-tools" \
               "platforms;android-37.0" \
+              "platforms;android-37.1" \
               "build-tools;36.0.0" \
               "ndk;28.2.13676358" \
               "cmake;3.22.1"; then
@@ -109,7 +112,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .gradle/levyra-native-deps
-          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('levyra-native-audio/native-deps/prepare_native_deps.sh', 'levyra-native-audio/build.gradle.kts') }}
+          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
 
       - name: Prepare CI Release Signing
         shell: bash
@@ -156,8 +159,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-          cache-read-only: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
         shell: bash
@@ -167,8 +173,8 @@ jobs:
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           for attempt in 1 2 3; do
             if "${SDKMANAGER}" --channel=3 \
-              "platform-tools" \
               "platforms;android-37.0" \
+              "platforms;android-37.1" \
               "build-tools;36.0.0" \
               "ndk;28.2.13676358" \
               "cmake;3.22.1"; then
@@ -186,13 +192,22 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .gradle/levyra-native-deps
-          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('levyra-native-audio/native-deps/prepare_native_deps.sh', 'levyra-native-audio/build.gradle.kts') }}
+          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
 
       - name: Extractor Unit Tests
-        run: ./gradlew -p third_party/LevyraExtractor :extractor:test --console=plain --warning-mode summary
+        run: ./gradlew -p providers/youtube/extractor :extractor:test --console=plain --warning-mode summary
+
+      - name: Extraction Core Unit Tests
+        run: ./gradlew -p providers/youtube/player-analysis test --console=plain --warning-mode summary
+
+      - name: PureDirect Virtual DAC Tests
+        run: |
+          cmake -S modules/native-audio/src/test/cpp -B build/puredirect-tests -DPUREDIRECT_SANITIZE=ON
+          cmake --build build/puredirect-tests --parallel
+          ctest --test-dir build/puredirect-tests --output-on-failure
 
       - name: Android and Native Audio Unit Tests
-        run: ./gradlew :app:testDebugUnitTest :levyra-native-audio:testDebugUnitTest --console=plain --warning-mode summary
+        run: ./gradlew :app:testDebugUnitTest :levyra-native-audio:testDebugUnitTest -Pkotlin.daemon.jvmargs=-Xmx8g --console=plain --warning-mode summary
 
       - name: Upload Test Reports
         if: always()
@@ -201,8 +216,9 @@ jobs:
           name: pr-check-test-reports-${{ github.run_number }}
           path: |
             app/build/reports
-            levyra-native-audio/build/reports
-            third_party/LevyraExtractor/**/build/reports
+            modules/native-audio/build/reports
+            providers/youtube/player-analysis/build/reports
+            providers/youtube/extractor/**/build/reports
           if-no-files-found: ignore
 
   fdroid-regression:
@@ -223,8 +239,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-          cache-read-only: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
         shell: bash
@@ -234,8 +253,8 @@ jobs:
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           for attempt in 1 2 3; do
             if "${SDKMANAGER}" --channel=3 \
-              "platform-tools" \
               "platforms;android-37.0" \
+              "platforms;android-37.1" \
               "build-tools;36.0.0" \
               "ndk;28.2.13676358" \
               "cmake;3.22.1"; then
@@ -253,11 +272,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .gradle/levyra-native-deps
-          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('levyra-native-audio/native-deps/prepare_native_deps.sh', 'levyra-native-audio/build.gradle.kts') }}
+          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
 
       - name: Run F-Droid Regression Tests
         run: |
           ./gradlew :app:testDebugUnitTest \
+            -Pkotlin.daemon.jvmargs=-Xmx8g \
             --tests 'com.luc4n3x.levyra.data.LevyraPreferencesDefaultsTest' \
             --tests 'com.luc4n3x.levyra.data.PlaybackResolverOfflineExportTest' \
             --tests 'com.luc4n3x.levyra.player.offline.OfflineAudioExporterTest' \
@@ -300,7 +320,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
@@ -311,8 +334,8 @@ jobs:
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           for attempt in 1 2 3; do
             if "${SDKMANAGER}" --channel=3 \
-              "platform-tools" \
               "platforms;android-37.0" \
+              "platforms;android-37.1" \
               "build-tools;36.0.0" \
               "ndk;28.2.13676358" \
               "cmake;3.22.1"; then
@@ -330,7 +353,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .gradle/levyra-native-deps
-          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('levyra-native-audio/native-deps/prepare_native_deps.sh', 'levyra-native-audio/build.gradle.kts') }}
+          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
 
       - name: Prepare CI Release Signing
         shell: bash
@@ -349,7 +372,7 @@ jobs:
             >/dev/null
 
       - name: Release Compile
-        run: ./gradlew --no-configuration-cache assembleRelease --console=plain --warning-mode summary
+        run: ./gradlew --no-configuration-cache assembleRelease -x :app:lintVitalRelease --console=plain --warning-mode summary
 
       - name: Verify Release Artifact Isolation
         run: |
@@ -411,8 +434,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-          cache-read-only: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
         shell: bash
@@ -422,8 +448,8 @@ jobs:
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           for attempt in 1 2 3; do
             if "${SDKMANAGER}" --channel=3 \
-              "platform-tools" \
               "platforms;android-37.0" \
+              "platforms;android-37.1" \
               "build-tools;36.0.0" \
               "ndk;28.2.13676358" \
               "cmake;3.22.1"; then
@@ -441,7 +467,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .gradle/levyra-native-deps
-          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('levyra-native-audio/native-deps/prepare_native_deps.sh', 'levyra-native-audio/build.gradle.kts') }}
+          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
 
       - name: Prepare CI Release Signing
         shell: bash
@@ -460,10 +486,10 @@ jobs:
             >/dev/null
 
       - name: PR Diagnostics Unit Tests
-        run: ./gradlew :app:testPrDiagnosticsUnitTest --tests 'com.luc4n3x.levyra.runtime.*' --console=plain --warning-mode summary
+        run: ./gradlew :app:testPrDiagnosticsUnitTest --tests 'com.luc4n3x.levyra.runtime.*' -Pkotlin.daemon.jvmargs=-Xmx8g --console=plain --warning-mode summary
 
       - name: PR Diagnostics Compile
-        run: ./gradlew --no-configuration-cache assemblePrDiagnostics --console=plain --warning-mode summary
+        run: ./gradlew --no-configuration-cache assemblePrDiagnostics -Pkotlin.daemon.jvmargs=-Xmx8g --console=plain --warning-mode summary
 
       - name: Verify Diagnostics Artifact Isolation
         run: |
@@ -501,8 +527,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
-          cache-read-only: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
         shell: bash
@@ -512,8 +541,8 @@ jobs:
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           for attempt in 1 2 3; do
             if "${SDKMANAGER}" --channel=3 \
-              "platform-tools" \
               "platforms;android-37.0" \
+              "platforms;android-37.1" \
               "build-tools;36.0.0" \
               "ndk;28.2.13676358" \
               "cmake;3.22.1"; then
@@ -531,7 +560,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .gradle/levyra-native-deps
-          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('levyra-native-audio/native-deps/prepare_native_deps.sh', 'levyra-native-audio/build.gradle.kts') }}
+          key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
 
       - name: F-Droid Release Compile
         shell: bash

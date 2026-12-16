@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.theme.*
 import com.luc4n3x.levyra.ui.theme.LevyraIsNocturne
 import com.luc4n3x.levyra.ui.theme.Nocturne78Design
@@ -9,7 +10,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import com.luc4n3x.levyra.ui.components.LevyraMorphShape
 import androidx.graphics.shapes.Morph
@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -133,8 +134,10 @@ import com.luc4n3x.levyra.ui.components.levyraMarquee
 import com.luc4n3x.levyra.ui.components.LevyraLoadingIndicator
 import com.luc4n3x.levyra.ui.components.LevyraPlayingIndicator
 import com.luc4n3x.levyra.ui.components.LevyraPressScale
+import com.luc4n3x.levyra.ui.components.LevyraAdaptiveSectionHeader
 import com.luc4n3x.levyra.ui.components.LevyraSectionHeader
 import com.luc4n3x.levyra.ui.components.LevyraSectionPlayAll
+import com.luc4n3x.levyra.ui.components.LocalSectionActionIconOnly
 import com.luc4n3x.levyra.ui.components.levyraPressable
 import com.luc4n3x.levyra.ui.components.rememberLevyraPlayMorphShape
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
@@ -204,7 +207,8 @@ internal class StudioShelfItem(
     val round: Boolean,
     val artwork: @Composable (Modifier, Boolean) -> Unit,
     val onClick: () -> Unit,
-    val onLongClick: (() -> Unit)?
+    val onLongClick: (() -> Unit)?,
+    val explicit: Boolean = false
 )
 
 @Composable
@@ -222,6 +226,7 @@ internal fun rememberTrackShelfItems(
             StudioShelfItem(
                 key = "$index-${track.id}",
                 title = track.title,
+                explicit = track.explicit,
                 subtitle = track.artist,
                 current = track.id == currentId,
                 round = false,
@@ -236,17 +241,19 @@ internal fun rememberTrackShelfItems(
 @Composable
 internal fun rememberAlbumShelfItems(albums: List<AlbumHit>, onOpen: (AlbumHit) -> Unit): List<StudioShelfItem> {
     val open by rememberUpdatedState(onOpen)
-    return remember(albums) {
+    val quickActions = LocalCollectionQuickActions.current
+    return remember(albums, quickActions) {
         albums.mapIndexed { index, album ->
             StudioShelfItem(
                 key = "$index-${album.browseId.ifBlank { album.title + "|" + album.artist }}",
                 title = album.title,
+                explicit = album.explicit,
                 subtitle = album.artist,
                 current = false,
                 round = false,
                 artwork = { modifier, highRes -> StudioRemoteArtwork(album.thumbnailUrl, album.title, modifier, highRes) },
                 onClick = { open(album) },
-                onLongClick = null
+                onLongClick = quickActions?.album(album)
             )
         }
     }
@@ -255,12 +262,13 @@ internal fun rememberAlbumShelfItems(albums: List<AlbumHit>, onOpen: (AlbumHit) 
 @Composable
 internal fun rememberArtistShelfItems(artists: List<ArtistHit>, onOpen: (ArtistHit) -> Unit): List<StudioShelfItem> {
     val open by rememberUpdatedState(onOpen)
-    return remember(artists) {
+    val strings = LocalLevyraStrings.current
+    return remember(artists, strings) {
         artists.mapIndexed { index, artist ->
             StudioShelfItem(
                 key = "$index-${artist.browseId.ifBlank { artist.name }}",
                 title = artist.name,
-                subtitle = artist.subscribers,
+                subtitle = artistAudienceLabel(artist, strings.code, strings.monthlyListeners),
                 current = false,
                 round = true,
                 artwork = { modifier, highRes -> StudioRemoteArtwork(artist.thumbnailUrl, artist.name, modifier, highRes) },
@@ -347,7 +355,9 @@ internal fun StudioSectionHeader(
     title: String,
     featured: Boolean,
     onPlayAll: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    medallionKey: Int = HOME_MEDALLION_NONE
 ) {
     val strings = LocalLevyraStrings.current
     val copy = strings.homeStudioCopy
@@ -384,67 +394,73 @@ internal fun StudioSectionHeader(
         HomeStyle.MaterialExpressive -> MxSectionHeader(spec, title, featured, copy.featured, strings.playAll, onPlayAll, modifier)
         HomeStyle.Original -> LevyraSectionHeader(
             title = title,
-            subtitle = if (featured) copy.featured else null,
-            modifier = headerModifier
+            subtitle = subtitle ?: if (featured) copy.featured else null,
+            modifier = headerModifier,
+            leadingIcon = homeSectionMedallion(medallionKey)?.icon,
+            leadingSeed = homeSectionMedallion(medallionKey)?.seed ?: com.luc4n3x.levyra.ui.components.LevyraUtilitySeed
         ) {
             onPlayAll?.let { action -> LevyraSectionPlayAll(onClick = action) }
         }
         HomeStyle.Editorial -> Column(modifier = headerModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f).semantics { heading() }) {
-                    if (featured) {
+            LevyraAdaptiveSectionHeader(
+                title = {
+                    Column(modifier = Modifier.semantics { heading() }) {
+                        if (featured) {
+                            Text(
+                                text = copy.featured.uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Text(
-                            text = copy.featured.uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
+                            color = LevyraText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
-                        color = LevyraText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                onPlayAll?.let { action ->
-                    TextButton(onClick = action) { Text(strings.playAll) }
-                }
-            }
+                },
+                gap = 0.dp,
+                action = if (onPlayAll != null) { { StudioPlayAllButton(style, strings.playAll, onPlayAll) } } else null
+            )
         }
-        else -> Row(
+        else -> LevyraAdaptiveSectionHeader(
             modifier = headerModifier.heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (style == HomeStyle.Flow) {
-                Box(
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .width(4.dp)
-                        .height(32.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
-            Column(modifier = Modifier.weight(1f).semantics { heading() }) {
-                if (featured) {
-                    Text(
-                        text = copy.featured,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (style == HomeStyle.Flow) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .width(4.dp)
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                    Column(modifier = Modifier.semantics { heading() }) {
+                        if (featured) {
+                            Text(
+                                text = copy.featured,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = title,
+                            style = studioSectionTitleStyle(style),
+                            color = LevyraText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Text(
-                    text = title,
-                    style = studioSectionTitleStyle(style),
-                    color = LevyraText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            onPlayAll?.let { action -> StudioPlayAllButton(style, strings.playAll, action) }
-        }
+            },
+            gap = 0.dp,
+            action = if (onPlayAll != null) { { StudioPlayAllButton(style, strings.playAll, onPlayAll) } } else null
+        )
     }
 }
 
@@ -459,7 +475,13 @@ private fun StudioPlayAllButton(style: HomeStyle, label: String, onClick: () -> 
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = label)
         }
-        HomeStyle.Flow -> TextButton(onClick = onClick) { Text(label) }
+        HomeStyle.Flow, HomeStyle.Editorial -> if (LocalSectionActionIconOnly.current) {
+            IconButton(onClick = onClick) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            TextButton(onClick = onClick) { Text(label, maxLines = 1) }
+        }
         HomeStyle.Immersive -> FilledIconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = label)
         }
@@ -565,11 +587,12 @@ private fun StudioCarousel(
                 }
                 LevyraCardCaption(
                     title = item.title,
+                    explicit = item.explicit,
                     subtitle = if (item.round) "" else item.subtitle,
                     titleColor = studioTitleColor(item),
                     titleLines = if (style == HomeStyle.Flow || item.round) 1 else 2,
                     reserveTitleLines = !item.round,
-                    marqueeTitle = style == HomeStyle.ExpressiveMax
+                    marqueeTitle = true
                 )
             }
         }
@@ -616,13 +639,14 @@ private fun StudioExpressiveCarousel(
                     }
                     .padding(16.dp)
             ) {
-                Text(
+                LevyraMediaTitle(
                     text = item.title,
+                    explicit = item.explicit,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.levyraMarquee()
+                    modifier = Modifier
                 )
                 if (item.subtitle.isNotBlank()) {
                     Text(
@@ -665,13 +689,13 @@ private fun StudioExpressiveMosaic(
                     hero.artwork(Modifier.fillMaxSize(), true)
                     Box(modifier = Modifier.fillMaxSize().background(StudioCaptionScrim))
                     Column(modifier = Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-                        Text(
-                            text = hero.title,
+                        LevyraMediaTitle(
+                            text = hero.title, explicit = hero.explicit,
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.levyraMarquee()
+                            modifier = Modifier
                         )
                         Text(
                             text = hero.subtitle,
@@ -917,7 +941,7 @@ private fun StudioList(
                         text = (index + 1).toString().padStart(2, '0'),
                         style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(32.dp)
+                        softWrap = false, modifier = Modifier.widthIn(min = 32.dp)
                     )
                 }
                 Box(
@@ -1447,13 +1471,13 @@ private fun ExpressiveSpotlight(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Text(
-                        text = track.title,
+                    LevyraMediaTitle(
+                        text = track.title, explicit = track.explicit,
                         style = MaterialTheme.typography.titleMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold),
                         color = if (isLight) LevyraText else Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.levyraMarquee()
+                        modifier = Modifier
                     )
                     Text(
                         text = lead.ifBlank { track.artist },
@@ -1594,14 +1618,14 @@ private fun EditorialSpotlight(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = track.title,
+                LevyraMediaTitle(
+                    text = track.title, explicit = track.explicit,
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold
                     ),
                     color = Color.White,
-                    maxLines = 3,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -1709,15 +1733,15 @@ private fun CinematicSpotlight(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 style = if (immersive) {
                     MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black)
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif)
                 },
                 color = Color.White,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -1824,8 +1848,8 @@ private fun CompactSpotlight(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = if (minimal) FontWeight.Medium else FontWeight.Bold
                 ),
@@ -2235,7 +2259,7 @@ private fun MxVinylShelf(spec: HomeStyleSpec, items: List<StudioShelfItem>) {
                         style = MaterialTheme.typography.titleSmallEmphasized,
                         color = LevyraText,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee()
+                        modifier = Modifier.levyraMarquee()
                     )
                     Text(
                         text = item.subtitle,
@@ -2429,31 +2453,36 @@ private fun StudioExpressiveMaxChart(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Row(
+        LevyraAdaptiveSectionHeader(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(MaterialShapes.SoftBurst.toShape())
-                    .background(scheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("50", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = scheme.onPrimaryContainer)
+            gap = 10.dp,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(MaterialShapes.SoftBurst.toShape())
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("50", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = scheme.onPrimaryContainer)
+                    }
+                    Column {
+                        Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, color = LevyraText, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                        Text("THE SHAPE OF NOW", style = MaterialTheme.typography.labelSmall, color = scheme.primary, letterSpacing = 1.8.sp)
+                    }
+                }
+            },
+            action = {
+                FilledTonalIconButton(onClick = onChangeMarket, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.Public, contentDescription = changeMarketLabel)
+                }
+                Spacer(Modifier.width(10.dp))
+                FilledIconButton(onClick = onPlayAll, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = playAllLabel)
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, color = LevyraText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                Text("THE SHAPE OF NOW", style = MaterialTheme.typography.labelSmall, color = scheme.primary, letterSpacing = 1.8.sp)
-            }
-            FilledTonalIconButton(onClick = onChangeMarket, shapes = IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Public, contentDescription = changeMarketLabel)
-            }
-            FilledIconButton(onClick = onPlayAll, shapes = IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = playAllLabel)
-            }
-        }
+        )
         StudioExpressiveMaxChartBody(tracks, StudioChartRowState(currentId, isPlaying, onPlay))
     }
 }
@@ -2468,31 +2497,34 @@ private fun StudioChartHeader(
     onPlayAll: () -> Unit,
     onChangeMarket: () -> Unit
 ) {
-    Row(
+    LevyraAdaptiveSectionHeader(
         modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = title,
-            style = when (style) {
-                HomeStyle.Editorial -> MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif)
-                HomeStyle.Immersive -> MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black)
-                HomeStyle.Minimal -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
-                else -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-            },
-            color = LevyraText,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() }
-        )
-        IconButton(onClick = onChangeMarket) {
-            Icon(Icons.Rounded.Public, contentDescription = changeMarketLabel, tint = LevyraText)
+        gap = 8.dp,
+        title = {
+            Text(
+                text = title,
+                style = when (style) {
+                    HomeStyle.Editorial -> MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif)
+                    HomeStyle.Immersive -> MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black)
+                    HomeStyle.Minimal -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                    else -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                },
+                color = LevyraText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
+        },
+        action = {
+            IconButton(onClick = onChangeMarket) {
+                Icon(Icons.Rounded.Public, contentDescription = changeMarketLabel, tint = LevyraText)
+            }
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(onClick = onPlayAll, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = playAllLabel)
+            }
         }
-        FilledIconButton(onClick = onPlayAll, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = playAllLabel)
-        }
-    }
+    )
 }
 
 @Composable
@@ -2517,7 +2549,7 @@ private fun StudioFlowChart(
             contentPadding = PaddingValues(horizontal = spec.inset),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            itemsIndexed(tracks.take(12), key = { index, track -> "flow-chart-$index-${track.id}" }) { index, track ->
+            itemsIndexed(tracks.take(12), key = { index, track -> "flow-chart-$index-${track.id}" }, contentType = { _, _ -> "HomeStudioStyles-take" }) { index, track ->
                 Column(
                     modifier = Modifier
                         .width(if (index == 0) 188.dp else 148.dp)
@@ -2556,7 +2588,7 @@ private fun StudioFlowChart(
                         }
                     }
                 }
-                LevyraCardCaption(track.title, track.artist, titleLines = 1, reserveTitleLines = false)
+                LevyraCardCaption(track.title, track.artist, titleLines = 1, reserveTitleLines = false, explicit = track.explicit)
             }
         }
         }
@@ -2590,7 +2622,7 @@ private fun StudioEditorialChart(
                     style = if (index == 0) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
                     color = if (track.id == currentId) MaterialTheme.colorScheme.primary else LevyraMuted,
                     fontFamily = FontFamily.Serif,
-                    modifier = Modifier.width(52.dp)
+                    softWrap = false, modifier = Modifier.widthIn(min = 52.dp)
                 )
                 Box(
                     modifier = Modifier
@@ -2600,7 +2632,7 @@ private fun StudioEditorialChart(
                     CoverImage(track = track, modifier = Modifier.fillMaxSize())
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, style = if (index == 0) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, color = LevyraText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    LevyraMediaTitle(track.title, explicit = track.explicit,  style = if (index == 0) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, color = LevyraText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = LevyraMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (track.id == currentId) {
@@ -2639,10 +2671,10 @@ private fun StudioMinimalChart(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text((index + 1).toString(), style = MaterialTheme.typography.labelLarge, color = LevyraMuted, modifier = Modifier.width(20.dp))
+                Text((index + 1).toString(), style = MaterialTheme.typography.labelLarge, color = LevyraMuted, softWrap = false, modifier = Modifier.widthIn(min = 20.dp))
                 Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))) { CoverImage(track, Modifier.fillMaxSize()) }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleSmall, color = LevyraText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LevyraMediaTitle(track.title, explicit = track.explicit,  style = MaterialTheme.typography.titleSmall, color = LevyraText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track.artist, style = MaterialTheme.typography.bodySmall, color = LevyraMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (track.id == currentId) {
@@ -2667,7 +2699,7 @@ private fun StudioImmersiveChart(
     onPlay: (Track) -> Unit
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = spec.inset), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        itemsIndexed(tracks.take(10), key = { index, track -> "immersive-chart-$index-${track.id}" }) { index, track ->
+        itemsIndexed(tracks.take(10), key = { index, track -> "immersive-chart-$index-${track.id}" }, contentType = { _, _ -> "HomeStudioStyles-take" }) { index, track ->
             val leader = index == 0
             Box(
                 modifier = Modifier
@@ -2698,7 +2730,7 @@ private fun StudioImmersiveChart(
                 )
                 Column(modifier = Modifier.align(Alignment.BottomStart).padding(if (leader) 26.dp else 18.dp)) {
                     if (leader) Text("CHART PREMIERE", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.64f), letterSpacing = 1.6.sp)
-                    Text(track.title, style = if (leader) MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black) else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    LevyraMediaTitle(track.title, explicit = track.explicit,  style = if (leader) MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black) else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.76f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (track.id == currentId) {
                         LevyraPlayingIndicator(playing = isPlaying, color = Color.White, size = 14.dp)
@@ -2820,12 +2852,12 @@ internal fun MxChartSection(
                                 )
                             }
                         }
-                        Text(
-                            text = track.title,
+                        LevyraMediaTitle(
+                            text = track.title, explicit = track.explicit,
                             style = MaterialTheme.typography.labelLargeEmphasized,
                             color = if (track.id == currentId) scheme.primary else LevyraText,
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee()
+                            modifier = Modifier
                         )
                     }
                 }
@@ -2919,11 +2951,11 @@ private fun RowScope.MxWaveText(track: Track, alignEnd: Boolean, current: Boolea
         modifier = Modifier.weight(1f),
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
     ) {
-        Text(
-            text = track.title,
+        LevyraMediaTitle(
+            text = track.title, explicit = track.explicit,
             style = if (podium) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.titleMediumEmphasized,
             color = if (current) scheme.primary else LevyraText,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = if (alignEnd) TextAlign.End else TextAlign.Start
         )
@@ -3083,12 +3115,12 @@ internal fun MxCommentBubbles(
                             CoverImage(track = track, modifier = Modifier.fillMaxSize())
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
+                            LevyraMediaTitle(
+                                text = track.title, explicit = track.explicit,
                                 style = MaterialTheme.typography.titleSmallEmphasized,
                                 color = if (track.id == currentId) scheme.primary else LevyraText,
                                 maxLines = 1,
-                                modifier = Modifier.basicMarquee()
+                                modifier = Modifier
                             )
                             Text(
                                 text = track.artist,
@@ -3186,7 +3218,7 @@ private fun MxOrganic(spec: HomeStyleSpec, items: List<StudioShelfItem>, isPlayi
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             color = studioTitleColor(item),
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(),
+                            modifier = Modifier.levyraMarquee(),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -3251,7 +3283,7 @@ private fun MxMorphCarousel(spec: HomeStyleSpec, items: List<StudioShelfItem>, i
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .graphicsLayer { alpha = 0.45f + 0.55f * focus() }
-                        .basicMarquee()
+                        .levyraMarquee()
                 )
                 Text(
                     text = item.subtitle,
@@ -3301,7 +3333,7 @@ private fun MxTonalTiles(spec: HomeStyleSpec, items: List<StudioShelfItem>, isPl
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = studioTitleColor(item),
                                     maxLines = 1,
-                                    modifier = Modifier.basicMarquee()
+                                    modifier = Modifier.levyraMarquee()
                                 )
                                 Text(
                                     text = item.subtitle,
@@ -3863,45 +3895,56 @@ private fun MxSectionHeader(
     modifier: Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
+    LevyraAdaptiveSectionHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spec.inset)
             .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(MaterialShapes.Sunny.toShape())
-                .background(if (featured) scheme.tertiary else scheme.secondaryContainer)
-        )
-        Column(modifier = Modifier.weight(1f).semantics { heading() }) {
-            if (featured) {
-                Text(text = featuredLabel, style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.tertiary)
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(MaterialShapes.Sunny.toShape())
+                        .background(if (featured) scheme.tertiary else scheme.secondaryContainer)
+                )
+                Column(modifier = Modifier.semantics { heading() }) {
+                    if (featured) {
+                        Text(text = featuredLabel, style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.tertiary)
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = LevyraText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                color = LevyraText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        onPlayAll?.let { action ->
-            FilledTonalButton(
-                onClick = action,
-                shapes = ButtonDefaults.shapes(),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                modifier = Modifier.heightIn(min = 40.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(playAllLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        action = if (onPlayAll != null) {
+            {
+                if (LocalSectionActionIconOnly.current) {
+                    FilledTonalIconButton(onClick = onPlayAll, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = playAllLabel)
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onPlayAll,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.heightIn(min = 40.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(playAllLabel, maxLines = 1)
+                    }
+                }
             }
+        } else {
+            null
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -3993,7 +4036,7 @@ private fun MxSegmentedList(
                             style = MaterialTheme.typography.titleMediumEmphasized,
                             color = LevyraText,
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee()
+                            modifier = Modifier.levyraMarquee()
                         )
                         Text(
                             text = item.subtitle,
@@ -4211,7 +4254,7 @@ internal fun MxCollectionFan(title: String, collections: List<StudioCollection>,
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         color = LevyraText,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee()
+                        modifier = Modifier.levyraMarquee()
                     )
                     if (collection.subtitle.isNotBlank()) {
                         Text(

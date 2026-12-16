@@ -1,5 +1,18 @@
 package com.luc4n3x.levyra.ui.player
 
+import androidx.compose.runtime.getValue
+import com.luc4n3x.levyra.ui.components.PlayerGlassIconButton
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -11,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -38,10 +50,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -81,6 +91,7 @@ import com.luc4n3x.levyra.ui.components.LevyraPressScale
 import com.luc4n3x.levyra.ui.components.PlayerControlLabels
 import com.luc4n3x.levyra.ui.components.PlayerIcon
 import com.luc4n3x.levyra.ui.components.levyraPressable
+import com.luc4n3x.levyra.feature.radio.isLiveRadio
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
 import com.luc4n3x.levyra.ui.playerMix
 import com.luc4n3x.levyra.ui.theme.LevyraHapticAction
@@ -99,20 +110,15 @@ private const val FlowLightReach = 0.86f
 private const val FlowFloorDepth = 0.86f
 private const val FlowFloorStart = 0.46f
 private const val FlowArtistAlpha = 0.74f
-private const val FlowFixedActionCount = 2
 private const val FlowAmbientPlaying = 0.24f
 private const val FlowAmbientPaused = 0.12f
 private const val FlowAmbientCenter = 0.3f
 private const val FlowAmbientReach = 0.95f
 private const val FlowTrackShiftScale = 0.045f
-private val FlowSideNudge = 5.dp
 
 internal const val FlowLeafMajor = 0.34f
 internal const val FlowLeafMinor = 0.09f
 internal const val FlowRestCorner = 0.19f
-private const val FlowSideMajor = 0.42f
-private const val FlowSideMinor = 0.16f
-private const val FlowPressedCorner = 0.5f
 
 internal data class FlowLeafShape(
     val major: Float,
@@ -256,6 +262,7 @@ internal fun PlayerFlowDeck(
             stepDirection = stepDirection,
             onArtistClick = onArtistClick,
             onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = slots.addToPlaylist?.takeIf { !track.isLiveRadio() }?.let { add -> { add(track) } },
             modifier = headlineModifier
         )
         Spacer(Modifier.height(metrics.headlineGap))
@@ -265,11 +272,14 @@ internal fun PlayerFlowDeck(
         FlowTransport(
             isPlaying = isPlaying,
             isResolving = isResolving,
-            playProgress = playProgress,
             labels = labels,
             metrics = metrics,
             surfaces = surfaces,
             animated = animated,
+            shuffleOn = shuffleOn,
+            repeatMode = repeatMode,
+            onShuffle = onShuffle,
+            onRepeat = onRepeat,
             onPrevious = onPrevious,
             onTogglePlay = onTogglePlay,
             onNext = onNext
@@ -279,12 +289,7 @@ internal fun PlayerFlowDeck(
             track = track,
             slots = slots,
             surfaces = surfaces,
-            shuffleOn = shuffleOn,
-            repeatMode = repeatMode,
-            labels = labels,
-            animated = animated,
-            onShuffle = onShuffle,
-            onRepeat = onRepeat
+            animated = animated
         )
     }
 }
@@ -381,10 +386,10 @@ private val FlowRegularMetrics = FlowDeckMetrics(
     playSize = 88.dp,
     sideSize = 64.dp,
     bottom = LevyraPlayerDesign.SpaceMd,
-    stagePadding = LevyraPlayerDesign.SpaceLg,
+    stagePadding = LevyraPlayerDesign.SpaceMd,
     headlineGap = LevyraPlayerDesign.SpaceMd,
     progressGap = LevyraPlayerDesign.SpaceSm,
-    actionGap = LevyraPlayerDesign.SpaceMd
+    actionGap = LevyraPlayerDesign.SpaceLg
 )
 
 private val FlowCompactMetrics = FlowDeckMetrics(
@@ -410,6 +415,7 @@ private fun FlowHeadline(
     stepDirection: Int,
     onArtistClick: (Int) -> Unit,
     onToggleFavorite: () -> Unit,
+    onAddToPlaylist: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalLevyraStrings.current
@@ -464,6 +470,27 @@ private fun FlowHeadline(
                 )
             }
         }
+        if (onAddToPlaylist != null) {
+            val haptics = LocalLevyraHaptics.current
+            val outline = surfaces.segmentOutline
+            PlayerGlassIconButton(
+                icon = PlayerIcons.addToPlaylist,
+                contentDescription = strings.addToPlaylist,
+                size = 44.dp,
+                iconSize = 23.dp,
+                tint = surfaces.content,
+                fill = surfaces.fillFor(false),
+                borderTop = outline,
+                borderBottom = outline,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.size(LevyraPlayerDesign.MinimumTouchTarget),
+                onClick = {
+                    haptics.perform(LevyraHapticAction.Confirm)
+                    onAddToPlaylist()
+                }
+            )
+            Spacer(Modifier.size(FlowHeadlineActionGap))
+        }
         PlayerFavoriteButton(
             trackId = track.id,
             isFavorite = isFavorite,
@@ -474,6 +501,8 @@ private fun FlowHeadline(
         )
     }
 }
+
+private val FlowHeadlineActionGap = 4.dp
 
 internal fun flowTitleSize(title: String, compact: Boolean): TextUnit {
     val length = title.trim().length
@@ -490,11 +519,14 @@ internal fun flowTitleSize(title: String, compact: Boolean): TextUnit {
 private fun FlowTransport(
     isPlaying: Boolean,
     isResolving: Boolean,
-    playProgress: State<Float>,
     labels: PlayerControlLabels,
     metrics: FlowDeckMetrics,
     surfaces: PlayerSurfaceTokens,
     animated: Boolean,
+    shuffleOn: Boolean,
+    repeatMode: RepeatMode,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit
@@ -509,44 +541,197 @@ private fun FlowTransport(
         animationSpec = LevyraPlayerDesign.motion(animated, LevyraPlayerDesign.paletteTween()),
         label = "player-flow-hero-content"
     )
+    val playSize = metrics.playSize
+    val sideSize = playSize * FlowSideScale
+    val playInteraction = remember { MutableInteractionSource() }
+    val playCorner by animateFloatAsState(
+        targetValue = if (isPlaying) FlowPlayPlayingCorner else FlowPlayPausedCorner,
+        animationSpec = if (animated) spring(dampingRatio = FlowPlayCornerDamping, stiffness = FlowPlayCornerStiffness) else snap(),
+        label = "player-flow-play-corner"
+    )
+    val haptics = LocalLevyraHaptics.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceLg, Alignment.CenterHorizontally),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(playSize),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FlowSideButton(
-            icon = Icons.Rounded.SkipPrevious,
-            label = labels.previous,
-            size = metrics.sideSize,
-            mirrored = true,
+        FlowModeToggle(
+            icon = Icons.Rounded.Shuffle,
+            label = labels.shuffle,
+            active = shuffleOn,
+            surfaces = surfaces,
+            animated = animated,
+            onClick = onShuffle
+        )
+        FlowRoundControl(
+            size = sideSize,
             container = surfaces.control,
-            content = surfaces.content,
+            label = labels.previous,
             animated = animated,
             onClick = onPrevious
-        )
-        FlowPlayButton(
-            isPlaying = isPlaying,
-            isResolving = isResolving,
-            playProgress = playProgress,
-            labels = labels,
-            size = metrics.playSize,
-            container = hero,
-            content = heroContent,
-            animated = animated,
-            onClick = onTogglePlay
-        )
-        FlowSideButton(
-            icon = Icons.Rounded.SkipNext,
-            label = labels.next,
-            size = metrics.sideSize,
-            mirrored = false,
+        ) {
+            PlayerIcon(Icons.Rounded.SkipPrevious, surfaces.content, Modifier.size(sideSize * FlowSideGlyph))
+        }
+        Box(
+            modifier = Modifier
+                .size(playSize)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(hero.copy(alpha = FlowPlayHaloAlpha), Color.Transparent),
+                            center = center,
+                            radius = size.minDimension * FlowPlayHaloReach
+                        ),
+                        radius = size.minDimension * FlowPlayHaloReach
+                    )
+                }
+                .levyraPressable(
+                    onClick = {
+                        haptics.perform(LevyraHapticAction.Transport)
+                        onTogglePlay()
+                    },
+                    interactionSource = playInteraction,
+                    pressedScale = LevyraPressScale.Control,
+                    role = Role.Button
+                )
+                .semantics { contentDescription = if (isPlaying) labels.pause else labels.play },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        shape = RoundedCornerShape(playCorner.coerceIn(0f, 50f).toInt())
+                        clip = true
+                    }
+                    .background(hero)
+            )
+            if (isResolving) {
+                LevyraLoadingIndicator(color = heroContent, modifier = Modifier.size(playSize * 0.44f))
+            } else {
+                LevyraPlayPauseGlyph(
+                    playing = isPlaying,
+                    color = heroContent,
+                    modifier = Modifier.size(playSize * FlowPlayGlyph),
+                    animateMorph = animated
+                )
+            }
+        }
+        FlowRoundControl(
+            size = sideSize,
             container = surfaces.control,
-            content = surfaces.content,
+            label = labels.next,
             animated = animated,
             onClick = onNext
+        ) {
+            PlayerIcon(Icons.Rounded.SkipNext, surfaces.content, Modifier.size(sideSize * FlowSideGlyph))
+        }
+        FlowModeToggle(
+            icon = if (repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            label = labels.repeat,
+            active = repeatMode != RepeatMode.Off,
+            surfaces = surfaces,
+            animated = animated,
+            onClick = onRepeat
         )
     }
 }
+
+@Composable
+private fun FlowModeToggle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    surfaces: PlayerSurfaceTokens,
+    animated: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(
+        targetValue = if (active) surfaces.hero.copy(alpha = FlowModeActiveAlpha) else Color.Transparent,
+        animationSpec = LevyraPlayerDesign.motion(animated, LevyraPlayerDesign.standardTween(220)),
+        label = "player-flow-mode-fill"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (active) surfaces.hero else surfaces.content.copy(alpha = FlowModeIdleAlpha),
+        animationSpec = LevyraPlayerDesign.motion(animated, LevyraPlayerDesign.standardTween(220)),
+        label = "player-flow-mode-tint"
+    )
+    Box(
+        modifier = Modifier
+            .size(FlowModeSize)
+            .clip(RoundedCornerShape(50))
+            .background(fill)
+            .levyraPressable(
+                onClick = onClick,
+                interactionSource = interaction,
+                pressedScale = LevyraPressScale.Control,
+                role = Role.Button,
+                haptic = LevyraHapticAction.Confirm
+            )
+            .semantics {
+                contentDescription = label
+                toggleableState = ToggleableState(active)
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        PlayerIcon(icon, tint, Modifier.size(FlowModeGlyph))
+    }
+}
+
+@Composable
+private fun FlowRoundControl(
+    size: Dp,
+    container: Color,
+    label: String,
+    animated: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val haptics = LocalLevyraHaptics.current
+    val interaction = remember { MutableInteractionSource() }
+    val press = flowPressProgress(interaction, animated)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                shape = RoundedCornerShape(lerp(FlowRoundRest, FlowRoundPressed, press.value).coerceIn(0f, 50f).toInt())
+                clip = true
+            }
+            .background(container)
+            .levyraPressable(
+                onClick = {
+                    haptics.perform(LevyraHapticAction.Transport)
+                    onClick()
+                },
+                interactionSource = interaction,
+                pressedScale = LevyraPressScale.Control,
+                role = Role.Button
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+private const val FlowSideScale = 0.68f
+private const val FlowPlayHaloAlpha = 0.18f
+private const val FlowPlayHaloReach = 0.74f
+private const val FlowPlayPausedCorner = 50f
+private const val FlowPlayPlayingCorner = 32f
+private const val FlowPlayCornerDamping = 0.82f
+private const val FlowPlayCornerStiffness = 420f
+private val FlowModeSize = 44.dp
+private val FlowModeGlyph = 22.dp
+private const val FlowModeActiveAlpha = 0.18f
+private const val FlowModeIdleAlpha = 0.72f
+private const val FlowRoundRest = 50f
+private const val FlowRoundPressed = 30f
+private const val FlowSideGlyph = 0.42f
+private const val FlowPlayGlyph = 0.4f
 
 @Composable
 private fun flowPressProgress(interaction: MutableInteractionSource, animated: Boolean): State<Float> {
@@ -563,163 +748,81 @@ private fun flowPressProgress(interaction: MutableInteractionSource, animated: B
 }
 
 @Composable
-private fun FlowPlayButton(
-    isPlaying: Boolean,
-    isResolving: Boolean,
-    playProgress: State<Float>,
-    labels: PlayerControlLabels,
-    size: Dp,
-    container: Color,
-    content: Color,
-    animated: Boolean,
-    onClick: () -> Unit
-) {
-    val haptics = LocalLevyraHaptics.current
-    val interaction = remember { MutableInteractionSource() }
-    val press = flowPressProgress(interaction, animated)
-    val label = if (isPlaying) labels.pause else labels.play
-    Box(
-        modifier = Modifier
-            .size(size)
-            .graphicsLayer {
-                val progress = playProgress.value
-                val pressed = press.value
-                shape = FlowLeafShape(
-                    major = lerp(lerp(FlowRestCorner * 1.6f, FlowLeafMajor, progress), FlowPressedCorner, pressed),
-                    minor = lerp(lerp(FlowRestCorner * 1.6f, FlowLeafMinor * 1.4f, progress), FlowPressedCorner, pressed)
-                )
-                clip = true
-            }
-            .background(container)
-            .levyraPressable(
-                onClick = {
-                    haptics.perform(LevyraHapticAction.Transport)
-                    onClick()
-                },
-                interactionSource = interaction,
-                pressedScale = LevyraPressScale.Control,
-                role = Role.Button
-            )
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
-    ) {
-        if (isResolving) {
-            LevyraLoadingIndicator(color = content, modifier = Modifier.size(size * 0.46f))
-        } else {
-            LevyraPlayPauseGlyph(
-                playing = isPlaying,
-                color = content,
-                modifier = Modifier.size(size * 0.4f),
-                animateMorph = animated
-            )
-        }
-    }
-}
-
-@Composable
-private fun FlowSideButton(
-    icon: ImageVector,
-    label: String,
-    size: Dp,
-    mirrored: Boolean,
-    container: Color,
-    content: Color,
-    animated: Boolean,
-    onClick: () -> Unit
-) {
-    val haptics = LocalLevyraHaptics.current
-    val interaction = remember { MutableInteractionSource() }
-    val press = flowPressProgress(interaction, animated)
-    val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val nudgeSign = if (rightToLeft == mirrored) 1f else -1f
-    Box(
-        modifier = Modifier
-            .size(size)
-            .graphicsLayer {
-                val pressed = press.value
-                translationX = pressed * nudgeSign * FlowSideNudge.toPx()
-                shape = FlowLeafShape(
-                    major = lerp(FlowSideMajor, FlowPressedCorner, pressed),
-                    minor = lerp(FlowSideMinor, FlowPressedCorner, pressed),
-                    mirrored = mirrored
-                )
-                clip = true
-            }
-            .background(container)
-            .levyraPressable(
-                onClick = {
-                    haptics.perform(LevyraHapticAction.Transport)
-                    onClick()
-                },
-                interactionSource = interaction,
-                pressedScale = LevyraPressScale.Control,
-                role = Role.Button
-            )
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
-    ) {
-        PlayerIcon(icon, content, Modifier.size(size * 0.44f))
-    }
-}
-
-@Composable
 private fun FlowActionRow(
     track: Track,
     slots: PlayerDeckSlots,
     surfaces: PlayerSurfaceTokens,
-    shuffleOn: Boolean,
-    repeatMode: RepeatMode,
-    labels: PlayerControlLabels,
-    animated: Boolean,
-    onShuffle: () -> Unit,
-    onRepeat: () -> Unit
+    animated: Boolean
 ) {
     val dockActions = slots.dockActions(track)
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val controlCount = FlowFixedActionCount + dockActions.size
-        val fits = maxWidth >= LevyraPlayerDesign.MinimumTouchTarget * controlCount
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (fits) Modifier else Modifier.horizontalScroll(rememberScrollState())),
-            horizontalArrangement = if (fits) Arrangement.SpaceBetween else Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PlayerToggleControl(
-                icon = Icons.Rounded.Shuffle,
-                label = labels.shuffle,
-                active = shuffleOn,
-                toggle = true,
-                surfaces = surfaces,
-                animated = animated,
-                glyph = LevyraPlayerDesign.TransportModeGlyph,
-                onClick = onShuffle
-            )
-            dockActions.forEach { action ->
-                PlayerToggleControl(
-                    icon = action.icon,
-                    label = action.label,
-                    active = action.active,
-                    toggle = action.toggle,
-                    surfaces = surfaces,
-                    animated = animated,
-                    glyph = LevyraPlayerDesign.TransportModeGlyph,
-                    onClick = action.onClick,
-                    enabled = action.enabled,
-                    busy = action.busy,
-                    stateDescription = action.stateDescription
-                )
+    val primary = remember(dockActions) {
+        dockActions.filter { it.key == FlowLyricsKey || it.key == FlowQueueKey }
+            .map { if (it.key == FlowQueueKey) it.copy(haptic = LevyraHapticAction.Transport) else it }
+    }
+    val extras = remember(dockActions) {
+        dockActions.filter { it.key != FlowLyricsKey && it.key != FlowQueueKey }
+            .map { if (it.key == FlowVisualModeKey) it.copy(active = false) else it }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(FlowToolbarHeight),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        (primary + extras).forEach { action ->
+            key(action.key) {
+                FlowIconAction(action, surfaces, animated)
             }
-            PlayerToggleControl(
-                icon = if (repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                label = labels.repeat,
-                active = repeatMode != RepeatMode.Off,
-                toggle = true,
-                surfaces = surfaces,
-                animated = animated,
-                glyph = LevyraPlayerDesign.TransportModeGlyph,
-                onClick = onRepeat
-            )
         }
     }
 }
+
+@Composable
+private fun FlowIconAction(
+    action: PlayerDockAction,
+    surfaces: PlayerSurfaceTokens,
+    animated: Boolean
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(
+        targetValue = if (action.active) surfaces.hero else surfaces.tonal,
+        animationSpec = LevyraPlayerDesign.motion(animated, LevyraPlayerDesign.standardTween(220)),
+        label = "player-flow-icon-fill"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (action.active) surfaces.heroContent else surfaces.content,
+        animationSpec = LevyraPlayerDesign.motion(animated, LevyraPlayerDesign.standardTween(220)),
+        label = "player-flow-icon-tint"
+    )
+    Box(
+        modifier = Modifier
+            .size(FlowToolbarHeight)
+            .clip(RoundedCornerShape(50))
+            .background(fill)
+            .graphicsLayer { alpha = if (action.enabled) 1f else FlowToolbarDisabledAlpha }
+            .levyraPressable(
+                onClick = { if (!action.busy) action.onClick() },
+                enabled = action.enabled,
+                interactionSource = interaction,
+                pressedScale = LevyraPressScale.Control,
+                role = Role.Button,
+                haptic = action.haptic
+            )
+            .semantics {
+                contentDescription = action.label
+                if (action.toggle) toggleableState = ToggleableState(action.active)
+                action.stateDescription?.let { stateDescription = it }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        PlayerSegmentGlyph(action.icon, tint, action.busy, FlowPillGlyph)
+    }
+}
+
+private const val FlowQueueKey = "queue"
+private const val FlowLyricsKey = "lyrics"
+private val FlowPillGlyph = 22.dp
+private const val FlowVisualModeKey = "visual-mode"
+private val FlowToolbarHeight = 56.dp
+private const val FlowToolbarDisabledAlpha = 0.42f

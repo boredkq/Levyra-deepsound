@@ -41,8 +41,15 @@ import com.luc4n3x.levyra.ui.theme.LevyraType
 import com.luc4n3x.levyra.ui.theme.LevyraTypeRhythm
 
 @Composable
-internal fun Modifier.levyraMarquee(enabled: Boolean = true): Modifier =
-    if (enabled && LocalAnimationsEnabled.current) basicMarquee() else this
+internal fun Modifier.levyraMarquee(enabled: Boolean = true, iterations: Int = LevyraMarqueeSpec.ListIterations): Modifier =
+    if (enabled && LocalAnimationsEnabled.current) {
+        decorativeFrameRate().basicMarquee(
+            iterations = iterations,
+            repeatDelayMillis = LevyraMarqueeSpec.ListDelayMillis,
+            initialDelayMillis = LevyraMarqueeSpec.ListDelayMillis,
+            velocity = LevyraMarqueeSpec.Velocity
+        )
+    } else this
 
 @Composable
 internal fun Modifier.levyraDockSurface(): Modifier {
@@ -89,7 +96,8 @@ internal fun LevyraCardCaption(
     subtitleColor: Color = LevyraMuted,
     titleLines: Int = 2,
     reserveTitleLines: Boolean = true,
-    marqueeTitle: Boolean = false
+    marqueeTitle: Boolean = true,
+    explicit: Boolean = false
 ) {
     val effectiveLines = if (marqueeTitle) 1 else titleLines
     val titleStyle = LevyraType.cardTitle
@@ -103,13 +111,14 @@ internal fun LevyraCardCaption(
         modifier = modifier.heightIn(min = minHeight),
         verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.CaptionLineGap)
     ) {
-        Text(
+        LevyraMediaTitle(
             text = title,
+            explicit = explicit,
             color = titleColor,
             style = titleStyle,
             maxLines = effectiveLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.levyraMarquee(enabled = marqueeTitle)
+            marqueeEnabled = marqueeTitle
         )
         if (subtitle.isNotBlank()) {
             Text(
@@ -144,14 +153,16 @@ internal fun LevyraRowText(
     favorite: Boolean = false,
     statusTint: Color = LevyraCyan,
     downloadedLabel: String? = null,
-    favoriteLabel: String? = null
+    favoriteLabel: String? = null,
+    explicit: Boolean = false
 ) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.RowLineGap)
     ) {
-        Text(
+        LevyraMediaTitle(
             text = title,
+            explicit = explicit,
             color = titleColor,
             style = LevyraType.contentTitle,
             maxLines = 1,

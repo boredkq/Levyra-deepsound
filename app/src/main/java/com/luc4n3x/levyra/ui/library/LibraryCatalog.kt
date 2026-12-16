@@ -6,7 +6,7 @@ import com.luc4n3x.levyra.domain.LibrarySort
 import com.luc4n3x.levyra.domain.LibrarySortDirection
 import com.luc4n3x.levyra.domain.Playlist
 import com.luc4n3x.levyra.domain.Track
-import java.text.Normalizer
+import com.luc4n3x.levyra.domain.normalizeCatalogText
 import java.util.Locale
 
 internal enum class LibraryCategory {
@@ -72,6 +72,71 @@ internal data class LibraryCatalog(
     }
 }
 
+internal fun filterSavedPlaylists(
+    playlists: List<com.luc4n3x.levyra.domain.SavedPlaylist>,
+    query: String,
+    sort: LibrarySort = LibrarySort.Recent,
+    direction: LibrarySortDirection = sort.defaultDirection
+): List<com.luc4n3x.levyra.domain.SavedPlaylist> {
+    val normalizedQuery = normalizeLibraryText(query)
+    val filtered = if (normalizedQuery.isBlank()) playlists else playlists.filter { saved ->
+        normalizeLibraryText(saved.hit.title).contains(normalizedQuery) ||
+            normalizeLibraryText(saved.hit.author).contains(normalizedQuery)
+    }
+    val ascending = when (sort) {
+        LibrarySort.Recent -> filtered.sortedBy { it.savedAt }
+        LibrarySort.Artist -> filtered.sortedWith(compareBy({ normalizeLibraryText(it.hit.author) }, { normalizeLibraryText(it.hit.title) }))
+        else -> filtered.sortedBy { normalizeLibraryText(it.hit.title) }
+    }
+    return if (direction == LibrarySortDirection.Descending) ascending.reversed() else ascending
+}
+
+internal data class LibraryBrowseInput(
+    val favorites: List<Track>,
+    val favoriteTimestamps: Map<String, Long>,
+    val playlists: List<Playlist>,
+    val downloads: List<DownloadedTrack>,
+    val recentListens: List<Track>,
+    val mostPlayedTracks: List<Track>,
+    val followedArtists: List<FollowedArtist>,
+    val sort: LibrarySort,
+    val direction: LibrarySortDirection
+)
+
+internal class LibraryBrowseSnapshot(
+    val input: LibraryBrowseInput,
+    val catalog: LibraryCatalog,
+    val tracks: List<Track>,
+    val albums: List<LibraryAlbum>,
+    val artists: List<LibraryArtist>,
+    val offlineItems: List<LibraryOfflineItem>,
+    val offlineCollections: OfflineCollections = OfflineCollections.Empty
+) {
+    fun presortedFor(query: String, sort: LibrarySort, direction: LibrarySortDirection): Boolean =
+        query.isBlank() && input.sort == sort && input.direction == direction
+}
+
+internal fun LibraryBrowseInput.buildSnapshot(): LibraryBrowseSnapshot {
+    val catalog = buildLibraryCatalog(
+        favorites = favorites,
+        playlists = playlists,
+        downloads = downloads,
+        recentListens = recentListens,
+        followedArtists = followedArtists,
+        mostPlayedTracks = mostPlayedTracks,
+        favoriteTimestamps = favoriteTimestamps
+    )
+    return LibraryBrowseSnapshot(
+        input = this,
+        catalog = catalog,
+        tracks = filterLibraryTracks(catalog.tracks, "", sort, direction, catalog::recencyOf),
+        albums = filterLibraryAlbums(catalog.albums, "", sort, direction),
+        artists = filterLibraryArtists(catalog.artists, "", sort, direction),
+        offlineItems = filterLibraryOfflineItems(catalog.offlineItems, "", sort, direction),
+        offlineCollections = buildOfflineCollections(catalog.offlineItems, playlists, favorites, catalog.mostPlayed)
+    )
+}
+
 /** Empty placeholder used while a real [LibraryCatalog] is being built off the main thread. */
 internal val EMPTY_LIBRARY_CATALOG = LibraryCatalog(
     tracks = emptyList(),
@@ -81,7 +146,6 @@ internal val EMPTY_LIBRARY_CATALOG = LibraryCatalog(
     recent = emptyList(),
     offlineItems = emptyList()
 )
-
 internal fun buildLibraryCatalog(
     favorites: List<Track>,
     playlists: List<Playlist>,
@@ -234,6 +298,14 @@ internal fun buildLibraryCatalog(
             },
             followedAt = followed?.followedAt ?: 0L,
             tracks = tracks
+        )
+    }.groupBy { it.key }.values.map { aliases ->
+        val preferred = aliases.maxBy { it.followedAt }
+        preferred.copy(
+            artworkUrl = preferred.artworkUrl.ifBlank {
+                aliases.firstNotNullOfOrNull { it.artworkUrl.takeIf(String::isNotBlank) }.orEmpty()
+            },
+            tracks = aliases.flatMap { it.tracks }.distinctBy(::libraryTrackKey)
         )
     }.sortedWith(
         compareByDescending<LibraryArtist> { it.followedAt }
@@ -582,19 +654,9 @@ internal fun libraryDownloadForTrack(
 
 private val LibraryArtistSeparatorPattern =
     Regex("\\s+(?:feat\\.?|ft\\.?|x|×)\\s+|\\s*;\\s*|\\s+·\\s+", RegexOption.IGNORE_CASE)
-private val LibraryDiacriticsPattern = Regex("\\p{M}+")
-private val LibraryNonAlphanumericPattern = Regex("[^\\p{L}\\p{N}]+")
-private val LibraryWhitespacePattern = Regex("\\s+")
 private val GenericAlbumNames = setOf("single", "singolo", "unknown", "sconosciuto", "music", "musica")
 
-internal fun normalizeLibraryText(value: String): String {
-    return Normalizer.normalize(value, Normalizer.Form.NFD)
-        .replace(LibraryDiacriticsPattern, "")
-        .lowercase(Locale.ROOT)
-        .replace(LibraryNonAlphanumericPattern, " ")
-        .replace(LibraryWhitespacePattern, " ")
-        .trim()
-}
+internal fun normalizeLibraryText(value: String): String = normalizeCatalogText(value)
 
 private data class LibraryArtistMembership(
     val name: String,
@@ -627,7 +689,7 @@ private fun libraryMetadataScore(track: Track): Int {
     ).count(String::isNotBlank) * 10 + track.metadataConfidence
 }
 
-private fun splitLibraryArtists(value: String): List<String> {
+internal fun splitLibraryArtists(value: String): List<String> {
     return value
         .split(LibraryArtistSeparatorPattern)
         .map(String::trim)
@@ -636,7 +698,7 @@ private fun splitLibraryArtists(value: String): List<String> {
         .ifEmpty { listOf(value.trim()).filter(String::isNotBlank) }
 }
 
-private fun DownloadedTrack.toLibraryTrack(): Track = Track(
+internal fun DownloadedTrack.toLibraryTrack(): Track = Track(
     id = trackId.ifBlank { "offline-$id" },
     title = title,
     artist = artist,
@@ -644,7 +706,7 @@ private fun DownloadedTrack.toLibraryTrack(): Track = Track(
     durationMs = durationMs,
     streamUrl = "",
     videoUrl = "",
-    thumbnailUrl = "",
+    thumbnailUrl = com.luc4n3x.levyra.data.locallibrary.downloadArtworkModel(uri, artworkUrl),
     largeThumbnailUrl = "",
     source = "Offline",
     moodTags = emptySet(),

@@ -14,6 +14,10 @@ internal object DesktopProtocolRegistrar {
     private const val REGISTRY_KEY = "HKCU\\Software\\Classes\\$SCHEME"
 
     fun register() {
+        if (DesktopPlatform.isLinux) {
+            LinuxDesktopIntegration.register()
+            return
+        }
         if (!isWindows()) return
         val executable = resolveExecutable() ?: return
         val current = queryDefault("$REGISTRY_KEY\\shell\\open\\command")
@@ -25,7 +29,7 @@ internal object DesktopProtocolRegistrar {
         addDefault("$REGISTRY_KEY\\shell\\open\\command", "\"$executable\" \"%1\"")
     }
 
-    private fun resolveExecutable(): String? {
+    fun resolveExecutable(): String? {
         val command = ProcessHandle.current().info().command().orElse("")
         if (command.endsWith(".exe", ignoreCase = true) && Files.isRegularFile(Path.of(command))) {
             return command

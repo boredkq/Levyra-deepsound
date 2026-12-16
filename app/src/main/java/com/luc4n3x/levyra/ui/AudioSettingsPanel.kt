@@ -1,5 +1,31 @@
 package com.luc4n3x.levyra.ui
 
+import com.luc4n3x.levyra.ui.settings.PureDirectSection
+
+import com.luc4n3x.levyra.domain.PlaybackTransitionMode
+import com.luc4n3x.levyra.domain.transitionMode
+import com.luc4n3x.levyra.ui.i18n.autoMixCopy
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
+import com.luc4n3x.levyra.ui.lyrics.rememberLyricsAudioOutputRoute
+import com.luc4n3x.levyra.ui.i18n.spectrumCopy
+import com.luc4n3x.levyra.ui.i18n.SpectrumText
+import com.luc4n3x.levyra.player.LevyraEqualizerExport
+import com.luc4n3x.levyra.player.EqualizerExportFormat
+import com.luc4n3x.levyra.domain.SpectrumVisualizerStyle
+import com.luc4n3x.levyra.data.MAX_LYRICS_OFFSET_MS
+import com.luc4n3x.levyra.data.LyricsLatencyProfiles
+import androidx.compose.material.icons.rounded.SaveAlt
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import android.widget.Toast
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.luc4n3x.levyra.ui.player.horizontalFadeEdges
 import com.luc4n3x.levyra.ui.theme.LevyraIsNocturne
 import com.luc4n3x.levyra.ui.theme.LevyraIsPrism
 
@@ -13,9 +39,22 @@ import com.luc4n3x.levyra.ui.components.levyraExpressiveCorner
 import com.luc4n3x.levyra.ui.components.levyraExpressiveToggleCorner
 import com.luc4n3x.levyra.ui.components.levyraGroupedListShape
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.semantics.heading
+import com.luc4n3x.levyra.ui.i18n.AudioTabsCopy
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -50,10 +89,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +103,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -90,6 +134,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -127,6 +174,7 @@ import com.luc4n3x.levyra.domain.LevyraAudioPresets
 import com.luc4n3x.levyra.domain.LevyraAudioSettings
 import com.luc4n3x.levyra.domain.PlaybackBufferMode
 import com.luc4n3x.levyra.domain.PlaybackBufferSettings
+import com.luc4n3x.levyra.domain.OrbitEqualizer
 import com.luc4n3x.levyra.domain.ParametricEqualizer
 import com.luc4n3x.levyra.domain.ParametricEqProfile
 import com.luc4n3x.levyra.domain.AudioOffloadPreference
@@ -136,13 +184,18 @@ import com.luc4n3x.levyra.feature.audio.rememberLevyraAudioOutputState
 import com.luc4n3x.levyra.player.equalPowerCrossfade
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
 import com.luc4n3x.levyra.ui.i18n.CrossfadeLabCopy
+import com.luc4n3x.levyra.ui.i18n.audioTabsCopy
+import com.luc4n3x.levyra.ui.i18n.automationCopy
 import com.luc4n3x.levyra.ui.i18n.crossfadeLabCopy
 import com.luc4n3x.levyra.ui.i18n.localizedAudioPresetLabel
+import com.luc4n3x.levyra.ui.i18n.orbitEqCopy
 import com.luc4n3x.levyra.ui.i18n.parametricEqCopy
 import com.luc4n3x.levyra.ui.i18n.parametricProfileCopy
 import com.luc4n3x.levyra.ui.i18n.PlaybackBufferCopy
 import com.luc4n3x.levyra.ui.i18n.playbackBufferCopy
 import com.luc4n3x.levyra.ui.i18n.replayGainCopy
+import com.luc4n3x.levyra.ui.i18n.volumeNormalizationSubtitle
+import com.luc4n3x.levyra.ui.i18n.volumeNormalizationTitle
 import com.luc4n3x.levyra.ui.theme.LevyraBlack
 import com.luc4n3x.levyra.ui.theme.LevyraCyan
 import com.luc4n3x.levyra.ui.theme.LevyraMuted
@@ -167,15 +220,30 @@ internal val AudioCardSurface: Color get() = if (LevyraIsLight) LevyraAdaptiveCa
 internal val AudioTonalSurface: Color get() = if (LevyraIsLight) LevyraCyan.copy(alpha = 0.14f) else lerp(Color(0xFF1C1D21), LevyraCyan, 0.30f)
 internal val AudioSelected: Color get() = if (LevyraIsLight) LevyraCyan else lerp(LevyraCyan, Color.White, 0.42f)
 private val AudioSegmentGap = 3.dp
+private val AudioScrollFade = 28.dp
+private val AudioPanelGutter = 20.dp
+private val AudioCardGutter = 18.dp
 private const val DISABLED_ALPHA = 0.42f
 private const val CROSSFADE_CURVE_SAMPLE_COUNT = 49
 private val EqualizerHandleRadius = 5.dp
+
+private enum class AudioPanelTab { SOUND, PLAYBACK, SMART }
+
+internal class AudioPlaybackExtras(
+    val skipSilence: Boolean,
+    val onSkipSilence: (Boolean) -> Unit,
+    val sponsorBlock: Boolean,
+    val onSponsorBlock: (Boolean) -> Unit,
+    val skipUnrecoverable: Boolean,
+    val onSkipUnrecoverable: (Boolean) -> Unit
+)
 
 @Composable
 internal fun AudioSettingsPanel(
     selected: String,
     currentTrack: Track?,
     audioSettings: LevyraAudioSettings,
+    audioNormalization: Boolean,
     onSelect: (String) -> Unit,
     highQualityAudioMode: HighQualityAudioMode,
     onHighQualityAudioMode: (HighQualityAudioMode) -> Unit,
@@ -184,19 +252,24 @@ internal fun AudioSettingsPanel(
     onBandLevel: (Int, Int) -> Unit,
     onBassBoost: (Int) -> Unit,
     onVirtualizer: (Int) -> Unit,
+    onHeadphoneSpatialization: (Boolean) -> Unit = {},
     onPreamp: (Float) -> Unit,
     onLimiter: (Boolean) -> Unit,
     onEnhancedAudio: (Boolean) -> Unit = {},
     onCrossfade: (Int) -> Unit,
     onDjSoft: (Boolean) -> Unit,
+    onNormalization: () -> Unit,
     onReplayGain: (Boolean) -> Unit,
     onTempo: (Float) -> Unit,
     onPitch: (Float) -> Unit,
     onGapless: (Boolean) -> Unit,
     onPreloadNextTrack: (Boolean) -> Unit,
+    playbackExtras: AudioPlaybackExtras,
     aaudioOutputAvailable: Boolean,
     onAaudioOutput: (Boolean) -> Unit,
     onAudioOffloadPreference: (AudioOffloadPreference) -> Unit = {},
+    spectrumVisualizer: SpectrumVisualizerControls? = null,
+    autoMix: AutoMixControls? = null,
     onPlaybackBuffer: (PlaybackBufferSettings) -> Unit,
     onResetEqualizer: () -> Unit,
     onApplyAutoEq: (AutoEqImporter.ImportedProfile) -> Unit,
@@ -213,27 +286,35 @@ internal fun AudioSettingsPanel(
     onReplayGainMode: (ReplayGainMode) -> Unit,
     onReplayGainPreamp: (Float) -> Unit,
     onReplayGainPreventClipping: (Boolean) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    smartAudioSections: @Composable () -> Unit = {}
 ) {
     val strings = LocalLevyraStrings.current
     val replayGainCopy = strings.replayGainCopy()
+    val automationCopy = strings.automationCopy()
     val parametricCopy = strings.parametricEqCopy()
     val parametricProfileCopy = strings.parametricProfileCopy()
     val outputState = rememberLevyraAudioOutputState()
     val bufferCopy = playbackBufferCopy(strings.code)
+    val autoMixCopy = remember(strings.code) { autoMixCopy(strings.code) }
     val blocker = remember { MutableInteractionSource() }
     val equalizerEnabled = audioSettings.equalizerEnabled
     var showAutoEqImport by remember { mutableStateOf(false) }
+    val orbitCopy = strings.orbitEqCopy()
+    val tabsCopy = remember(strings.code) { audioTabsCopy(strings.code) }
+    var panelTab by rememberSaveable { mutableStateOf(AudioPanelTab.SOUND) }
+    val orbitActive = audioSettings.parametricEqualizerEnabled &&
+        OrbitEqualizer.restore(audioSettings.activeParametricProfile, audioSettings.orbitLayout) != null
     var equalizerMode by rememberSaveable {
-        mutableStateOf(
-            if (audioSettings.parametricEqualizerEnabled) EqualizerEditorMode.PARAMETRIC else EqualizerEditorMode.GRAPHIC
-        )
+        mutableStateOf(activeEqualizerMode(audioSettings.parametricEqualizerEnabled, orbitActive))
     }
     LaunchedEffect(audioSettings.equalizerEnabled, audioSettings.parametricEqualizerEnabled) {
-        when {
-            audioSettings.parametricEqualizerEnabled -> equalizerMode = EqualizerEditorMode.PARAMETRIC
-            audioSettings.equalizerEnabled -> equalizerMode = EqualizerEditorMode.GRAPHIC
-        }
+        equalizerMode = syncedEqualizerMode(
+            current = equalizerMode,
+            equalizerEnabled = audioSettings.equalizerEnabled,
+            parametricEnabled = audioSettings.parametricEqualizerEnabled,
+            orbitActive = orbitActive
+        )
     }
     Box(
         modifier = Modifier
@@ -251,21 +332,32 @@ internal fun AudioSettingsPanel(
                 .navigationBarsPadding()
                 .clickable(interactionSource = blocker, indication = null) {}
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item { AudioPanelHandle() }
-                item {
-                    AudioPanelHeader(
-                        title = strings.audioEngine,
-                        subtitle = strings.audioEngineSubtitle,
-                        volumeLabel = "${outputState.volumePercent}%",
-                        closeLabel = strings.close,
-                        onClose = onClose
-                    )
-                }
+                AudioPanelHandle()
+                AudioPanelHeader(
+                    title = strings.audioEngine,
+                    volumeLabel = "${outputState.volumePercent}%",
+                    closeLabel = strings.close,
+                    onClose = onClose
+                )
+                AudioPanelTabs(
+                    selected = panelTab,
+                    copy = tabsCopy,
+                    onSelect = { panelTab = it }
+                )
+            }
+            val tabListState = remember(panelTab) { LazyListState() }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = tabListState,
+                contentPadding = PaddingValues(start = AudioPanelGutter, end = AudioPanelGutter, top = 12.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (panelTab == AudioPanelTab.PLAYBACK) {
                 item {
                     LevyraOutputHub(
                         output = outputState,
@@ -300,11 +392,17 @@ internal fun AudioSettingsPanel(
                         onSelect = onHighQualityAudioMode
                     )
                 }
+                }
+                if (panelTab == AudioPanelTab.SMART) {
+                    item { smartAudioSections() }
+                }
+                if (panelTab == AudioPanelTab.SOUND) {
                 item { AudioSectionLabel(strings.audioSectionEqualizer) }
                 item {
                     EqualizerModeSelector(
                         selected = equalizerMode,
                         copy = parametricCopy,
+                        orbitLabel = orbitCopy.title,
                         onSelect = { equalizerMode = it }
                     )
                 }
@@ -334,11 +432,14 @@ internal fun AudioSettingsPanel(
                                     )
                                 }
                             )
+                            val presetRow = rememberLazyListState()
                             LazyRow(
+                                state = presetRow,
+                                modifier = Modifier.horizontalFadeEdges(presetRow.canScrollBackward, presetRow.canScrollForward, AudioScrollFade),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 contentPadding = PaddingValues(end = 4.dp)
                             ) {
-                                items(audioSettings.customPresets, key = { "custom:${it.id}" }) { preset ->
+                                items(audioSettings.customPresets, key = { "custom:${it.id}" }, contentType = { "AudioSettingsPanel-customPresets" }) { preset ->
                                     AudioPresetChip(
                                         label = preset.fallbackLabel,
                                         selected = audioSettings.presetId == preset.id,
@@ -346,7 +447,7 @@ internal fun AudioSettingsPanel(
                                         onClick = { onPreset(preset.id) }
                                     )
                                 }
-                                items(LevyraAudioPresets.presets, key = { it.id }) { preset ->
+                                items(LevyraAudioPresets.presets, key = { it.id }, contentType = { "AudioSettingsPanel-presets" }) { preset ->
                                     AudioPresetChip(
                                         label = strings.localizedAudioPresetLabel(preset.id, preset.fallbackLabel),
                                         selected = selectedCustomPreset == null &&
@@ -380,6 +481,7 @@ internal fun AudioSettingsPanel(
                                     enabled = equalizerEnabled,
                                     onClick = { showAutoEqImport = true }
                                 )
+                                AutoEqExportAction(audioSettings)
                             }
                         }
                     }
@@ -402,6 +504,19 @@ internal fun AudioSettingsPanel(
                         onValue = { onBassBoost(it.roundToInt()) }
                     )
                 }
+                } else if (equalizerMode == EqualizerEditorMode.ORBIT) {
+                    item {
+                        OrbitEqualizerCard(
+                            enabled = orbitActive,
+                            activeProfile = audioSettings.activeParametricProfile,
+                            layout = audioSettings.orbitLayout,
+                            customProfiles = audioSettings.customParametricProfiles,
+                            copy = orbitCopy,
+                            savedTitle = parametricProfileCopy.yourProfiles,
+                            actions = parametricActions,
+                            onSave = onSaveParametricProfile
+                        )
+                    }
                 } else {
                     item {
                         ParametricEqualizerCard(
@@ -430,22 +545,14 @@ internal fun AudioSettingsPanel(
                                     enabled = true,
                                     onClick = { showAutoEqImport = true }
                                 )
+                                AutoEqExportAction(audioSettings)
                             }
                         }
                     }
                 }
 
                 item { AudioSectionLabel(strings.audioSectionSpatial) }
-                item {
-                    AudioSliderRow(
-                        title = strings.virtualizer,
-                        valueLabel = "${audioSettings.virtualizer}%",
-                        value = audioSettings.virtualizer.toFloat(),
-                        range = 0f..100f,
-                        icon = true,
-                        onValue = { onVirtualizer(it.roundToInt()) }
-                    )
-                }
+                spatialAudioItems(audioSettings, strings, onHeadphoneSpatialization, onVirtualizer)
 
                 item { AudioSectionLabel(strings.audioSectionEnhancement) }
                 item {
@@ -461,9 +568,17 @@ internal fun AudioSettingsPanel(
                 item {
                     AudioToggleRow(
                         title = strings.truePeakLimiter,
-                        subtitle = "−1.0 dBTP",
+                        subtitle = strings.truePeakLimiterSubtitle,
                         checked = audioSettings.limiterEnabled,
                         onCheckedChange = onLimiter
+                    )
+                }
+                item {
+                    AudioToggleRow(
+                        title = volumeNormalizationTitle(strings.code),
+                        subtitle = volumeNormalizationSubtitle(strings.code),
+                        checked = audioNormalization,
+                        onCheckedChange = { onNormalization() }
                     )
                 }
                 item {
@@ -508,46 +623,40 @@ internal fun AudioSettingsPanel(
                     }
                 }
 
-                item { AudioSectionLabel(strings.audioSectionPlayback) }
-                item {
-                    AudioSliderRow(
-                        title = strings.crossfade,
-                        valueLabel = "${audioSettings.crossfadeSeconds}s",
-                        value = audioSettings.crossfadeSeconds.toFloat(),
-                        range = 0f..12f,
-                        onValue = { onCrossfade(it.roundToInt()) }
-                    )
                 }
-                item {
-                    CrossfadeCurveLab(
-                        seconds = audioSettings.crossfadeSeconds,
-                        autoMixEnabled = audioSettings.djSoftMode,
-                        gaplessEnabled = audioSettings.gaplessEnabled,
-                        copy = crossfadeLabCopy(strings.code)
-                    )
-                }
-                item {
-                    AudioToggleRow(
-                        title = strings.djSoft,
-                        subtitle = "${strings.crossfade} ${audioSettings.crossfadeSeconds}s",
-                        checked = audioSettings.djSoftMode,
-                        onCheckedChange = onDjSoft
-                    )
-                }
-                item {
-                    AudioToggleRow(
-                        title = strings.gapless,
-                        subtitle = "",
-                        checked = audioSettings.gaplessEnabled,
-                        onCheckedChange = onGapless
-                    )
-                }
+
+                if (panelTab == AudioPanelTab.PLAYBACK) {
+                transitionSettingsItems(audioSettings, strings, autoMix, autoMixCopy, onCrossfade, onDjSoft, onGapless)
                 item {
                     AudioToggleRow(
                         title = strings.preloadNextTrack,
                         subtitle = strings.preloadNextTrackSubtitle,
                         checked = audioSettings.preloadNextTrack,
                         onCheckedChange = onPreloadNextTrack
+                    )
+                }
+                item {
+                    AudioToggleRow(
+                        title = strings.skipSilence,
+                        subtitle = strings.skipSilenceSubtitle,
+                        checked = playbackExtras.skipSilence,
+                        onCheckedChange = playbackExtras.onSkipSilence
+                    )
+                }
+                item {
+                    AudioToggleRow(
+                        title = strings.sponsorBlock,
+                        subtitle = strings.sponsorBlockSubtitle,
+                        checked = playbackExtras.sponsorBlock,
+                        onCheckedChange = playbackExtras.onSponsorBlock
+                    )
+                }
+                item {
+                    AudioToggleRow(
+                        title = automationCopy.skipUnrecoverable,
+                        subtitle = automationCopy.skipUnrecoverableSubtitle,
+                        checked = playbackExtras.skipUnrecoverable,
+                        onCheckedChange = playbackExtras.onSkipUnrecoverable
                     )
                 }
                 item { AudioSectionLabel(bufferCopy.title) }
@@ -624,6 +733,7 @@ internal fun AudioSettingsPanel(
                         )
                     }
                 }
+                item { PureDirectSection() }
                 if (aaudioOutputAvailable) {
                     item {
                         AudioToggleRow(
@@ -640,12 +750,16 @@ internal fun AudioSettingsPanel(
                         onPreference = onAudioOffloadPreference
                     )
                 }
+                spectrumVisualizer?.let { controls ->
+                    item { SpectrumVisualizerSection(audioSettings.spectrumVisualizerStyle, controls) }
+                }
                 item {
                     AudioSliderRow(
                         title = strings.tempo,
                         valueLabel = "${trimAudioSpeed(audioSettings.playbackSpeed)}x",
                         value = audioSettings.playbackSpeed,
                         range = 0.5f..2.0f,
+                        step = 0.05f,
                         onValue = { onTempo((it * 100f).roundToInt() / 100f) }
                     )
                 }
@@ -655,8 +769,10 @@ internal fun AudioSettingsPanel(
                         valueLabel = "${trimAudioSpeed(audioSettings.pitch)}x",
                         value = audioSettings.pitch,
                         range = 0.5f..2.0f,
+                        step = 0.05f,
                         onValue = { onPitch((it * 100f).roundToInt() / 100f) }
                     )
+                }
                 }
                 item {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -675,6 +791,7 @@ internal fun AudioSettingsPanel(
                     }
                 }
             }
+            }
         }
     }
 
@@ -688,31 +805,69 @@ internal fun AudioSettingsPanel(
         )
     }
 
-    val catalogSelection = autoEqCatalog.selection
-    if (catalogSelection != null) {
+    AutoEqCatalogDialogs(
+        catalog = autoEqCatalog,
+        onApplyAutoEq = onApplyAutoEq,
+        onSaveAutoEqPreset = onSaveAutoEqPreset,
+        onApplyParametricAutoEq = onApplyParametricAutoEq,
+        onSaveParametricProfile = onSaveParametricProfile,
+        onDismissProfile = onDismissAutoEqCatalogProfile,
+        onQuery = onAutoEqCatalogQuery,
+        onSelect = onSelectAutoEqCatalogEntry,
+        onRetry = onOpenAutoEqCatalog,
+        onClose = onCloseAutoEqCatalog
+    )
+}
+
+private fun syncedEqualizerMode(
+    current: EqualizerEditorMode,
+    equalizerEnabled: Boolean,
+    parametricEnabled: Boolean,
+    orbitActive: Boolean
+): EqualizerEditorMode = when {
+    parametricEnabled && current == EqualizerEditorMode.GRAPHIC -> activeEqualizerMode(parametricEnabled = true, orbitActive = orbitActive)
+    equalizerEnabled -> EqualizerEditorMode.GRAPHIC
+    else -> current
+}
+
+@Composable
+private fun AutoEqCatalogDialogs(
+    catalog: AutoEqCatalogUiState,
+    onApplyAutoEq: (AutoEqImporter.ImportedProfile) -> Unit,
+    onSaveAutoEqPreset: (String, AutoEqImporter.ImportedProfile) -> Boolean,
+    onApplyParametricAutoEq: (ParametricEqProfile) -> Unit,
+    onSaveParametricProfile: (String, ParametricEqProfile) -> Boolean,
+    onDismissProfile: () -> Unit,
+    onQuery: (String) -> Unit,
+    onSelect: (AutoEqCatalogEntry) -> Unit,
+    onRetry: () -> Unit,
+    onClose: () -> Unit
+) {
+    val selection = catalog.selection
+    if (selection != null) {
         AutoEqImportDialog(
-            initialText = catalogSelection.profileText,
-            initialPresetName = catalogSelection.name,
-            catalogDetail = catalogSelection.detail,
-            onDismiss = onDismissAutoEqCatalogProfile,
+            initialText = selection.profileText,
+            initialPresetName = selection.name,
+            catalogDetail = selection.detail,
+            onDismiss = onDismissProfile,
             onApply = onApplyAutoEq,
             onSavePreset = onSaveAutoEqPreset,
             onApplyParametric = onApplyParametricAutoEq,
             onSaveParametric = onSaveParametricProfile
         )
-    } else if (autoEqCatalog.visible) {
+    } else if (catalog.visible) {
         AutoEqCatalogDialog(
-            state = autoEqCatalog,
-            onQuery = onAutoEqCatalogQuery,
-            onSelect = onSelectAutoEqCatalogEntry,
-            onRetry = onOpenAutoEqCatalog,
-            onDismiss = onCloseAutoEqCatalog
+            state = catalog,
+            onQuery = onQuery,
+            onSelect = onSelect,
+            onRetry = onRetry,
+            onDismiss = onClose
         )
     }
 }
 
 @Composable
-private fun AutoEqCatalogDialog(
+internal fun AutoEqCatalogDialog(
     state: AutoEqCatalogUiState,
     onQuery: (String) -> Unit,
     onSelect: (AutoEqCatalogEntry) -> Unit,
@@ -790,7 +945,7 @@ private fun AutoEqCatalogDialog(
                             .heightIn(max = 360.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(state.results, key = { it.key }) { entry ->
+                        items(state.results, key = { it.key }, contentType = { "AudioSettingsPanel-results" }) { entry ->
                             AutoEqCatalogRow(
                                 entry = entry,
                                 loading = state.loadingKey == entry.key,
@@ -1328,7 +1483,6 @@ private fun AudioPanelHandle() {
 @Composable
 private fun AudioPanelHeader(
     title: String,
-    subtitle: String,
     volumeLabel: String,
     closeLabel: String,
     onClose: () -> Unit
@@ -1361,13 +1515,6 @@ private fun AudioPanelHeader(
                     Icon(Icons.Rounded.GraphicEq, null, tint = LevyraCyan, modifier = Modifier.size(14.dp))
                     Text(volumeLabel, color = LevyraCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(
-                    subtitle,
-                    color = LevyraMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 16.sp,
-                )
             }
         }
         LevyraExpressiveIconButton(
@@ -1394,22 +1541,87 @@ private fun AudioSectionLabel(text: String) {
     }
     Text(
         title,
-        color = LevyraCyan,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
+        color = LevyraMuted,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.2.sp,
-        modifier = Modifier.padding(top = 14.dp, start = 6.dp, bottom = 2.dp)
+        modifier = Modifier.padding(top = 14.dp, start = 6.dp, bottom = 2.dp).semantics { heading() }
     )
 }
 
 @Composable
-private fun AudioCard(content: @Composable () -> Unit) {
+private fun AudioPanelTabs(
+    selected: AudioPanelTab,
+    copy: AudioTabsCopy,
+    onSelect: (AudioPanelTab) -> Unit
+) {
+    val tabs = listOf(
+        Triple(AudioPanelTab.SOUND, copy.sound, Icons.Rounded.Tune),
+        Triple(AudioPanelTab.PLAYBACK, copy.playback, Icons.Rounded.PlayCircle),
+        Triple(AudioPanelTab.SMART, copy.smart, Icons.Rounded.AutoAwesome)
+    )
+    val animate = LocalAnimationsEnabled.current
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(CircleShape)
+            .background(AudioCardSurface)
+            .padding(4.dp)
+    ) {
+        val segment = maxWidth / tabs.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = segment * selected.ordinal,
+            animationSpec = if (animate) spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow) else snap(),
+            label = "audio-tab-indicator"
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(segment)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(AudioSelected)
+        )
+        Row(modifier = Modifier.fillMaxSize().selectableGroup()) {
+            tabs.forEach { (tab, label, icon) ->
+                val isSelected = selected == tab
+                val content = if (isSelected) LevyraBlack else LevyraMuted
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) })
+                        .padding(horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+                ) {
+                    Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+                    BasicText(
+                        text = label,
+                        style = TextStyle(
+                            color = content,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AudioCard(content: @Composable () -> Unit) {
     Surface(
         color = AudioCardSurface,
         shape = CardShape,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
+        Box(modifier = Modifier.padding(horizontal = AudioCardGutter, vertical = 18.dp)) {
             content()
         }
     }
@@ -1458,6 +1670,7 @@ private fun PlaybackBufferModeCard(
                     copy.automatic to PlaybackBufferMode.AUTOMATIC.storageValue,
                     copy.custom to PlaybackBufferMode.CUSTOM.storageValue
                 ),
+                gutter = AudioCardGutter,
                 onSelect = { selected ->
                     onSettings(settings.copy(mode = PlaybackBufferMode.fromStorage(selected)))
                 }
@@ -1482,13 +1695,18 @@ private fun PlaybackBufferPresetCard(
     AudioCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AudioCardHeader(copy.presets, "")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val presetRow = rememberLazyListState()
+            LazyRow(
+                state = presetRow,
+                modifier = Modifier.horizontalFadeEdges(presetRow.canScrollBackward, presetRow.canScrollForward, AudioScrollFade),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 val presets = listOf(
                     copy.reduced to PlaybackBufferSettings.Reduced,
                     copy.balanced to PlaybackBufferSettings.Balanced,
                     copy.high to PlaybackBufferSettings.High
                 )
-                items(presets, key = { it.first }) { (label, preset) ->
+                items(presets, key = { it.first }, contentType = { "AudioSettingsPanel-presets" }) { (label, preset) ->
                     AudioPresetChip(
                         label = label,
                         selected = settings.normalized() == preset,
@@ -1666,7 +1884,6 @@ private fun AudioEqualizerSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(18.dp))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .semantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
@@ -1687,7 +1904,7 @@ private fun AudioEqualizerSwitchRow(
 }
 
 @Composable
-private fun AudioCardHeader(title: String, trailing: String) {
+internal fun AudioCardHeader(title: String, trailing: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1738,7 +1955,7 @@ private fun AudioEfficiencyRow(
 }
 
 @Composable
-private fun AudioToggleRow(
+internal fun AudioToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1783,6 +2000,7 @@ private fun AudioSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     icon: Boolean = false,
+    step: Float? = null,
     onValue: (Float) -> Unit
 ) {
     Surface(
@@ -1796,10 +2014,14 @@ private fun AudioSliderRow(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (icon) {
                         Icon(Icons.Rounded.SurroundSound, null, tint = LevyraCyan, modifier = Modifier.size(18.dp))
                     }
@@ -1810,20 +2032,65 @@ private fun AudioSliderRow(
                     color = LevyraCyan,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
                         .clip(ChipShape)
                         .background(LevyraCyan.copy(alpha = 0.14f))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
-            AudioLevelSlider(
-                value = value,
-                range = range,
-                label = title,
-                valueLabel = valueLabel,
-                onValue = onValue
-            )
+            if (step == null) {
+                AudioLevelSlider(
+                    value = value,
+                    range = range,
+                    label = title,
+                    valueLabel = valueLabel,
+                    onValue = onValue
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AudioStepButton(
+                        icon = Icons.Rounded.Remove,
+                        contentDescription = "$title −",
+                        enabled = value > range.start,
+                        onClick = { onValue((value - step).coerceIn(range.start, range.endInclusive)) }
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        AudioLevelSlider(
+                            value = value,
+                            range = range,
+                            label = title,
+                            valueLabel = valueLabel,
+                            onValue = onValue
+                        )
+                    }
+                    AudioStepButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "$title +",
+                        enabled = value < range.endInclusive,
+                        onClick = { onValue((value + step).coerceIn(range.start, range.endInclusive)) }
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun AudioStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) LevyraCyan else LevyraMuted.copy(alpha = DISABLED_ALPHA),
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 
@@ -1861,11 +2128,12 @@ private fun AudioPresetChip(label: String, selected: Boolean, enabled: Boolean, 
 }
 
 @Composable
-internal fun RowScope.AudioSegment(
+internal fun AudioSegment(
     label: String,
     selected: Boolean,
     first: Boolean,
     last: Boolean,
+    showCheck: Boolean = true,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1889,7 +2157,6 @@ internal fun RowScope.AudioSegment(
             bottomEnd = if (last) outer else inner
         ),
         modifier = Modifier
-            .weight(1f)
             .heightIn(min = 52.dp)
             .semantics { role = Role.RadioButton }
     ) {
@@ -1898,7 +2165,7 @@ internal fun RowScope.AudioSegment(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {
-            AnimatedVisibility(visible = selected) {
+            AnimatedVisibility(visible = selected && showCheck) {
                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             Text(
@@ -1906,7 +2173,7 @@ internal fun RowScope.AudioSegment(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
                 textAlign = TextAlign.Center
             )
         }
@@ -1914,15 +2181,61 @@ internal fun RowScope.AudioSegment(
 }
 
 @Composable
-private fun AudioQualityRow(
+internal fun AudioSegmentStrip(
+    gap: Dp = AudioSegmentGap,
+    gutter: Dp = AudioPanelGutter,
+    content: @Composable () -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().recentSearchesBleed(gutter)) {
+        val available = constraints.maxWidth - 2 * with(LocalDensity.current) { gutter.roundToPx() }
+        val scroll = rememberScrollState()
+        Layout(
+            content = content,
+            modifier = Modifier
+                .horizontalFadeEdges(scroll.canScrollBackward, scroll.canScrollForward, AudioScrollFade)
+                .horizontalScroll(scroll)
+                .padding(horizontal = gutter)
+                .selectableGroup()
+        ) { measurables, _ ->
+            val gapPx = gap.roundToPx()
+            val widths = audioSegmentWidths(
+                naturalWidths = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) },
+                availableWidth = available,
+                gap = gapPx
+            )
+            val height = measurables.indices.maxOfOrNull { measurables[it].minIntrinsicHeight(widths[it]) } ?: 0
+            val placeables = measurables.mapIndexed { index, measurable ->
+                measurable.measure(Constraints.fixed(widths[index], height))
+            }
+            val total = widths.sum() + gapPx * (placeables.size - 1).coerceAtLeast(0)
+            layout(total, height) {
+                var x = 0
+                placeables.forEach { placeable ->
+                    placeable.placeRelative(x, 0)
+                    x += placeable.width + gapPx
+                }
+            }
+        }
+    }
+}
+
+internal fun audioSegmentWidths(naturalWidths: List<Int>, availableWidth: Int, gap: Int): List<Int> {
+    if (naturalWidths.isEmpty()) return emptyList()
+    val used = naturalWidths.sum() + gap * (naturalWidths.size - 1)
+    val spare = (availableWidth - used).coerceAtLeast(0)
+    val share = spare / naturalWidths.size
+    val remainder = spare % naturalWidths.size
+    return naturalWidths.mapIndexed { index, width -> width + share + if (index < remainder) 1 else 0 }
+}
+
+@Composable
+internal fun AudioQualityRow(
     selected: String,
     labels: List<Pair<String, String>>,
+    gutter: Dp = AudioPanelGutter,
     onSelect: (String) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(AudioSegmentGap)
-    ) {
+    AudioSegmentStrip(gutter = gutter) {
         labels.forEachIndexed { index, (label, quality) ->
             AudioSegment(
                 label = label,
@@ -2069,10 +2382,10 @@ private fun EqualizerCurve(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(196.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .height(236.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(if (LevyraIsLight) LevyraBlack.copy(alpha = 0.05f) else LevyraBlack.copy(alpha = 0.35f))
-                .border(1.dp, LevyraAdaptiveHairline, RoundedCornerShape(16.dp))
+                .border(1.dp, LevyraAdaptiveHairline, RoundedCornerShape(20.dp))
                 .alpha(if (enabled) 1f else DISABLED_ALPHA)
                 .pointerInput(enabled, bandCount) {
                     if (!enabled) return@pointerInput
@@ -2110,6 +2423,17 @@ private fun EqualizerCurve(
                     handleRadius = handleRadiusPx,
                     strokeWidth = with(density) { 2.dp.toPx() }
                 )
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val maxDb = LevyraAudioPresets.maxBandDb.roundToInt()
+                Column(
+                    modifier = Modifier.fillMaxHeight().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf("+$maxDb", "0", "−$maxDb").forEach { label ->
+                        Text(label, color = LevyraMuted.copy(alpha = 0.8f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -2298,7 +2622,7 @@ private fun AudioLevelSlider(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AudioActionButton(
+internal fun AudioActionButton(
     label: String,
     icon: ImageVector,
     primary: Boolean,
@@ -2441,3 +2765,380 @@ private fun formatBufferSeconds(value: Float, languageCode: String): String =
         minimumFractionDigits = 0
         maximumFractionDigits = 1
     }.format(value.toDouble())
+
+internal class SpectrumVisualizerControls(
+    val latencyProfiles: LyricsLatencyProfiles,
+    val onStyle: (SpectrumVisualizerStyle) -> Unit,
+    val onAdjustLatency: (String?, Boolean, Long) -> Unit
+)
+
+@Composable
+private fun SpectrumVisualizerSection(style: SpectrumVisualizerStyle, controls: SpectrumVisualizerControls) {
+    val copy = LocalLevyraStrings.current.spectrumCopy
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AudioCard {
+            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(copy[SpectrumText.Title], color = LevyraText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(copy[SpectrumText.Subtitle], color = LevyraMuted, fontSize = 13.sp, lineHeight = 18.sp)
+                SpectrumVisualizerStyle.entries.forEach { option ->
+                    SpectrumStyleRow(
+                        style = option,
+                        title = copy[spectrumTitleKey(option)],
+                        description = copy[spectrumDescriptionKey(option)],
+                        selected = option == style,
+                        onClick = { controls.onStyle(option) }
+                    )
+                }
+            }
+        }
+        if (style.enabled) SpectrumLatencyCard(controls)
+    }
+}
+
+private fun spectrumTitleKey(style: SpectrumVisualizerStyle): SpectrumText = when (style) {
+    SpectrumVisualizerStyle.OFF -> SpectrumText.Off
+    SpectrumVisualizerStyle.BARS -> SpectrumText.Bars
+    SpectrumVisualizerStyle.MIRROR -> SpectrumText.Mirror
+    SpectrumVisualizerStyle.LED -> SpectrumText.Led
+    SpectrumVisualizerStyle.CURVE -> SpectrumText.Curve
+    SpectrumVisualizerStyle.ANALYZER -> SpectrumText.Analyzer
+    SpectrumVisualizerStyle.SPECTROGRAM -> SpectrumText.Spectrogram
+    SpectrumVisualizerStyle.OSCILLOSCOPE -> SpectrumText.Oscilloscope
+}
+
+private fun spectrumDescriptionKey(style: SpectrumVisualizerStyle): SpectrumText = when (style) {
+    SpectrumVisualizerStyle.OFF -> SpectrumText.OffDesc
+    SpectrumVisualizerStyle.BARS -> SpectrumText.BarsDesc
+    SpectrumVisualizerStyle.MIRROR -> SpectrumText.MirrorDesc
+    SpectrumVisualizerStyle.LED -> SpectrumText.LedDesc
+    SpectrumVisualizerStyle.CURVE -> SpectrumText.CurveDesc
+    SpectrumVisualizerStyle.ANALYZER -> SpectrumText.AnalyzerDesc
+    SpectrumVisualizerStyle.SPECTROGRAM -> SpectrumText.SpectrogramDesc
+    SpectrumVisualizerStyle.OSCILLOSCOPE -> SpectrumText.OscilloscopeDesc
+}
+
+@Composable
+private fun SpectrumStyleRow(
+    style: SpectrumVisualizerStyle,
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        SpectrumStylePreview(
+            style = style,
+            modifier = Modifier
+                .size(width = 54.dp, height = 32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(LevyraBlack.copy(alpha = if (LevyraIsLight) 0.08f else 0.35f))
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = LevyraText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = LevyraMuted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = LevyraCyan, unselectedColor = LevyraMuted)
+        )
+    }
+}
+
+private val SpectrumPreviewLevels = floatArrayOf(0.42f, 0.78f, 0.95f, 0.72f, 0.58f, 0.82f, 0.5f, 0.38f, 0.62f, 0.33f, 0.46f, 0.24f)
+
+@Composable
+private fun SpectrumStylePreview(style: SpectrumVisualizerStyle, modifier: Modifier) {
+    val accent = LevyraCyan
+    val muted = LevyraMuted
+    Canvas(modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
+        drawSpectrumPreview(style, accent, muted)
+    }
+}
+
+private fun DrawScope.drawSpectrumPreview(style: SpectrumVisualizerStyle, accent: Color, muted: Color) {
+    val count = SpectrumPreviewLevels.size
+    val slot = size.width / count
+    when (style) {
+        SpectrumVisualizerStyle.OFF ->
+            drawLine(muted, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 2.dp.toPx())
+        SpectrumVisualizerStyle.BARS, SpectrumVisualizerStyle.ANALYZER -> {
+            if (style == SpectrumVisualizerStyle.ANALYZER) {
+                for (line in 1..2) {
+                    val y = size.height * line / 3f
+                    drawLine(muted.copy(alpha = 0.45f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                }
+            }
+            SpectrumPreviewLevels.forEachIndexed { index, level ->
+                val height = level * size.height
+                drawRect(accent, Offset(index * slot + slot * 0.15f, size.height - height), Size(slot * 0.7f, height))
+            }
+        }
+        SpectrumVisualizerStyle.MIRROR -> SpectrumPreviewLevels.forEachIndexed { index, level ->
+            val half = level * size.height / 2f
+            drawRect(accent, Offset(index * slot + slot * 0.15f, size.height / 2f - half), Size(slot * 0.7f, half * 2f))
+        }
+        SpectrumVisualizerStyle.LED -> SpectrumPreviewLevels.forEachIndexed { index, level ->
+            val cells = 6
+            val cell = size.height / cells
+            for (row in 0 until cells) {
+                drawRect(
+                    if (row < (level * cells).toInt()) accent else muted.copy(alpha = 0.25f),
+                    Offset(index * slot + slot * 0.15f, size.height - (row + 1) * cell + cell * 0.2f),
+                    Size(slot * 0.7f, cell * 0.6f)
+                )
+            }
+        }
+        SpectrumVisualizerStyle.CURVE -> {
+            val path = Path()
+            SpectrumPreviewLevels.forEachIndexed { index, level ->
+                val x = index * size.width / (count - 1)
+                val y = size.height - level * size.height
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, accent, style = Stroke(width = 2.dp.toPx()))
+        }
+        SpectrumVisualizerStyle.SPECTROGRAM -> {
+            val rows = 5
+            SpectrumPreviewLevels.forEachIndexed { index, level ->
+                for (row in 0 until rows) {
+                    drawRect(
+                        accent.copy(alpha = (level - row * 0.14f).coerceIn(0.08f, 1f)),
+                        Offset(index * slot, size.height - (row + 1) * size.height / rows),
+                        Size(slot, size.height / rows)
+                    )
+                }
+            }
+        }
+        SpectrumVisualizerStyle.OSCILLOSCOPE -> {
+            val path = Path()
+            val steps = 48
+            for (step in 0..steps) {
+                val x = size.width * step / steps
+                val phase = step / steps.toFloat() * 4f * PI.toFloat()
+                val y = size.height / 2f - sin(phase) * size.height * 0.38f * (0.6f + 0.4f * cos(phase / 2f))
+                if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, accent, style = Stroke(width = 2.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun SpectrumLatencyCard(controls: SpectrumVisualizerControls) {
+    val copy = LocalLevyraStrings.current.spectrumCopy
+    val route = rememberLyricsAudioOutputRoute()
+    val routeKey = route?.stableKey
+    val bluetooth = route?.bluetooth == true
+    val offsetMs = controls.latencyProfiles.resolve(routeKey, bluetooth)
+    val label = when {
+        offsetMs > 0L -> "+$offsetMs ms"
+        offsetMs < 0L -> "−${-offsetMs} ms"
+        else -> "0 ms"
+    }
+    AudioCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(copy[SpectrumText.Latency], color = LevyraText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = LevyraCyan, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(copy[SpectrumText.LatencyDesc], color = LevyraMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                if (offsetMs != 0L) {
+                    AudioTextAction(label = copy[SpectrumText.Reset], enabled = true) {
+                        controls.onAdjustLatency(routeKey, bluetooth, -offsetMs)
+                    }
+                }
+            }
+            AudioStepButton(
+                icon = Icons.Rounded.Remove,
+                contentDescription = copy[SpectrumText.Earlier],
+                enabled = offsetMs > -MAX_LYRICS_OFFSET_MS,
+                onClick = { controls.onAdjustLatency(routeKey, bluetooth, -SPECTRUM_LATENCY_STEP_MS) }
+            )
+            AudioStepButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = copy[SpectrumText.Later],
+                enabled = offsetMs < MAX_LYRICS_OFFSET_MS,
+                onClick = { controls.onAdjustLatency(routeKey, bluetooth, SPECTRUM_LATENCY_STEP_MS) }
+            )
+        }
+    }
+}
+
+private const val SPECTRUM_LATENCY_STEP_MS = 10L
+
+@Composable
+private fun AutoEqExportAction(audioSettings: LevyraAudioSettings) {
+    val strings = LocalLevyraStrings.current
+    val copy = strings.spectrumCopy
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    var pendingFormat by rememberSaveable { mutableStateOf<EqualizerExportFormat?>(null) }
+    val profileName = audioSettings.activeParametricProfile
+        ?.takeIf { audioSettings.parametricEqualizerEnabled }
+        ?.name
+        ?: EQUALIZER_EXPORT_DEFAULT_NAME
+    val exportable = remember(audioSettings, profileName) {
+        LevyraEqualizerExport.currentProfile(audioSettings, profileName) != null
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val format = pendingFormat
+        pendingFormat = null
+        if (uri == null || format == null) return@rememberLauncherForActivityResult
+        val profile = LevyraEqualizerExport.currentProfile(audioSettings, profileName)
+            ?: return@rememberLauncherForActivityResult
+        val text = LevyraEqualizerExport.render(profile, format)
+        scope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
+                        stream.write(text.toByteArray(Charsets.UTF_8))
+                    } != null
+                }.getOrDefault(false)
+            }
+            Toast.makeText(
+                context,
+                if (written) copy[SpectrumText.Exported] else copy[SpectrumText.ExportFailed],
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    AudioActionButton(
+        label = copy[SpectrumText.ExportTitle],
+        icon = Icons.Rounded.SaveAlt,
+        primary = false,
+        enabled = exportable,
+        onClick = { choosing = true }
+    )
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text(copy[SpectrumText.ExportTitle]) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(copy[SpectrumText.ExportSubtitle], color = LevyraMuted, fontSize = 13.sp)
+                    EqualizerExportFormat.entries.forEach { format ->
+                        val graphic = format == EqualizerExportFormat.GRAPHIC_EQ
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(role = Role.Button) {
+                                    choosing = false
+                                    pendingFormat = format
+                                    launcher.launch(LevyraEqualizerExport.fileName(profileName, format))
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                copy[if (graphic) SpectrumText.ExportGraphic else SpectrumText.ExportParametric],
+                                color = LevyraText,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                copy[if (graphic) SpectrumText.ExportGraphicDesc else SpectrumText.ExportParametricDesc],
+                                color = LevyraMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { choosing = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+}
+
+private const val EQUALIZER_EXPORT_DEFAULT_NAME = "Levyra EQ"
+
+private fun LazyListScope.transitionSettingsItems(
+    audioSettings: LevyraAudioSettings,
+    strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings,
+    autoMix: AutoMixControls?,
+    autoMixCopy: com.luc4n3x.levyra.ui.i18n.AutoMixCopy,
+    onCrossfade: (Int) -> Unit,
+    onDjSoft: (Boolean) -> Unit,
+    onGapless: (Boolean) -> Unit
+) {
+    item { AudioSectionLabel(autoMix?.let { autoMixCopy.transitions } ?: strings.audioSectionPlayback) }
+    autoMix?.let { controls -> autoMixTransitionItems(audioSettings, autoMixCopy, controls) }
+    if (autoMix == null || audioSettings.transitionMode == PlaybackTransitionMode.CROSSFADE) {
+        item {
+            AudioSliderRow(
+                title = strings.crossfade,
+                valueLabel = "${audioSettings.crossfadeSeconds}s",
+                value = audioSettings.crossfadeSeconds.toFloat(),
+                range = if (autoMix == null) 0f..12f else 1f..12f,
+                onValue = { onCrossfade(it.roundToInt()) }
+            )
+        }
+        item {
+            CrossfadeCurveLab(
+                seconds = audioSettings.crossfadeSeconds,
+                autoMixEnabled = audioSettings.djSoftMode,
+                gaplessEnabled = audioSettings.gaplessEnabled,
+                copy = crossfadeLabCopy(strings.code)
+            )
+        }
+        item {
+            AudioToggleRow(
+                title = strings.djSoft,
+                subtitle = "${strings.crossfade} ${audioSettings.crossfadeSeconds}s",
+                checked = audioSettings.djSoftMode,
+                onCheckedChange = onDjSoft
+            )
+        }
+    }
+    if (autoMix == null) {
+        item {
+            AudioToggleRow(
+                title = strings.gapless,
+                subtitle = "",
+                checked = audioSettings.gaplessEnabled,
+                onCheckedChange = onGapless
+            )
+        }
+    } else {
+        item { AudioSectionLabel(strings.audioSectionPlayback) }
+    }
+}
+
+private fun LazyListScope.spatialAudioItems(
+    audioSettings: LevyraAudioSettings,
+    strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings,
+    onHeadphoneSpatialization: (Boolean) -> Unit,
+    onVirtualizer: (Int) -> Unit
+) {
+    item {
+        AudioToggleRow(
+            title = com.luc4n3x.levyra.ui.i18n.HeadphoneAudioStrings.title(strings.code),
+            subtitle = com.luc4n3x.levyra.ui.i18n.HeadphoneAudioStrings.subtitle(strings.code),
+            checked = audioSettings.headphoneSpatializationEnabled,
+            onCheckedChange = onHeadphoneSpatialization
+        )
+    }
+    if (audioSettings.headphoneSpatializationEnabled) return
+    item {
+        AudioSliderRow(
+            title = strings.virtualizer,
+            valueLabel = "${audioSettings.virtualizer}%",
+            value = audioSettings.virtualizer.toFloat(),
+            range = 0f..100f,
+            icon = true,
+            onValue = { onVirtualizer(it.roundToInt()) }
+        )
+    }
+}

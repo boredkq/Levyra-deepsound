@@ -61,11 +61,44 @@ The stability reached after issue #427 is a preserved product invariant. Any And
 - For materially memory-sensitive playback changes, prefer a sustained real-playback validation after warm-up with normal track transitions; 20–30 minutes on a physical device is the target when practical. Include screen/background transitions when the changed path remains active there. If this cannot be run, report the memory regression check as `BLOCKED`/unverified rather than claiming stability.
 - Acceptance is a stable plateau or bounded oscillation appropriate to the workload, with no persistent monotonic climb across track transitions. Do not hard-code one universal MB threshold across devices/OEMs.
 
+## Rendering performance guard
+
+Scroll smoothness and startup work measured in November 2026 are preserved product invariants for every skin. Changes to backdrops, atmospheres, Home/Explore/Library/artist surfaces, horizontal shelves, application startup, or baseline profile generation must keep them.
+
+- A static full-screen backdrop (canvas fill plus decorative gradients that do not change per frame) renders through a cached hardware layer (`graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }`), as `LevyraHomeAtmosphere` does. Never put per-frame-changing content, such as scroll-translated portraits, inside such a layer; it invalidates the layer every frame and costs more than drawing directly.
+- Each full-screen offscreen layer costs roughly one screen-sized texture of GPU memory. Add one only when a repeated device measurement shows a gain; revert it otherwise.
+- Do not stack additional opaque full-screen fills beneath content that already paints an opaque background. Check changed screens with GPU overdraw visualization (`debug.hwui.overdraw show`) before and after.
+- A `graphicsLayer` whose `alpha` animates or follows scroll (entrance motion, header fades) sets `compositingStrategy = CompositingStrategy.ModulateAlpha`. The default strategy renders the whole subtree into an offscreen buffer on every frame below alpha 1, which was the main per-frame RenderThread cost of the Default Home entrance while sections load.
+- The artwork pipeline adapts to the device memory profile (`ArtworkMemoryDeviceProfile`): low-RAM devices decode opaque artwork as RGB_565, and devices below 256 MB large heap skip bitmap transformations such as smart crop. Do not add per-image transformations that bypass this gate; transformations also force software bitmaps.
+- Horizontal `LazyRow` shelves inside vertical lists take their side inset through `contentPadding`, never through an outer `padding` or wrapper `Box`, so cards scroll to the screen edge instead of being clipped at the inset.
+- The startup profile is collected only from the launch path (`BaselineProfileGenerator.generateStartup` with `launchLevyra()`); the full journey uses `includeInStartupProfile = false`. Do not merge them back into one collection.
+- New eager work in `LevyraApplication.onCreate` gets its own `startupSection("Levyra.<step>")`; keep existing sections when moving or splitting startup work.
+- A screen at rest must stop drawing. After its bounded animations finish (title marquees run at most 3 passes), `dumpsys gfxinfo <pkg> reset`, wait 5 s, and expect 0 frames. A count near 600 on a 120 Hz device means something redraws the whole window every frame.
+- Motion that runs without user input and has no end, such as the spinning mini player artwork, updates its state at most every `MiniPlayerSpinStepMillis` (33 ms) with `withFrameMillis` plus `delay`. Never drive it with an `Animatable` loop or an infinite transition at display rate: each update redraws the whole window, so the app stays at 120 fps for as long as music plays.
+- Marquee text goes through `levyraMarquee`, `LevyraMediaTitle`, or `Modifier.decorativeFrameRate()` before `basicMarquee`, which votes 60 Hz through `preferredFrameRate`. The vote only works where `dumpsys display` reports `hasArrSupport true`; the S25+ reports false and keeps 120 Hz, so the vote never replaces the bounded pass count.
+- A layer whose `alpha` follows progress keeps `CompositingStrategy.ModulateAlpha` even when a child draws a blur in its own offscreen layer; the alpha multiplies that child image without a second group buffer.
+- A top bar fade without real blur (Fluido, power save, API < 31) paints the opaque canvas color at the top and fades only at the bottom edge. A translucent veil over sharp content shows overlapping text and reads as broken glass.
+- UI and view-model code is compiled ahead of time through the wildcard rules in `app/src/main/baselineProfiles/levyra-ui-hot.txt`. Keep them matching when packages move; without them the first open of a screen runs interpreted and drops frames.
+- `LevyraApp.kt` compiles to a class at the JVM size limit. Put new code in the file that owns the feature and move helpers out when touching them; adding references to `LevyraApp.kt` fails the build with `Class too large`.
+- Scroll and jank claims require a physical device running `benchmarkRelease`, measured with the same `dumpsys gfxinfo` protocol before and after (reset, fixed swipe cycles, compare janky %, frame percentiles, and slow draw commands). Emulator rendering is GPU-bound and is not valid evidence for jank.
+
+## First-run memory guard (PR #1326)
+
+A fresh install on a 4 GB device peaks at about 0.7-0.8 GB through setup and the first Home load (down from about 2.5 GB, issue #1323). This is a preserved product invariant; any change that touches onboarding, cold start, Home composition, text normalization, artwork/catalog parsing, or repeated per-item work must keep it.
+
+- While onboarding is visible, do not compose the full Home (or any heavy screen) behind the overlay, and keep the cold-start Home pipeline waiting until setup completes.
+- Never create `Regex`/`Pattern`/ICU matchers per call in normalization, matching, parsing, or per-track/per-item paths. Reuse the shared per-thread matchers (`ReusableRegex` in LevyraNexus) or precompiled immutable instances.
+- Do not run regex over whole network pages or large payloads; locate with `indexOf` and apply a short regex window, as `AppleArtistArtworkRepository` does.
+- Compute per-track derived values (fingerprints, keys, normalized titles) once per build and reuse them; do not recompute them inside nested loops or sort comparators.
+- Entrance and marquee motion must stay bounded: Home section entrance plays a staggered entrance for sections appearing while the list is at rest and, by owner decision (December 2026), a single short layer-only reveal for sections entering while scrolling; a section that already appeared never replays; marquees do not loop indefinitely by default.
+- New bitmap, image-analysis, capture, or blur work runs off the main thread at small fixed analysis sizes, reuses buffers, is cached by key, and is skipped entirely when its feature is off. It must not start during onboarding or first Home load unless the user enabled it.
+- Changes in these areas need a before/after fresh-install memory check on a 4 GB emulator or device (`dumpsys meminfo` PSS/RSS through onboarding and first Home). If it cannot be run, report it as `BLOCKED`, never as passing.
+
 ## Compose and resources
 
 - Keep orchestration outside composables and observe the smallest stable state required by each screen.
 - Use stable keys for lazy content and correctly keyed effects with deterministic cleanup.
-- Add every user-facing string to the localization system and verify long text, RTL, font scaling, accessibility, and restoration.
+- Add every user-facing string as a key in `l10n/app/values` (see `docs/LOCALIZATION.md`), never as a per-language Kotlin table, and verify long text, RTL, font scaling, accessibility, and restoration.
 - Preserve cached or real content during refresh when safe; avoid blank loading regressions.
 - Treat existing UI as a redesign by default: preserve behavior, navigation, gestures and state ownership, then improve hierarchy, rhythm and visual consistency before adding decorative effects.
 - Reuse Levyra theme tokens and existing components before introducing one-off colors, radii, spacing values, visual primitives or dependencies.

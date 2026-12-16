@@ -139,6 +139,21 @@ class FavoritesStore(context: Context) {
         }
     }
 
+    suspend fun replaceFavorite(original: Track, replacement: Track): List<Track>? = withContext(Dispatchers.IO) {
+        favoritesStoreMutationMutex.withLock {
+            val targetSource = original.sourceId()
+            val current = loadInternal(targetSource, failOnReadError = true)
+            val updated = favoriteTracksWithReplacement(current, original, replacement) ?: return@withLock null
+            val createdAt = currentTimestampSnapshot()?.get(original.id)
+            saveForSourceInternal(
+                source = targetSource,
+                tracks = updated,
+                carriedTimestamps = createdAt?.let { mapOf(replacement.id to it) }.orEmpty()
+            )
+            updated
+        }
+    }
+
     internal fun observeMembership(source: SourceId? = null): Flow<FavoriteMembership> = dao.observeIdentities()
         .onStart { favoritesStoreMutationMutex.withLock { loadInternal(source ?: SourceId.YOUTUBE) } }
         .map { rows ->
@@ -209,7 +224,8 @@ class FavoritesStore(context: Context) {
     private suspend fun saveForSourceInternal(
         source: SourceId,
         tracks: List<Track>,
-        currentEntities: List<FavoriteTrackEntity>? = null
+        currentEntities: List<FavoriteTrackEntity>? = null,
+        carriedTimestamps: Map<String, Long> = emptyMap()
     ) {
         try {
             val allEntities = currentEntities ?: dao.all()
@@ -217,7 +233,7 @@ class FavoritesStore(context: Context) {
             val existingTimestamps = allEntities.associate { it.id to it.createdAt }
             val now = System.currentTimeMillis()
             val newEntities = tracks.mapIndexed { index, track ->
-                val timestamp = existingTimestamps[track.id]?.takeIf { it > 0L } ?: (now - index)
+                val timestamp = (carriedTimestamps[track.id] ?: existingTimestamps[track.id])?.takeIf { it > 0L } ?: (now - index)
                 val normalizedTrack = when {
                     track.source.isNotBlank() -> track
                     source == SourceId.YANDEX -> track.copy(source = "yandex_music")
@@ -301,6 +317,19 @@ internal fun favoriteTracksWithMembership(current: List<Track>, track: Track, fa
         present == favorite -> current
         favorite -> listOf(track) + current
         else -> current.filterNot { favoriteTrackKey(it) == key }
+    }
+}
+
+internal fun favoriteTracksWithReplacement(current: List<Track>, original: Track, replacement: Track): List<Track>? {
+    val originalKey = favoriteTrackKey(original)
+    if (current.none { favoriteTrackKey(it) == originalKey }) return null
+    val replacementKey = favoriteTrackKey(replacement)
+    return current.mapNotNull { favorite ->
+        when (favoriteTrackKey(favorite)) {
+            originalKey -> replacement
+            replacementKey -> null
+            else -> favorite
+        }
     }
 }
 

@@ -63,10 +63,9 @@ internal object AppleMusicDesign {
     val playerArtworkInset = 24.dp
     val playerMetadataInset = 32.dp
     val playerSeekbarInset = 32.dp
-    val playerTransportGap = 40.dp
-    val playerSkipIcon = 40.dp
-    val playerPlayIcon = 38.dp
-    val playerControlPadding = 11.dp
+    val playerSkipIcon = 62.dp
+    val playerPlayIcon = 64.dp
+    val playerControlPadding = 5.dp
     val playerActionIcon = 28.dp
     val playerActionPadding = 16.dp
     val playerActionBottom = 14.dp
@@ -140,7 +139,7 @@ internal fun appleMusicPalette(systemDark: Boolean = false): LevyraPalette {
     fun tone(day: Long, night: Long) = Color(if (light) day else night)
     val accent = tone(0xFFFA233B, 0xFFFC3C44)
     return LevyraThemes.cosmic.copy(
-        id = AppleMusicPaletteId, label = "Apple Music Style", emoji = "♪", isLight = light,
+        id = AppleMusicPaletteId, label = "Apple Music", emoji = "♪", isLight = light,
         followsCover = false, followsMood = false,
         black = tone(0xFFFFFFFF, 0xFF000000),
         ink = tone(0xFFFFFFFF, 0xFF1C1C1E),

@@ -7,6 +7,56 @@ import org.junit.Test
 
 class DesktopSettingsTest {
     @Test
+    fun appIconDefaultsToOriginalAndStaysBounded() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertEquals("", json.decodeFromString(DesktopSettings.serializer(), "{}").appIcon)
+        assertEquals("onyx", json.decodeFromString(DesktopSettings.serializer(),
+            json.encodeToString(DesktopSettings.serializer(), DesktopSettings(appIcon = "onyx"))).appIcon)
+        assertEquals(DesktopSettings.MAX_APP_ICON_ID_LENGTH, DesktopSettings(appIcon = " " + "x".repeat(80)).sanitized().appIcon.length)
+    }
+
+    @Test
+    fun headphoneModeDefaultsOffAndRoundTripsInExistingSettingsJson() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertFalse(json.decodeFromString(DesktopSettings.serializer(), "{}").headphoneSpatializationEnabled)
+        val enabled = DesktopSettings(headphoneSpatializationEnabled = true)
+        assertTrue(json.decodeFromString(DesktopSettings.serializer(),
+            json.encodeToString(DesktopSettings.serializer(), enabled)).headphoneSpatializationEnabled)
+    }
+
+    @Test
+    fun playlistTrackSortsDefaultEmptyRoundTripAndStayBounded() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertTrue(json.decodeFromString(DesktopSettings.serializer(), "{}").playlistTrackSorts.isEmpty())
+        val sorted = DesktopSettings(playlistTrackSorts = mapOf("a" to "TitleAscending", "b" to "NewestFirst"))
+        assertEquals(
+            sorted.playlistTrackSorts.toList(),
+            json.decodeFromString(DesktopSettings.serializer(), json.encodeToString(DesktopSettings.serializer(), sorted))
+                .playlistTrackSorts.toList()
+        )
+        val oversized = DesktopSettings(
+            playlistTrackSorts = (0..com.luc4n3x.levyra.domain.MAX_PLAYLIST_TRACK_SORTS).associate { "p$it" to "TitleAscending" } + ("" to "x")
+        ).sanitized()
+        assertEquals(com.luc4n3x.levyra.domain.MAX_PLAYLIST_TRACK_SORTS, oversized.playlistTrackSorts.size)
+        assertFalse("p0" in oversized.playlistTrackSorts)
+        assertFalse("" in oversized.playlistTrackSorts)
+    }
+
+    @Test
+    fun languageChangesChartCountryAndPreservesContentCountry() {
+        val original = DesktopSettings(language = AppLanguage.ITALIAN, contentCountry = "IT")
+        assertEquals("IT", original.effectiveChartCountry)
+
+        val english = original.withLanguage(AppLanguage.ENGLISH).sanitized()
+        assertEquals("US", english.effectiveChartCountry)
+        assertEquals("IT", english.contentCountry)
+
+        val manual = english.copy(chartCountry = "de").sanitized()
+        assertEquals("DE", manual.effectiveChartCountry)
+        assertEquals(manual, manual.withLanguage(AppLanguage.ENGLISH))
+    }
+
+    @Test
     fun crossfadeIsSnappedToASupportedStep() {
         assertEquals(0, DesktopSettings.normalizeCrossfade(-500))
         assertEquals(0, DesktopSettings.normalizeCrossfade(500))
@@ -34,7 +84,7 @@ class DesktopSettingsTest {
 
     @Test
     fun languageCatalogMatchesAndroidSupportedLanguages() {
-        assertEquals(28, AppLanguage.entries.size)
+        assertEquals(47, AppLanguage.entries.size)
         assertEquals(
             setOf(
                 "en",
@@ -64,7 +114,8 @@ class DesktopSettingsTest {
                 "fil",
                 "he",
                 "fi",
-                "et"
+                "et", "pt-BR", "zh-Hant", "hu", "bg", "nb", "ca", "bn", "kk", "sr", "sq", "hr", "sk", "ms", "fa",
+                "ur", "ta", "te", "mr", "gu"
             ),
             AppLanguage.entries.map { it.tag }.toSet()
         )
@@ -75,12 +126,20 @@ class DesktopSettingsTest {
         assertEquals(AppLanguage.INDONESIAN, AppLanguage.fromTag("in-ID"))
         assertEquals(AppLanguage.FILIPINO, AppLanguage.fromTag("tl_PH"))
         assertEquals(AppLanguage.HEBREW, AppLanguage.fromTag("iw-IL"))
+        assertEquals(AppLanguage.BRAZILIAN_PORTUGUESE, AppLanguage.fromTag("pt_BR"))
+        assertEquals(AppLanguage.TRADITIONAL_CHINESE, AppLanguage.fromTag("zh-TW"))
+        assertEquals(AppLanguage.TRADITIONAL_CHINESE, AppLanguage.fromTag("zh-Hant"))
     }
 
     @Test
     fun rtlLanguagesAreExplicit() {
         assertTrue(AppLanguage.ARABIC.isRtl)
         assertTrue(AppLanguage.HEBREW.isRtl)
+        assertTrue(AppLanguage.PERSIAN.isRtl)
+        assertTrue(AppLanguage.fromTag("ur-PK").isRtl)
+        assertEquals("PK", AppLanguage.fromTag("ur-PK").defaultCountry)
+        assertEquals("IN", AppLanguage.fromTag("ta-IN").defaultCountry)
+        assertFalse(AppLanguage.TAMIL.isRtl)
         assertFalse(AppLanguage.ITALIAN.isRtl)
     }
 
@@ -132,6 +191,9 @@ class DesktopSettingsTest {
 
         assertTrue(settings.preloadNextTrack)
         assertTrue(settings.globalMediaKeys)
+        assertTrue(settings.customTitleBar)
+        assertFalse(settings.waveformSeekBar)
+        assertFalse(settings.preferLocalAudio)
         assertEquals(DesktopSettings.DEFAULT_SPEED, settings.playbackSpeed, 0.001f)
     }
 
@@ -143,5 +205,26 @@ class DesktopSettingsTest {
         ).sanitized()
 
         assertEquals("JP", settings.contentCountry)
+    }
+
+    @Test
+    fun termsAcceptanceDefaultsToUnacceptedForExistingSettingsJson() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertEquals(0, json.decodeFromString(DesktopSettings.serializer(), "{\"onboardingCompleted\":true}").termsAcceptedVersion)
+        assertEquals(1, json.decodeFromString(DesktopSettings.serializer(), "{\"termsAcceptedVersion\":1}").termsAcceptedVersion)
+        assertEquals(1, DesktopSettings(termsAcceptedVersion = 1).sanitized().termsAcceptedVersion)
+    }
+
+    @Test
+    fun listEntranceDefaultsToTodayAndUnknownStylesFallBack() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val legacy = json.decodeFromString(DesktopSettings.serializer(), "{}")
+        assertEquals("default", legacy.listEntrance)
+        assertFalse(legacy.listEntranceOnlyFirst)
+        val chosen = DesktopSettings(listEntrance = "from_right", listEntranceOnlyFirst = true)
+        val restored = json.decodeFromString(DesktopSettings.serializer(), json.encodeToString(DesktopSettings.serializer(), chosen))
+        assertEquals("from_right", restored.sanitized().listEntrance)
+        assertTrue(restored.listEntranceOnlyFirst)
+        assertEquals("default", DesktopSettings(listEntrance = "sparkle").sanitized().listEntrance)
     }
 }

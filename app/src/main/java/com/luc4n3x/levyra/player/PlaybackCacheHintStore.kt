@@ -45,7 +45,7 @@ internal fun isPlaybackCacheHintQualityCompatible(
     }
 }
 
-internal const val PLAYBACK_CACHE_HINT_CAPACITY = 32
+internal const val PLAYBACK_CACHE_HINT_CAPACITY = com.luc4n3x.levyra.domain.ADVANCED_QUEUE_PREFETCH_MAX * 2
 
 internal object PlaybackCacheHintStore {
     private const val PREFS_NAME = "levyra.playback.cache.hints"
@@ -99,6 +99,14 @@ internal object PlaybackCacheHintStore {
         val sourceVideoId = sourceVideoId(track)
         if (sourceVideoId.isBlank()) return null
         return synchronized(lock) { hints[sourceVideoId] }
+    }
+
+    fun forgetCacheKey(cacheKey: String) {
+        val cleanKey = cacheKey.trim()
+        if (cleanKey.isBlank()) return
+        synchronized(lock) {
+            if (hints.values.removeAll { it.cacheKey == cleanKey }) persistLocked()
+        }
     }
 
     suspend fun isCompatibleWithCurrentAudioQuality(hint: PlaybackCacheHint): Boolean {
@@ -168,6 +176,8 @@ internal fun playbackCacheOnlyUri(hint: PlaybackCacheHint): String =
         append("&mime=")
         append(encodePlaybackCacheComponent(hint.mimeType))
     }
+
+internal fun isPlaybackCacheOnlyUri(url: String?): Boolean = url != null && playbackCacheReadSpec(url) != null
 
 internal fun playbackCacheReadSpec(url: String): PlaybackCacheReadSpec? {
     if (!url.startsWith(PLAYBACK_CACHE_ONLY_PREFIX, ignoreCase = true)) return null

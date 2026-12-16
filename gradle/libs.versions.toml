@@ -1,8 +1,9 @@
 [versions]
-agp = "9.4.1"
-kotlin = "2.4.21"
-composeBom = "2026.09.00"
-material3Expressive = "1.5.0-beta02"
+zxingEmbedded = "4.3.0"
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+material3Expressive = "1.5.0"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
 fragment = "1.9.1"
@@ -12,32 +13,34 @@ carApp = "1.9.0-alpha03"
 mediaCompat = "1.8.0"
 cronet = "500.1.0"
 coroutines = "1.11.0"
-coil = "3.6.3"
+coil = "3.7.0"
 okhttp = "5.5.1"
 newpipe = "v1.0.0-levyra.10"
 desugar = "2.1.5"
 junit = "4.13.2"
-mockito = "5.24.0"
+mockito = "5.25.0"
 annotation = "1.11.0"
+webkit = "1.18.0"
 json = "20260814"
 room = "2.8.5"
 datastore = "1.3.0"
 work = "2.12.0"
-serialization = "1.12.0"
-ksp = "2.3.12"
+serialization = "1.13.0"
+ksp = "2.3.15"
 licensee = "1.14.1"
 timber = "5.0.1"
-chucker = "4.3.1"
+chucker = "4.4.0"
 leakcanary = "2.14"
 ruler = "2.0.0-beta-3"
 baselineProfile = "1.5.0"
 profileInstaller = "1.4.1"
 androidxTestExt = "1.3.0"
 androidxTestRunner = "1.7.0"
-uiautomator = "2.4.0"
-materialKolor = "6.0.0"
+uiautomator = "2.4.1"
+materialKolor = "6.1.0"
 
 [libraries]
+zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingEmbedded" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
@@ -55,6 +58,7 @@ androidx-compose-ui-text-googlefonts = { group = "androidx.compose.ui", name = "
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-decoder = { group = "androidx.media3", name = "media3-decoder", version.ref = "media3" }
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 androidx-media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }
 androidx-media3-exoplayer-dash = { group = "androidx.media3", name = "media3-exoplayer-dash", version.ref = "media3" }
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
@@ -70,6 +74,7 @@ androidx-media3-database = { group = "androidx.media3", name = "media3-database"
 androidx-media3-datasource = { group = "androidx.media3", name = "media3-datasource", version.ref = "media3" }
 androidx-media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }

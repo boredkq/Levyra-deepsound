@@ -39,6 +39,18 @@
         "source": "github",
         "repo": "hamen/material-3-skill"
       }
+    },
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
     }
   },
   "enabledPlugins": {
@@ -48,7 +60,9 @@
     "mattpocock-skills@claude-plugins-official": true,
     "android-reverse-engineering@android-reverse-engineering-skill": true,
     "kotlin-footguns@maxrave": true,
-    "material-3@material-3-skill": true
+    "material-3@material-3-skill": true,
+    "ponytail@ponytail": true,
+    "pstack@cursor-plugins": true
   },
   "permissions": {
     "allow": [

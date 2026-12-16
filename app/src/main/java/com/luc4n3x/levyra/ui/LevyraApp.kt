@@ -1,8 +1,21 @@
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package com.luc4n3x.levyra.ui
 
-
+import com.luc4n3x.levyra.ui.automix.AutoMixStudioHost
+import com.luc4n3x.levyra.ui.components.levyraUtilityColors
+import com.luc4n3x.levyra.ui.components.LevyraPastelAmber
+import com.luc4n3x.levyra.ui.components.LevyraPastelPeriwinkle
+import com.luc4n3x.levyra.ui.components.LevyraUtilitySeed
+import com.luc4n3x.levyra.ui.components.LevyraPastelRose
+import com.luc4n3x.levyra.ui.components.LevyraPastelLavender
+import com.luc4n3x.levyra.ui.components.LevyraUtilityStyleActive
+import com.luc4n3x.levyra.ui.components.LevyraUtilityBackdrop
+import com.luc4n3x.levyra.ui.components.LevyraUtilityHeader
+import com.luc4n3x.levyra.ui.media.albumUsesCenteredHero
+import com.luc4n3x.levyra.ui.media.AlbumArtworkWash
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.theme.*
+import com.luc4n3x.levyra.domain.playableTrackCount
 import com.luc4n3x.levyra.domain.exploreSamplesRequestIndex
 import com.luc4n3x.levyra.ui.theme.nocturneMiniSettings
 import com.luc4n3x.levyra.ui.theme.nocturneNavSettings
@@ -23,13 +36,21 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.graphics.shapes.RoundedPolygon
 import com.luc4n3x.levyra.ui.components.levyraCookieLandingShape
 import com.luc4n3x.levyra.ui.components.levyraGroupedGridShape
 import com.luc4n3x.levyra.ui.components.levyraGroupedListShape
+import com.luc4n3x.levyra.ui.components.LevyraGroupedOuterCorner
 import com.luc4n3x.levyra.ui.components.rememberLevyraAvatarPressShape
 import androidx.compose.foundation.text.BasicText
 import com.luc4n3x.levyra.ui.components.LevyraFilterPill
+import com.luc4n3x.levyra.ui.components.LevyraAdaptiveSectionHeader
+import com.luc4n3x.levyra.ui.components.LevyraFirstFitting
+import com.luc4n3x.levyra.ui.components.LevyraWrappingHeaderRow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.runtime.ReadOnlyComposable
+import com.luc4n3x.levyra.ui.components.LevyraWordSafeAutoSize
 import com.luc4n3x.levyra.ui.components.LevyraSectionAction
 import com.luc4n3x.levyra.ui.components.LevyraSectionHeader
 import com.luc4n3x.levyra.ui.components.LevyraSectionPlayAll
@@ -108,7 +129,8 @@ import com.luc4n3x.levyra.ui.album.AlbumNeutralPaletteEnd
 import com.luc4n3x.levyra.ui.album.AlbumNeutralPaletteStart
 import com.luc4n3x.levyra.ui.album.AlbumStageColors
 import com.luc4n3x.levyra.ui.album.albumContentGutter
-import com.luc4n3x.levyra.ui.album.albumStageColors
+import com.luc4n3x.levyra.ui.album.albumPageColors
+import com.luc4n3x.levyra.ui.album.coverFieldTone
 import com.luc4n3x.levyra.ui.components.LevyraCardCaption
 import com.luc4n3x.levyra.ui.components.LevyraDockProgress
 import com.luc4n3x.levyra.ui.components.LevyraRowText
@@ -117,14 +139,20 @@ import com.luc4n3x.levyra.ui.media.ImmersiveMediaActionRow
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaHero
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaPrimaryAction
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaQuietAction
+import com.luc4n3x.levyra.ui.media.CenteredAlbumDownloadAction
+import com.luc4n3x.levyra.ui.media.ImmersiveBackButton
 import com.luc4n3x.levyra.ui.media.ImmersiveTopBarButtonFill
 import com.luc4n3x.levyra.ui.media.ImmersiveTopBarButtonSize
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaTopBar
+import com.luc4n3x.levyra.ui.media.rememberImmersiveHeroScroll
 import com.luc4n3x.levyra.ui.media.animatedImmersiveMediaColors
 import com.luc4n3x.levyra.ui.media.immersiveHeroHeight
 import com.luc4n3x.levyra.ui.theme.LevyraOnAccent
 import com.luc4n3x.levyra.ui.lyrics.LYRICS_SHARE_MAX_LINES
-import com.luc4n3x.levyra.ui.lyrics.lyricsProviderDisplayName
+import com.luc4n3x.levyra.ui.lyrics.lyricsSourceDisplayName
+import com.luc4n3x.levyra.ui.lyrics.AddCustomLyricsButton
+import com.luc4n3x.levyra.ui.lyrics.CustomLyricsEditorSheet
+import com.luc4n3x.levyra.data.CUSTOM_LYRICS_PROVIDER
 import com.luc4n3x.levyra.ui.lyrics.lyricsShouldFollowActiveLine
 import com.luc4n3x.levyra.ui.lyrics.LyricsShareSheet
 import com.luc4n3x.levyra.ui.lyrics.LyricsShareSnapshot
@@ -276,6 +304,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -377,6 +406,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
@@ -429,12 +459,19 @@ import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.NetworkCell
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Crop
+import com.luc4n3x.levyra.data.ArtworkCropPolicy
+import com.luc4n3x.levyra.domain.ArtworkCropMode
+import com.luc4n3x.levyra.ui.i18n.VisualCraftText
+import com.luc4n3x.levyra.ui.i18n.visualCraftCopy
+import com.luc4n3x.levyra.ui.splash.startupAnimationSettingItem
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.SwipeVertical
 import androidx.compose.material.icons.rounded.TouchApp
@@ -443,6 +480,14 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Recommend
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Interests
+import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.LinearScale
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -506,6 +551,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import com.luc4n3x.levyra.ui.components.LocalLevyraSectionOverline
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -532,6 +578,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
+import com.luc4n3x.levyra.feature.audio.rememberLevyraAudioOutputState
+import com.luc4n3x.levyra.ui.player.MixChaptersEntry
+import com.luc4n3x.levyra.ui.player.MixChaptersSheet
+import com.luc4n3x.levyra.ui.smartaudio.LyricsPhraseSearchScreen
+import com.luc4n3x.levyra.ui.smartaudio.LyricsSearchEntry
+import com.luc4n3x.levyra.ui.smartaudio.NightListeningCard
+import com.luc4n3x.levyra.ui.smartaudio.SmartAudioEntryCard
+import com.luc4n3x.levyra.ui.smartaudio.SmartAudioProfilesScreen
+import com.luc4n3x.levyra.viewmodel.AutoEqCatalogUiState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -542,6 +597,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -651,6 +707,8 @@ import com.luc4n3x.levyra.domain.ArtistBiography
 import com.luc4n3x.levyra.domain.artistBiographyEditorial
 import com.luc4n3x.levyra.domain.ArtistProfile
 import com.luc4n3x.levyra.domain.ChartsCatalog
+import com.luc4n3x.levyra.data.apple.AppleCatalogItem
+import com.luc4n3x.levyra.data.apple.AppleCatalogItemKind
 import com.luc4n3x.levyra.domain.AlbumHit
 import com.luc4n3x.levyra.data.apple.AppleArtistPage
 import com.luc4n3x.levyra.data.apple.AppleArtistShelfStyle
@@ -661,6 +719,7 @@ import com.luc4n3x.levyra.domain.DownloadOwnership
 import com.luc4n3x.levyra.domain.DownloadedTrack
 import com.luc4n3x.levyra.domain.FollowedArtist
 import com.luc4n3x.levyra.domain.PlaylistHit
+import com.luc4n3x.levyra.domain.savedPlaylistKey
 import com.luc4n3x.levyra.domain.SearchFilter
 import com.luc4n3x.levyra.domain.SearchAlbumKind
 import com.luc4n3x.levyra.domain.SearchResults
@@ -672,6 +731,7 @@ import com.luc4n3x.levyra.domain.LevyraVisualPerformance
 import com.luc4n3x.levyra.domain.LevyraCanvasSource
 import com.luc4n3x.levyra.domain.LevyraContentLocales
 import com.luc4n3x.levyra.domain.LevyraLanguageCatalog
+import com.luc4n3x.levyra.domain.LevyraDownloadDestination
 import com.luc4n3x.levyra.domain.LevyraDownloadFolderMode
 import com.luc4n3x.levyra.domain.LevyraDownloadPreset
 import com.luc4n3x.levyra.domain.LevyraDownloadSettings
@@ -679,6 +739,10 @@ import com.luc4n3x.levyra.domain.LevyraSmartOfflineSettings
 import com.luc4n3x.levyra.domain.LevyraBackupFrequency
 import com.luc4n3x.levyra.domain.LevyraBackupSettings
 import com.luc4n3x.levyra.domain.LevyraVaultStatus
+import com.luc4n3x.levyra.domain.VaultSyncFileAction
+import com.luc4n3x.levyra.domain.VaultSyncFileState
+import com.luc4n3x.levyra.ui.settings.vaultSyncFileItems
+import com.luc4n3x.levyra.data.LevyraBackupManager
 import com.luc4n3x.levyra.data.levyraVaultFileName
 import com.luc4n3x.levyra.data.VaultPreview
 import com.luc4n3x.levyra.domain.LevyraFontPreset
@@ -717,6 +781,8 @@ import com.luc4n3x.levyra.domain.HomeCollectionSource
 import com.luc4n3x.levyra.domain.HomeSpotlightCandidate
 import com.luc4n3x.levyra.domain.HomeSpotlightKind
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.domain.containsAlbum
+import com.luc4n3x.levyra.ui.i18n.playlistAlbumCopy
 import com.luc4n3x.levyra.domain.YoutubeComment
 import com.luc4n3x.levyra.domain.YoutubeCommentsState
 import com.luc4n3x.levyra.domain.YoutubeEngagementState
@@ -728,11 +794,16 @@ import com.luc4n3x.levyra.feature.recognition.RecognitionState
 import com.luc4n3x.levyra.feature.search.buildPersonalizedSearchSnapshot
 import com.luc4n3x.levyra.feature.search.buildSearchPlaceholderCycle
 import com.luc4n3x.levyra.feature.search.buildSearchTasteHints
+import com.luc4n3x.levyra.feature.search.withPlayCountsFrom
 import com.luc4n3x.levyra.feature.search.rankPersonalizedSearchArtists
 import com.luc4n3x.levyra.ui.jam.LevyraJamOverlay
 import com.luc4n3x.levyra.ui.recognition.LevyraRecognitionOverlay
 import com.luc4n3x.levyra.ui.settings.NetworkSettingsPanel
+import com.luc4n3x.levyra.data.storypost.isStoryPost
+import com.luc4n3x.levyra.ui.storypost.StoryPostPlayer
 import com.luc4n3x.levyra.ui.settings.DeviceIntegrationSettingsPanel
+import com.luc4n3x.levyra.ui.settings.PreferLocalAudioSettingsPanel
+import com.luc4n3x.levyra.ui.settings.DOWNLOADS_ADVANCED_SEARCH_IDS
 import com.luc4n3x.levyra.ui.settings.SETTINGS_CATEGORY_AUDIO
 import com.luc4n3x.levyra.ui.settings.settingsCategoryTitle
 import com.luc4n3x.levyra.ui.settings.settingsSearchEntries
@@ -745,6 +816,11 @@ import com.luc4n3x.levyra.ui.components.LevyraArtistNameSpacing
 import com.luc4n3x.levyra.ui.components.LevyraArtistShelfItem
 import com.luc4n3x.levyra.ui.components.LevyraArtistShelfSpacing
 import com.luc4n3x.levyra.ui.components.LevyraTrackActionSheet
+import com.luc4n3x.levyra.ui.contentfilter.AiMusicFilterActions
+import com.luc4n3x.levyra.ui.contentfilter.aiMusicFilterSettingsItems
+import com.luc4n3x.levyra.ui.contentfilter.trackActions
+import com.luc4n3x.levyra.ui.i18n.aiMusicFilterCopy
+import com.luc4n3x.levyra.data.ContentFilterState
 import com.luc4n3x.levyra.ui.components.LevyraConnectedDefaults
 import com.luc4n3x.levyra.ui.components.LevyraConnectedPosition
 import com.luc4n3x.levyra.ui.components.LevyraConnectedStyle
@@ -790,12 +866,31 @@ import com.luc4n3x.levyra.ui.theme.LocalLevyraVisualCapabilities
 import com.luc4n3x.levyra.ui.theme.rememberLevyraVisualCapabilities
 import com.luc4n3x.levyra.ui.i18n.LevyraSpotifySkinStrings
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
+import com.luc4n3x.levyra.ui.i18n.rememberLevyraStrings
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 import com.luc4n3x.levyra.ui.theme.glassmorphism
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_ALBUMS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_CHART_MARKET
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_COLLECTIONS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_FORGOTTEN_FAVORITES
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_MORE_MUSIC
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_NEW_RELEASES
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_OFFLINE_DOWNLOADS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_OFFLINE_FAVORITES
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_OFFLINE_PLAYLISTS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_OFFLINE_RECENT
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_ORBIT
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_QUICK_PICKS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_RELEASE_RADAR
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_SIMILAR_ARTISTS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_TRENDING_ARTISTS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_VIDEOS
+import com.luc4n3x.levyra.ui.i18n.HOME_SUBTITLE_YOUR_MUSIC
+import com.luc4n3x.levyra.ui.i18n.defaultHomeSubtitle
 import com.luc4n3x.levyra.ui.i18n.appleArtistInfoCopy
 import com.luc4n3x.levyra.ui.i18n.searchDiscographyCopy
 import com.luc4n3x.levyra.ui.i18n.BulkLinkCaptureCopy
@@ -811,6 +906,7 @@ import com.luc4n3x.levyra.ui.i18n.freshDiscoveryCopy
 import com.luc4n3x.levyra.ui.i18n.advancedPrefetchMobileDataCopy
 import com.luc4n3x.levyra.ui.i18n.automationCopy
 import com.luc4n3x.levyra.ui.i18n.smartOfflineCopy
+import com.luc4n3x.levyra.ui.i18n.smartListeningCopy
 import com.luc4n3x.levyra.ui.i18n.formatLibraryBytes
 import com.luc4n3x.levyra.ui.i18n.localizedAudioPresetLabel
 import com.luc4n3x.levyra.ui.ambient.LevyraAmbientOverlay
@@ -827,6 +923,7 @@ import com.luc4n3x.levyra.viewmodel.HomeRenderSnapshot
 import com.luc4n3x.levyra.viewmodel.buildHomeRenderSnapshot
 import com.luc4n3x.levyra.viewmodel.HomeViewModel
 import com.luc4n3x.levyra.viewmodel.LevyraScreenViewModelFactory
+import com.luc4n3x.levyra.ui.discovery.dailyDiscoverySection
 import com.luc4n3x.levyra.ui.discovery.discoverySection
 import com.luc4n3x.levyra.ui.discovery.DiscoveryHomeHost
 import com.luc4n3x.levyra.ui.discovery.LocalHomeDiscovery
@@ -867,15 +964,12 @@ import com.luc4n3x.levyra.ui.player.PlayerMorphSlot
 import com.luc4n3x.levyra.ui.player.PlayerSwipeResult
 import com.luc4n3x.levyra.ui.player.PlayerVerticalResult
 import com.luc4n3x.levyra.ui.player.morphCornerRadius
-import com.luc4n3x.levyra.ui.player.playerBackgroundScale
 import com.luc4n3x.levyra.ui.player.playerChromeAlpha
 import com.luc4n3x.levyra.ui.player.playerExpansionFromDrag
 import com.luc4n3x.levyra.ui.player.playerAxisDragGestures
-import com.luc4n3x.levyra.ui.player.playerMorphActive
 import com.luc4n3x.levyra.ui.player.playerPredictiveBackExpansion
 import com.luc4n3x.levyra.ui.player.playerMorphAnchor
 import com.luc4n3x.levyra.ui.player.playerMorphContainer
-import com.luc4n3x.levyra.ui.player.playerMorphFraction
 import com.luc4n3x.levyra.ui.player.playerSeekDeltaMs
 import com.luc4n3x.levyra.ui.player.playerSurfaceAlpha
 import com.luc4n3x.levyra.ui.player.playerSwipeContentAlpha
@@ -892,6 +986,7 @@ import com.luc4n3x.levyra.ui.player.PlayerContainerShape
 import java.io.File
 import java.time.format.TextStyle as DayTextStyle
 import java.util.Locale
+import com.luc4n3x.levyra.data.lore.ArtistLoreRepository
 import kotlin.math.roundToInt
 import com.luc4n3x.levyra.ui.theme.LevyraTypeRhythm
 import com.luc4n3x.levyra.ui.theme.LevyraCardDesign
@@ -938,9 +1033,10 @@ private val HOME_DENSE_SHELF_MAX_WIDTH = 338.dp
 private val HOME_DENSE_SHELF_END_PADDING = 38.dp
 private val HOME_VIDEO_CARD_WIDTH_FRACTION = 0.84f
 private val HOME_VIDEO_CARD_MAX_WIDTH = 420.dp
+private val DEFAULT_HOME_VIDEO_CARD_MAX_WIDTH = 280.dp
 private val HOME_ALBUM_CARD_WIDTH = 154.dp
-private val HOME_ARTIST_CARD_WIDTH = 148.dp
-private val HOME_ARTIST_ARTWORK_SIZE = 140.dp
+private val DefaultHomeTrackThumbSize = 52.dp
+private const val DefaultGroupedRowAlpha = 0.5f
 private val LevyraTabBarHeight = 76.dp
 private val LevyraTabBarCompactHeight = 54.dp
 private val LevyraMiniPlayerHeight = 77.dp
@@ -983,13 +1079,23 @@ private fun HomeOfflineNotice(
     title: String,
     message: String,
     retryLabel: String,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onOpen: () -> Unit
 ) {
+    val openLabel = com.luc4n3x.levyra.ui.i18n.downloadProgressCopy(LocalLevyraStrings.current.code).openDownloads
     Surface(
         color = CinematicGlass.copy(alpha = 0.62f),
         border = BorderStroke(1.dp, LevyraCyan.copy(alpha = 0.20f)),
         shape = LevyraCardDesign.SurfaceShape,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(LevyraCardDesign.SurfaceShape)
+            .levyraPressable(
+                onClick = onOpen,
+                pressedScale = LevyraPressScale.Control,
+                role = Role.Button,
+                onClickLabel = openLabel
+            )
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
@@ -1042,6 +1148,12 @@ private fun HomeOfflineNotice(
                     fontWeight = FontWeight.Bold
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = LevyraMuted,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -1113,7 +1225,7 @@ private fun HomeOfflinePlaylistRow(
                     }
                     LevyraCardCaption(
                         title = playlist.name,
-                        subtitle = strings.formatTrackCount(playlist.size)
+                        subtitle = strings.formatTrackCount(playlist.playableTrackCount)
                     )
                 }
             }
@@ -1187,7 +1299,8 @@ internal fun rememberLevyraTabEntries(): List<LevyraTabEntry> {
             LevyraTabEntry(LevyraTab.Home, if (nocturne) Icons.Outlined.Home else Icons.Rounded.Home, Icons.Outlined.Home, strings.home),
             LevyraTabEntry(LevyraTab.Search, if (nocturne) Icons.Outlined.Search else Icons.Rounded.Search, Icons.Outlined.Search, strings.search),
             LevyraTabEntry(LevyraTab.Explore, if (nocturne) Icons.Outlined.Explore else Icons.Rounded.Explore, Icons.Outlined.Explore, strings.explore),
-            LevyraTabEntry(LevyraTab.Library, if (nocturne) Icons.Outlined.LibraryMusic else Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, strings.library)
+            LevyraTabEntry(LevyraTab.Library, if (nocturne) Icons.Outlined.LibraryMusic else Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, strings.library),
+            radioTabEntry(strings.code, nocturne)
         )
     }
 }
@@ -1374,18 +1487,24 @@ private fun HomeSectionHeader(
     subtitle: String? = null,
     onPlayAll: (() -> Unit)? = null,
     onShowAll: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    medallionKey: Int = HOME_MEDALLION_NONE
 ) {
     val displayTitle = remember(title) { cleanHomeSectionTitle(title) }
+    val medallion = homeSectionMedallion(medallionKey)
     LevyraSectionHeader(
         title = displayTitle,
         subtitle = subtitle,
-        modifier = modifier
+        modifier = modifier,
+        leadingIcon = medallion?.icon,
+        leadingSeed = medallion?.seed ?: com.luc4n3x.levyra.ui.components.LevyraUtilitySeed
     ) {
         onShowAll?.let { action -> LevyraSectionShowAll(onClick = action) }
         onPlayAll?.let { action -> LevyraSectionPlayAll(onClick = action) }
     }
 }
+
+private const val CHART_TITLE_MARQUEE_DELAY = 3000
 
 @Composable
 private fun ChartMarketHeader(
@@ -1395,33 +1514,43 @@ private fun ChartMarketHeader(
     onPlayAll: (() -> Unit)?
 ) {
     val strings = LocalLevyraStrings.current
-    Row(
+    val subtitle = defaultHomeSubtitle(HOME_SUBTITLE_CHART_MARKET, "")
+    LevyraAdaptiveSectionHeader(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        title = { Row(verticalAlignment = Alignment.CenterVertically) {
+            homeSectionMedallion(HOME_SUBTITLE_CHART_MARKET)?.let { medallion ->
+                HomeSectionMedallionBadge(medallion)
+                Spacer(modifier = Modifier.width(14.dp))
+            }
+            Column(
+            modifier = Modifier
+                .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget)
+                .levyraPressable(
+                    onClick = onChangeMarket,
+                    pressedScale = LevyraPressScale.Control,
+                    role = Role.Button,
+                    onClickLabel = strings.chartMarketChange
+                ),
+            verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.CaptionLineGap, Alignment.CenterVertically)
+        ) {
+            if (LevyraIsDefaultSkin) subtitle?.let { com.luc4n3x.levyra.ui.components.LevyraSectionOverline(it) }
             Row(
-                modifier = Modifier
-                    .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget)
-                    .levyraPressable(
-                        onClick = onChangeMarket,
-                        pressedScale = LevyraPressScale.Control,
-                        role = Role.Button,
-                        onClickLabel = strings.chartMarketChange
-                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val configuration = LocalConfiguration.current
+                var titleOverflows by remember(title, configuration.screenWidthDp, configuration.fontScale) { mutableStateOf(false) }
+                val titleMarquee = titleOverflows && LocalAnimationsEnabled.current
                 Text(
                     text = title,
                     color = LevyraText,
                     style = LevyraType.sectionTitle,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    maxLines = if (titleMarquee) 1 else 2,
+                    overflow = if (titleMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    onTextLayout = { layout -> if (!titleMarquee && layout.hasVisualOverflow) titleOverflows = true },
+                    modifier = Modifier.weight(1f, fill = false).levyraMarquee(titleMarquee, CHART_TITLE_MARQUEE_DELAY)
                 )
                 Box(
                     modifier = Modifier
@@ -1446,11 +1575,10 @@ private fun ChartMarketHeader(
                     }
                 }
             }
-        }
-        onPlayAll?.let { action ->
-            LevyraSectionPlayAll(onClick = action)
-        }
-    }
+            if (!LevyraIsDefaultSkin) subtitle?.let { Text(it, color = LevyraMuted, style = LevyraType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        } } },
+        action = if (onPlayAll != null) { { LevyraSectionPlayAll(onClick = onPlayAll) } } else null
+    )
 }
 
 @Composable
@@ -1526,7 +1654,7 @@ internal fun CoverImage(
     }
     var modelIndex by remember(models) { mutableStateOf(0) }
     val model = models.getOrNull(modelIndex)
-    val crossfadeMs = if (LocalAnimationsEnabled.current && highRes && model !is File) 120 else 0
+    val crossfadeMs = if (LocalAnimationsEnabled.current && model !is File) 180 else 0
     var artworkLoaded by remember(track.id, highRes, model) { mutableStateOf(false) }
     var artworkSucceeded by remember(track.id, highRes, model) { mutableStateOf(false) }
     LaunchedEffect(artworkSucceeded, crossfadeMs) {
@@ -1556,15 +1684,9 @@ internal fun CoverImage(
             if (model == null) LevyraArtworkStartupMetrics.recordArtworkLoading(artworkKey)
         }
     }
-    val background = remember(track.accentStart, track.accentEnd) {
-        Brush.linearGradient(listOf(Color(track.accentStart), Color(track.accentEnd)))
-    }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (!artworkLoaded) {
-            InstantArtworkPlaceholder(
-                track = track,
-                modifier = Modifier.fillMaxSize().background(background)
-            )
+            InstantArtworkPlaceholder(modifier = Modifier.fillMaxSize())
         }
         if (model != null) {
             val request = remember(context, model, crossfadeMs) {
@@ -1598,45 +1720,22 @@ internal fun CoverImage(
 }
 
 @Composable
-internal fun InstantArtworkPlaceholder(track: Track, modifier: Modifier) {
-    val initials = remember(track.title, track.artist) {
-        listOf(track.title, track.artist)
-            .mapNotNull { value -> value.trim().firstOrNull()?.uppercaseChar()?.toString() }
-            .take(2)
-            .joinToString("")
-            .ifBlank { "♪" }
-    }
-    Box(
-        modifier = modifier
-            .background(
-                Brush.radialGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.22f),
-                        Color(track.accentStart).copy(alpha = 0.46f),
-                        Color(track.accentEnd).copy(alpha = 0.64f)
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initials,
-            color = LevyraText.copy(alpha = 0.88f),
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-            overflow = TextOverflow.Clip
+internal fun InstantArtworkPlaceholder(modifier: Modifier) {
+    Box(modifier = modifier.background(LevyraPanel), contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = LevyraMuted.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxSize(ArtworkPlaceholderGlyphFraction)
         )
     }
 }
+
+private const val ArtworkPlaceholderGlyphFraction = 0.22f
+
 @Composable
 internal fun EmptyCover(modifier: Modifier) {
-    Box(
-        modifier = modifier.background(Brush.linearGradient(listOf(LevyraCyan.copy(alpha = 0.72f), LevyraViolet.copy(alpha = 0.72f)))),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Rounded.MusicNote, null, tint = LevyraBlack, modifier = Modifier.size(30.dp))
-    }
+    InstantArtworkPlaceholder(modifier = modifier)
 }
 
 @Composable
@@ -1673,7 +1772,7 @@ private fun HomeNowPlayingScrim(
 }
 
 @Composable
-private fun HomeTrackRow(
+internal fun HomeTrackRow(
     track: Track,
     isCurrent: Boolean,
     isPlaying: Boolean,
@@ -1696,7 +1795,7 @@ private fun HomeTrackRow(
         leadingContent?.invoke()
         Box(
             modifier = Modifier
-                .size(LevyraHomeDesign.TrackThumbSize)
+                .size(if (LevyraIsDefaultSkin) DefaultHomeTrackThumbSize else LevyraHomeDesign.TrackThumbSize)
                 .clip(LevyraHomeDesign.ThumbShape)
                 .background(LevyraPanel),
             contentAlignment = Alignment.Center
@@ -1719,8 +1818,7 @@ private fun HomeTrackRow(
             titleColor = if (isCurrent) LevyraCyan else LevyraText,
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 12.dp, end = 8.dp)
-        )
+                .padding(start = 12.dp, end = 8.dp), explicit = track.explicit)
         when {
             trailingContent != null -> trailingContent()
             onActions != null -> {
@@ -1776,8 +1874,8 @@ private fun HomeArtworkCard(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = if (isCurrent) LevyraCyan else LevyraText,
                 fontSize = LevyraHomeDesign.CardTitleSize,
                 lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.CardTitleSize),
@@ -1808,7 +1906,9 @@ private fun HomeTrackColumnsShelf(
     isResolving: Boolean,
     onPlay: (Track) -> Unit,
     onPlayAll: (() -> Unit)? = null,
-    onTrackActions: ((Track) -> Unit)? = null
+    onTrackActions: ((Track) -> Unit)? = null,
+    subtitle: String? = null,
+    medallionKey: Int = HOME_MEDALLION_NONE
 ) {
     if (tracks.isEmpty()) return
     val distinctTracks = remember(tracks) {
@@ -1828,17 +1928,25 @@ private fun HomeTrackColumnsShelf(
     }
 
     val lazyListState = rememberLazyListState()
+    val railMotion = defaultRailMotionEnabled()
 
     Column(verticalArrangement = Arrangement.spacedBy(homeHeaderContentGap())) {
         HomeSectionInset {
             HomeSectionHeader(
                 title = title,
-                onPlayAll = onPlayAll
+                subtitle = subtitle,
+                onPlayAll = onPlayAll,
+                medallionKey = medallionKey
             )
+        }
+        if (LevyraIsDefaultSkin) {
+            DefaultQuickPickCards(distinctTracks, currentId, isPlaying, isResolving, onPlay, onTrackActions)
+            return@Column
         }
         LazyRow(
             state = lazyListState,
             modifier = Modifier.fillMaxWidth(),
+            flingBehavior = if (LevyraIsDefaultSkin) androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(lazyListState) else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior(),
             horizontalArrangement = Arrangement.spacedBy(LevyraHomeDesign.TrackColumnGap),
             contentPadding = PaddingValues(
                 start = LevyraHomeDesign.HorizontalInset,
@@ -1851,9 +1959,10 @@ private fun HomeTrackColumnsShelf(
                     col.joinToString(prefix = "track-col-$columnIndex-", separator = "|") { it.id.ifBlank { it.title } }
                 },
                 contentType = { _, _ -> "home-track-column" }
-            ) { _, col ->
+            ) { columnIndex, col ->
+                val columnKey = col.joinToString(prefix = "track-col-$columnIndex-", separator = "|") { it.id.ifBlank { it.title } }
                 Column(
-                    modifier = Modifier.width(columnWidth),
+                    modifier = Modifier.defaultRailItemMotion(railMotion, lazyListState, columnKey).width(columnWidth),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     col.forEachIndexed { rowIndex, track ->
@@ -1861,9 +1970,7 @@ private fun HomeTrackColumnsShelf(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(levyraGroupedListShape(rowIndex, col.size))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .homeGroupedRowSurface(rowIndex, col.size, PaddingValues(horizontal = 8.dp, vertical = 2.dp), highlighted = isCurrent)
                         ) {
                             HomeTrackRow(
                                 track = track,
@@ -1880,6 +1987,19 @@ private fun HomeTrackColumnsShelf(
         }
     }
 }
+
+@Composable
+private fun Modifier.homeGroupedRowSurface(index: Int, count: Int, padding: PaddingValues, highlighted: Boolean = false): Modifier =
+    if (LevyraIsDefaultSkin) {
+        val scheme = MaterialTheme.colorScheme
+        clip(if (highlighted) RoundedCornerShape(LevyraGroupedOuterCorner) else levyraGroupedListShape(index, count))
+            .background(if (highlighted) scheme.secondaryContainer else scheme.surfaceContainerHigh.copy(alpha = DefaultGroupedRowAlpha))
+            .padding(padding)
+    } else {
+        clip(levyraGroupedListShape(index, count))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
+            .padding(padding)
+    }
 
 @Composable
 internal fun EmptyState(text: String) {
@@ -1947,22 +2067,31 @@ fun LevyraApp(
     val screenViewModelFactory = remember(viewModel, youtubeMusicViewModel) {
         LevyraScreenViewModelFactory(viewModel, youtubeMusicViewModel.homeSource)
     }
+    val libraryViewModel: LibraryViewModel = composeViewModel(key = "levyra-library", factory = screenViewModelFactory)
+    val savedPlaylists by viewModel.savedPlaylists.collectAsStateWithLifecycle()
     val youtubeMusicState by youtubeMusicViewModel.state.collectAsStateWithLifecycle()
     var showYoutubeMusic by rememberSaveable { mutableStateOf(false) }
     var showYandexMusic by rememberSaveable { mutableStateOf(false) }
     var showSoundCloud by rememberSaveable { mutableStateOf(false) }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val musicRegionId by viewModel.musicRegionId.collectAsStateWithLifecycle()
+    val homeComposition by viewModel.homeComposition.collectAsStateWithLifecycle()
+    val preferredAudioLanguage by viewModel.preferredAudioLanguage.collectAsStateWithLifecycle()
     val miniPlayerStudio by viewModel.miniPlayerStudio.collectAsStateWithLifecycle()
     val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
     val navigationStudio by viewModel.navigationStudio.collectAsStateWithLifecycle()
-    LaunchedEffect(youtubeMusicState.active?.id, state.languageCode) {
-        youtubeMusicViewModel.loadHome(state.languageCode)
+    val localModeEnabled by viewModel.localModeEnabled.collectAsStateWithLifecycle()
+    LevyraKeepScreenOnEffect(viewModel.state)
+    com.luc4n3x.levyra.ui.smartmusic.AdaptiveListeningAutostart(state.audioSettings)
+    LaunchedEffect(youtubeMusicState.active?.id, state.languageCode, localModeEnabled) {
+        if (!localModeEnabled) youtubeMusicViewModel.loadHome(state.languageCode)
     }
-    LaunchedEffect(state.isDeviceOffline) {
-        if (!state.isDeviceOffline) youtubeMusicViewModel.onNetworkRestored(state.languageCode)
+    LaunchedEffect(state.isDeviceOffline, localModeEnabled) {
+        if (!localModeEnabled && !state.isDeviceOffline) youtubeMusicViewModel.onNetworkRestored(state.languageCode)
     }
-    val currentStrings = LevyraStrings.forCode(state.languageCode)
+    val currentStrings = rememberLevyraStrings(state.languageCode) ?: return
+    val jamQrScanner = com.luc4n3x.levyra.ui.jam.rememberJamQrScanAction(state.jam, currentStrings, viewModel::openJam, viewModel::joinJam)
     val layoutDirection = if (LevyraLanguageCatalog.isRtl(currentStrings.code)) LayoutDirection.Rtl else LayoutDirection.Ltr
     LaunchedEffect(state.isVideoMode, state.isPlaying) {
         val currentPipState = LevyraPipBridge.current()
@@ -1977,20 +2106,34 @@ fun LevyraApp(
         return
     }
     val toastContext = LocalContext.current
+    com.luc4n3x.levyra.diagnostics.DiagnosticContextEffect(state)
     val downloadLocationScope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         viewModel.integrationAuthorizationUrls.collect { url ->
             openExternalUrl(toastContext, url, currentStrings)
         }
     }
+    LaunchedEffect(state.lastFmAuthorizationPending, localModeEnabled) {
+        if (!localModeEnabled && state.lastFmAuthorizationPending) viewModel.completeLastFmAuthorization()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (localModeEnabled) {
+            viewModel.refreshLocalLibraryAccess()
+        } else {
+            if (state.lastFmAuthorizationPending) viewModel.completeLastFmAuthorization()
+            viewModel.playlistSync.onForeground()
+        }
+    }
     val activity = toastContext as? Activity
     var showLanguageRestartDialog by remember { mutableStateOf(false) }
     var showPlaybackDiagnostics by remember { mutableStateOf(false) }
     var showDownloadsFolder by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) { viewModel.downloadsFolderRequests.collect { showDownloadsFolder = true } }
     var musicExperience by rememberSaveable { mutableStateOf<String?>(null) }
     var liveRadioOpen by rememberSaveable { mutableStateOf(false) }
     var discoveryOpen by rememberSaveable { mutableStateOf(false) }
     var trackActionTarget by remember { mutableStateOf<Track?>(null) }
+    var collectionQuickTarget by remember { mutableStateOf<CollectionQuickTarget?>(null) }
     var queueRemovalTarget by remember { mutableStateOf<QueueRemovalTarget?>(null) }
     var trackActionPlaylistTarget by remember { mutableStateOf<Track?>(null) }
     val profilePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -2027,6 +2170,12 @@ fun LevyraApp(
     val backupLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::setBackupLocation)
     }
+    val createSyncFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        uri?.let(viewModel::createVaultSyncFile)
+    }
+    val openSyncFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::useExistingVaultSyncFile)
+    }
     val downloadLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             downloadLocationScope.launch {
@@ -2052,8 +2201,8 @@ fun LevyraApp(
     val overlayExit = LevyraMotion.overlayExit(state.animationsEnabled)
     val panelEnter = LevyraMotion.panelEnter(state.animationsEnabled)
     val panelExit = LevyraMotion.panelExit(state.animationsEnabled)
-    val pageEnter = LevyraMotion.pageEnter(state.animationsEnabled)
-    val pageExit = LevyraMotion.pageExit(state.animationsEnabled)
+    val pageEnter = LevyraMotion.pageEnter(state.animationsEnabled, layoutDirection == LayoutDirection.Rtl)
+    val pageExit = LevyraMotion.pageExit(state.animationsEnabled, layoutDirection == LayoutDirection.Rtl)
     val detailUnderPlayer = state.selectedTab == LevyraTab.Player
     val detailEnter = if (detailUnderPlayer) EnterTransition.None else pageEnter
     val miniEnter = if (state.animationsEnabled) {
@@ -2070,6 +2219,8 @@ fun LevyraApp(
         selected = state.interfaceSettings.visualPerformance,
         animationsEnabled = state.animationsEnabled
     )
+    val artworkCrop = state.interfaceSettings.artworkCrop
+    SideEffect { ArtworkCropPolicy.mode = artworkCrop }
     val accentTrack = state.currentTrack ?: state.tracks.firstOrNull()
     when (state.interfaceSettings.skin) {
         LevyraSkin.Prism -> PrismThemeEffect(state.interfaceSettings)
@@ -2077,6 +2228,9 @@ fun LevyraApp(
         LevyraSkin.Ivory -> IvoryThemeEffect(state.interfaceSettings)
         LevyraSkin.AppleMusicStyle -> AppleMusicThemeEffect()
         LevyraSkin.YouTubeMusicStyle -> YouTubeMusicThemeEffect()
+        LevyraSkin.QobuzStyle -> QobuzThemeEffect()
+        LevyraSkin.Atelier -> AtelierThemeEffect(state.currentTrack)
+        LevyraSkin.Mono -> MonoThemeEffect()
         else -> Unit
     }
     val pureBlack = state.interfaceSettings.pureBlack
@@ -2090,7 +2244,7 @@ fun LevyraApp(
         pureBlack,
         customThemes
     ) {
-        if (state.interfaceSettings.skin == LevyraSkin.Prism || state.interfaceSettings.skin == LevyraSkin.Torque || state.interfaceSettings.skin == LevyraSkin.Ivory || state.interfaceSettings.skin == LevyraSkin.AppleMusicStyle || state.interfaceSettings.skin == LevyraSkin.YouTubeMusicStyle) return@LaunchedEffect
+        if (state.interfaceSettings.skin == LevyraSkin.Prism || state.interfaceSettings.skin == LevyraSkin.Torque || state.interfaceSettings.skin == LevyraSkin.Ivory || state.interfaceSettings.skin == LevyraSkin.AppleMusicStyle || state.interfaceSettings.skin == LevyraSkin.YouTubeMusicStyle || state.interfaceSettings.skin == LevyraSkin.QobuzStyle || state.interfaceSettings.skin == LevyraSkin.Atelier || state.interfaceSettings.skin == LevyraSkin.Mono) return@LaunchedEffect
         LevyraThemeController.apply(
             state.themePreset,
             accentTrack?.accentStart,
@@ -2107,7 +2261,7 @@ fun LevyraApp(
         val nocturne = state.interfaceSettings.skin == LevyraSkin.Nocturne78
         val base = when (state.interfaceSettings.skin) {
             LevyraSkin.Nocturne78 -> Nocturne78Palette
-            LevyraSkin.Prism, LevyraSkin.Torque, LevyraSkin.Ivory, LevyraSkin.AppleMusicStyle, LevyraSkin.YouTubeMusicStyle -> LevyraActivePalette
+            LevyraSkin.Prism, LevyraSkin.Torque, LevyraSkin.Ivory, LevyraSkin.AppleMusicStyle, LevyraSkin.YouTubeMusicStyle, LevyraSkin.QobuzStyle, LevyraSkin.Atelier, LevyraSkin.Mono -> LevyraActivePalette
             LevyraSkin.SpotifyStyle -> spotifyPalette()
             LevyraSkin.Default -> LevyraThemes.byId(state.themePreset)
         }
@@ -2184,6 +2338,7 @@ fun LevyraApp(
             LevyraLaunchActions.pendingSharedMedia.value = null
         }
     }
+    com.luc4n3x.levyra.ui.player.RelayGlobalHost(viewModel, currentStrings)
     LaunchedEffect(state.offlineExportMessage) {
         state.offlineExportMessage?.let { message ->
             Toast.makeText(toastContext, message, Toast.LENGTH_LONG).show()
@@ -2264,24 +2419,31 @@ fun LevyraApp(
             rewind = { musicExperience = "rewind" }, health = { musicExperience = "health" }
         ),
         LocalAnimationsEnabled provides state.animationsEnabled,
+        LocalListEntrance provides ListEntrance(state.interfaceSettings.listEntrance, state.interfaceSettings.listEntranceOnlyFirst),
+        com.luc4n3x.levyra.ui.lyrics.LocalLyricsCustomFontFamily provides
+            com.luc4n3x.levyra.ui.lyrics.rememberLyricsFontFamily(state.lyricsStudioSettings.customFontId),
         LocalLivePlaybackPosition provides livePlaybackPosition,
         LocalTrackSelectionChromeHeight provides selectionChromeHeight,
         LocalLevyraVisualCapabilities provides visualCapabilities,
         LocalLevyraStrings provides currentStrings,
+        LocalCollectionQuickActions provides remember { CollectionQuickActions { collectionQuickTarget = it } },
         LocalLevyraHaptics provides rememberLevyraHaptics(state.interfaceSettings.hapticFeedback),
         LocalLayoutDirection provides layoutDirection,
         LocalNocturneNavigationHeight provides remember { mutableStateOf(64.dp) },
         LocalNavDockExtraClearance provides if (LevyraSkinManagesLayout) 0.dp else rememberNavDockExtraClearance(navigationStudio.settings.style, navigationStudio.settings.activeTuning()),
-        LocalNavArtworkSeed provides navArtworkSeed
+        LocalNavArtworkSeed provides navArtworkSeed,
+        com.luc4n3x.levyra.ui.localmode.LocalLevyraLocalMode provides localModeEnabled,
+        com.luc4n3x.levyra.ui.localmode.LocalLevyraLocalModeToggle provides viewModel::setLocalModeEnabled
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             DownloadQualityPickerHost(viewModel)
+            com.luc4n3x.levyra.ui.download.BatchDownloadCancelHost(viewModel)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(LevyraBlack)
             ) {
-            val dockState = rememberLevyraDockState(enabled = state.interfaceSettings.effectiveDockScrollEffect() != DockScrollEffect.Off)
+            val dockState = rememberLevyraDockState(enabled = state.interfaceSettings.effectiveDockScrollEffect(skinNavigationSettings(navigationStudio.settings).style) != DockScrollEffect.Off)
             val glassBlurAllowed = rememberGlassBlurAllowed()
             val dockGlass = rememberGlassBackdropState(
                 enabled = !LevyraSkinManagesLayout && state.interfaceSettings.liquidGlassEnabled &&
@@ -2313,6 +2475,13 @@ fun LevyraApp(
                 if (backgroundTab != LevyraTab.Explore) liveRadioOpen = false
                 if (backgroundTab != LevyraTab.Home) discoveryOpen = false
             }
+            LaunchedEffect(MonoExploreBridge.discoverRequested, backgroundTab) {
+                if (!MonoExploreBridge.discoverRequested) return@LaunchedEffect
+                if (backgroundTab != LevyraTab.Home) viewModel.selectTab(LevyraTab.Home) else {
+                    discoveryOpen = true
+                    MonoExploreBridge.discoverRequested = false
+                }
+            }
             LaunchedEffect(state.selectedTab, state.animationsEnabled) {
                 val target = if (state.selectedTab == LevyraTab.Player) 1f else 0f
                 if (playerExpansion.value == target) return@LaunchedEffect
@@ -2325,9 +2494,9 @@ fun LevyraApp(
                     playerExpansion.animateTo(
                         target,
                         if (target > playerExpansion.value) {
-                            LevyraPlayerDesign.expandSpring()
+                            playerStageSpec(playerExpansion.value, opening = true)
                         } else {
-                            LevyraPlayerDesign.collapseSpring()
+                            playerStageSpec(playerExpansion.value, opening = false)
                         }
                     )
                 } else {
@@ -2338,14 +2507,19 @@ fun LevyraApp(
             val chromeVisible by remember { derivedStateOf { playerExpansion.value < 1f } }
             val playerVisible by remember { derivedStateOf { playerExpansion.value > 0f } }
             HideSystemBars(state.interfaceSettings.immersive.hiddenBars(fullPlayerVisible = !chromeVisible && !rootOverlayOpen))
-            val morphAllowed = state.animationsEnabled && !state.isVideoMode
-            val artworkMorphActive by remember(morphAllowed) {
-                derivedStateOf {
-                    morphAllowed &&
-                        morphAnchors.miniBounds != null &&
-                        morphAnchors.targetBounds != null &&
-                        playerMorphActive(playerExpansion.value)
+            val atelierContext = LocalContext.current
+            val atelierWindowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+            LaunchedEffect(LevyraIsAtelier, atelierWindowWidth) {
+                if (LevyraIsAtelier) {
+                    com.luc4n3x.levyra.ui.player.prewarmAtelierDeck(atelierContext, atelierWindowWidth)
+                } else {
+                    com.luc4n3x.levyra.ui.player.AtelierDeckAssetCache.clear()
                 }
+            }
+            DisposableEffect(morphAnchors) {
+                com.luc4n3x.levyra.ui.atelier.AtelierStage.expansion = { playerExpansion.value }
+                com.luc4n3x.levyra.ui.atelier.AtelierStage.miniRect = { morphAnchors.miniBounds }
+                onDispose { com.luc4n3x.levyra.ui.atelier.AtelierStage.reset() }
             }
             val onExpansionDragStart: () -> Unit = {
                 expansionDragStart = playerExpansion.value
@@ -2367,29 +2541,38 @@ fun LevyraApp(
                     }
                 }
             }
+            var playerCollapseCommitted by remember { mutableStateOf(false) }
+            LaunchedEffect(state.selectedTab) {
+                if (state.selectedTab != LevyraTab.Player) playerCollapseCommitted = false
+            }
             val settleExpansion: (Float, Boolean) -> Unit = { velocity, wasExpanded ->
                 expansionDragGeneration += 1
+                playerCollapseCommitted = false
                 val target = resolvePlayerExpansionTarget(playerExpansion.value, velocity, wasExpanded)
+                val travelPx = morphAnchors.miniCardBounds?.top?.takeIf { it > 1f } ?: expansionTravelPx
+                val releaseVelocity = if (travelPx > 0f && velocity.isFinite()) -velocity / travelPx else 0f
                 expansionScope.launch {
                     if (target >= 1f) {
                         if (state.selectedTab != LevyraTab.Player) viewModel.selectTab(LevyraTab.Player)
-                        playerExpansion.animateTo(1f, LevyraPlayerDesign.expandSpring())
+                        playerExpansion.animateTo(1f, playerStageSpec(playerExpansion.value, opening = true, velocity = releaseVelocity))
                     } else {
                         viewModel.revealPlayerReturnDetail()
-                        playerExpansion.animateTo(0f, LevyraPlayerDesign.collapseSpring())
+                        playerExpansion.animateTo(0f, playerStageSpec(playerExpansion.value, opening = false, velocity = releaseVelocity))
                         if (state.selectedTab == LevyraTab.Player) viewModel.selectTab(backgroundTab)
                     }
                 }
             }
             val yourSoundAccent = rememberNowPlayingAccent(state.currentTrack, LevyraCyan)
             val collapsePlayer: () -> Unit = {
+                playerCollapseCommitted = true
                 viewModel.revealPlayerReturnDetail()
                 expansionScope.launch {
                     if (state.animationsEnabled) {
-                        playerExpansion.animateTo(0f, LevyraPlayerDesign.collapseSpring())
+                        playerExpansion.animateTo(0f, playerStageSpec(playerExpansion.value, opening = false))
                     } else {
                         playerExpansion.snapTo(0f)
                     }
+                    playerCollapseCommitted = false
                     if (state.selectedTab == LevyraTab.Player) viewModel.selectTab(backgroundTab)
                 }
             }
@@ -2422,16 +2605,20 @@ fun LevyraApp(
                             playerPredictiveBackExpansion(startExpansion, backEvent.progress)
                         )
                     }
-                    viewModel.revealPlayerReturnDetail()
-                    playerExpansion.animateTo(0f, LevyraPlayerDesign.collapseSpring())
-                    if (state.selectedTab == LevyraTab.Player) viewModel.selectTab(backgroundTab)
                 } catch (cancelled: CancellationException) {
-                    playerExpansion.animateTo(
-                        startExpansion,
-                        LevyraPlayerDesign.expandSpring()
-                    )
+                    if (playerCollapseCommitted && startExpansion < PlayerExpansionExpanded) {
+                        collapsePlayer()
+                    } else {
+                        expansionScope.launch {
+                            playerExpansion.animateTo(
+                                startExpansion,
+                                playerStageSpec(playerExpansion.value, opening = true)
+                            )
+                        }
+                    }
                     throw cancelled
                 }
+                collapsePlayer()
             }
 
             LaunchedEffect(backgroundTab) { dockState.expand() }
@@ -2450,29 +2637,57 @@ fun LevyraApp(
                 accent = yourSoundAccent
             )
             val homeSaveableState = rememberSaveableStateHolder()
-            AnimatedContent(
+            val dockHidden = state.showSettings || state.interfaceSettings.floatingNav.let { it.enabled && it.hideBottomBar }
+            val dockMiniMergeable = state.interfaceSettings.dockMorphActive(skinNavigationSettings(navigationStudio.settings).style) &&
+                skinNavigationSettings(navigationStudio.settings).style.supportsDockMorph &&
+                !dockSideBySide && !dockHidden
+            val dockMiniMerged = remember(dockState, dockMiniMergeable) {
+                { dockMiniMergeable && dockState.compact }
+            }
+            CompositionLocalProvider(LocalDockMiniMerged provides dockMiniMerged) {
+            val pushDepth = rememberPushDepth(
+                open = state.showAlbum || state.showArtist || state.openPlaylist != null || state.playlistHitPreview != null,
+                animated = state.animationsEnabled
+            )
+            if (!state.showOnboarding) AnimatedContent(
                 targetState = backgroundTab,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val depth = playerBackgroundScale(expansionProvider())
-                        scaleX = depth
-                        scaleY = depth
-                    },
+                    .playerRecedeLayer(expansionProvider, pushDepth),
                 transitionSpec = {
                     val forward = targetState.ordinal >= initialState.ordinal
                     val rtl = layoutDirection == LayoutDirection.Rtl
-                    LevyraMotion.tabSwap(state.animationsEnabled, if (forward != rtl) 1 else -1)
+                    if (state.animationsEnabled && CardTransformOrigins.prefersQuietTabSwap()) {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    } else {
+                        LevyraMotion.tabSwap(state.animationsEnabled, if (forward != rtl) 1 else -1)
+                    }
                 },
                 label = "levyra-page-transition"
             ) { tab ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(with(LevyraMotion) { tabFade(state.animationsEnabled) })
                         .windowInsetsPadding(LevyraHorizontalSafeInsets)
                 ) {
-                    when (tab) {
+                    val effectiveTab = com.luc4n3x.levyra.data.locallibrary.coerceTabForLocalMode(tab, localModeEnabled)
+                    when (effectiveTab) {
                         LevyraTab.Home -> {
+                            if (localModeEnabled) {
+                                com.luc4n3x.levyra.ui.localmode.LocalModeHomeScreen(
+                                    viewModel = libraryViewModel,
+                                    bottomPadding = tabBarBottomContentInset(
+                                        miniPlayerVisible = state.currentTrack != null,
+                                        animationsEnabled = state.animationsEnabled
+                                    ),
+                                    backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Home,
+                                    onTrackActions = { track ->
+                                        queueRemovalTarget = null
+                                        trackActionTarget = track
+                                    }
+                                )
+                            } else {
                             val homeViewModel: HomeViewModel = composeViewModel(key = "levyra-home", factory = screenViewModelFactory)
                             val renderSnapshot by homeViewModel.renderState.collectAsStateWithLifecycle()
                             homeSaveableState.SaveableStateProvider("levyra-home") {
@@ -2528,6 +2743,9 @@ fun LevyraApp(
                                         backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Home,
                                         style = state.homeStudioSettings.style,
                                         animationsEnabled = state.animationsEnabled,
+                                        skinComposesDiscovery = homeComposition
+                                            .resolvedBlocks(state.interfaceSettings.skin, state.homeStudioSettings)
+                                            ?.contains(com.luc4n3x.levyra.domain.HomeBlock.Section(HomeSectionId.Discovery)) == true,
                                         bottomInset = tabBarBottomContentInset(
                                             miniPlayerVisible = state.currentTrack != null,
                                             animationsEnabled = state.animationsEnabled
@@ -2541,6 +2759,7 @@ fun LevyraApp(
                                             accountAvatarUrl = youtubeMusicState.active?.avatarUrl.orEmpty(),
                                             youtubeMusicHome = youtubeMusicHome,
                                             homeStudio = state.homeStudioSettings,
+                                            homeComposition = homeComposition,
                                             onPullRefresh = {
                                                 homeViewModel.refreshHome { youtubeMusicViewModel.refreshHomeAndAwait(state.languageCode) }
                                             },
@@ -2552,8 +2771,23 @@ fun LevyraApp(
                                     }
                                 }
                             }
+                            }
                         }
                         LevyraTab.Search -> {
+                            if (localModeEnabled) {
+                                com.luc4n3x.levyra.ui.localmode.LocalModeSearchScreen(
+                                    viewModel = libraryViewModel,
+                                    bottomPadding = tabBarBottomContentInset(
+                                        miniPlayerVisible = state.currentTrack != null,
+                                        animationsEnabled = state.animationsEnabled
+                                    ),
+                                    backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Search,
+                                    onTrackActions = { track ->
+                                        queueRemovalTarget = null
+                                        trackActionTarget = track
+                                    }
+                                )
+                            } else {
                             val searchViewModel: SearchViewModel = composeViewModel(key = "levyra-search", factory = screenViewModelFactory)
                             val screenState by searchViewModel.state.collectAsStateWithLifecycle()
                             val appleExploreViewModel: ExploreViewModel? = if (LevyraIsAppleMusic) {
@@ -2563,6 +2797,7 @@ fun LevyraApp(
                                 searchViewModel, screenState, appleExploreViewModel,
                                 backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Search
                             ) { track -> trackActionTarget = track }
+                            }
                         }
                         LevyraTab.Explore -> {
                             val exploreViewModel: ExploreViewModel = composeViewModel(key = "levyra-explore", factory = screenViewModelFactory)
@@ -2577,24 +2812,54 @@ fun LevyraApp(
                             )
                         }
                         LevyraTab.Library -> {
-                            val libraryViewModel: LibraryViewModel = composeViewModel(key = "levyra-library", factory = screenViewModelFactory)
+                            if (localModeEnabled) {
+                                com.luc4n3x.levyra.ui.localmode.LocalModeLibraryScreen(
+                                    viewModel = libraryViewModel,
+                                    bottomPadding = tabBarBottomContentInset(
+                                        miniPlayerVisible = state.currentTrack != null,
+                                        animationsEnabled = state.animationsEnabled
+                                    ),
+                                    backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Library,
+                                    onTrackActions = { track ->
+                                        queueRemovalTarget = null
+                                        trackActionTarget = track
+                                    }
+                                )
+                            } else {
                             val screenState by libraryViewModel.state.collectAsStateWithLifecycle()
                             LevyraLibraryScreen(
                                 libraryViewModel, screenState, onOpenDownloads = { showDownloadsFolder = true },
                                 youtubeMusicAccount = youtubeMusicState.active,
                                 onOpenYoutubeMusic = { showYoutubeMusic = true },
                                 onOpenYandexMusic = { showYandexMusic = true },
-                                backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Library
+                                backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Library,
+                                atelierShelf = { onOpenCollection -> com.luc4n3x.levyra.ui.atelier.AtelierShelfEntry(viewModel, state, onOpenCollection) }
                             )
+                            }
                         }
+                        LevyraTab.Radio -> if (LevyraIsAppleMusic) AppleMusicRadioScreen(viewModel, state, exploreDestinationBottomInset(state)) else RadioTabScreen(viewModel, state, backEnabled = !rootOverlayOpen && state.selectedTab == LevyraTab.Radio)
                         LevyraTab.Player -> Unit
                     }
                 }
             }
             }
+            }
 
             if (chromeVisible) {
                 val miniMaxWidth = levyraMiniPlayerMaxWidthDp(rootLayoutMode)
+                val bottomTabsScrimVisible = !state.showSettings && !LevyraIsSpotify &&
+                    !skinNavigationSettings(navigationStudio.settings).style.floating
+                val dockCompaction = dockState.animatedCompaction(state.animationsEnabled)
+                val compactionProvider: () -> Float = { dockCompaction.value }
+                val miniPlayerVisible = state.currentTrack != null && !state.isSamplesOpen
+                val dockHidden = state.showSettings || state.interfaceSettings.floatingNav.let { it.enabled && it.hideBottomBar }
+                val dockMorph = rememberDockMorph(
+                    active = state.interfaceSettings.dockMorphActive(skinNavigationSettings(navigationStudio.settings).style) &&
+                        skinNavigationSettings(navigationStudio.settings).style.supportsDockMorph &&
+                        !dockSideBySide && !dockHidden,
+                    miniVisible = miniPlayerVisible,
+                    compaction = dockCompaction
+                )
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -2602,33 +2867,58 @@ fun LevyraApp(
                         .onSizeChanged { selectionChromeHeight.value = it.height }
                         .fillMaxWidth()
                         .windowInsetsPadding(LevyraHorizontalSafeInsets)
-                        .graphicsLayer { alpha = playerChromeAlpha(expansionProvider()) },
+                        .graphicsLayer {
+                            alpha = playerChromeAlpha(expansionProvider())
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
+                        .then(if (bottomTabsScrimVisible) Modifier.bottomTabsScrim(dockMorph) else Modifier),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    if (
-                        !state.showSettings && !LevyraIsSpotify &&
-                        !skinNavigationSettings(navigationStudio.settings).style.floating
-                    ) {
-                        BottomTabsScrim()
+                    if (bottomTabsScrimVisible) {
+                        Spacer(Modifier.height(LevyraTabScrimHeight))
                     }
-                    val dockCompaction = dockState.animatedCompaction(state.animationsEnabled)
-                    val compactionProvider: () -> Float = { dockCompaction.value }
-                    val miniPlayerVisible = state.currentTrack != null && !state.isSamplesOpen
-                    val dockMorph = rememberDockMorph(
-                        active = state.interfaceSettings.dockMorphActive() &&
-                            skinNavigationSettings(navigationStudio.settings).style.supportsDockMorph &&
-                            !dockSideBySide && !state.showSettings,
-                        miniVisible = miniPlayerVisible,
-                        compaction = dockCompaction
-                    )
                     val dockLink = rememberMorphedDockLink(rememberConnectedDockLink(
                         navigation = navigationStudio.settings,
                         attached = miniPlayerVisible && !dockSideBySide && !state.showSettings,
                         compaction = dockCompaction,
                         animated = state.animationsEnabled
                     ), dockMorph)
-                    val miniPlayerSlot: @Composable () -> Unit = {
+                    androidx.compose.runtime.SideEffect { com.luc4n3x.levyra.ui.atelier.AtelierStage.miniAttached = miniPlayerVisible }
+                    val miniLanding = remember { Animatable(0f) }
+                    val landingAnimated by rememberUpdatedState(state.animationsEnabled)
+                    LaunchedEffect(miniLanding) {
+                        var opened = false
+                        var receiving = false
+                        androidx.compose.runtime.snapshotFlow { playerExpansion.value }.collect { expansion ->
+                            if (expansion > MiniLandingArmExpansion) {
+                                opened = true
+                                if (receiving) launch { miniLanding.animateTo(0f, spring(dampingRatio = MiniLandingDamping, stiffness = MiniLandingStiffness)) }
+                                receiving = false
+                            } else if (opened && expansion <= MiniLandingRestExpansion) {
+                                opened = false
+                                receiving = false
+                                if (landingAnimated) launch {
+                                    miniLanding.animateTo(0f, spring(dampingRatio = MiniLandingDamping, stiffness = MiniLandingStiffness))
+                                } else {
+                                    miniLanding.snapTo(0f)
+                                }
+                            } else if (opened && !receiving && expansion <= MiniReceiveExpansion && !com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) {
+                                receiving = true
+                                if (landingAnimated) launch {
+                                    miniLanding.animateTo(1f, spring(dampingRatio = MiniReceiveDamping, stiffness = MiniReceiveStiffness))
+                                }
+                            }
+                        }
+                    }
+                    val miniLandingModifier = Modifier.graphicsLayer {
+                        val receive = miniLanding.value
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                        scaleX = 1f + MiniReceiveOpenX * receive
+                        scaleY = 1f + MiniReceiveOpenY * receive
+                        translationY = morphAnchors.miniLiftPx()
+                    }
+                    val miniPlayerSlot = rememberMovableSlot {
                         AnimatedVisibility(
                             visible = miniPlayerVisible,
                             enter = miniEnter,
@@ -2641,11 +2931,9 @@ fun LevyraApp(
                                     queueIndex = state.queueCurrentIndex
                                 )
                                 Box(
-                                    modifier = if (miniMaxWidth.isFinite()) {
-                                        Modifier.widthIn(max = miniMaxWidth.dp)
-                                    } else {
-                                        Modifier
-                                    }
+                                    modifier = miniLandingModifier.then(
+                                        if (miniMaxWidth.isFinite()) Modifier.widthIn(max = miniMaxWidth.dp) else Modifier
+                                    )
                                 ) {
                                     val miniModel = MiniPlayerModel(
                                         track = track,
@@ -2684,7 +2972,7 @@ fun LevyraApp(
                                             model = miniModel,
                                             morphAnchors = morphAnchors,
                                             compaction = compactionProvider,
-                                            artworkHidden = { artworkMorphActive },
+                                            artworkHidden = { false },
                                             playbackActions = miniPlaybackActions,
                                             expansionActions = miniExpansionActions,
                                             fixedAccents = rememberPlayerFixedAccents(state.interfaceSettings)
@@ -2696,11 +2984,11 @@ fun LevyraApp(
                                             model = miniModel,
                                             morphAnchors = morphAnchors,
                                             compaction = compactionProvider,
-                                            artworkHidden = { artworkMorphActive },
+                                            artworkHidden = { false },
                                             playbackActions = miniPlaybackActions,
                                             expansionActions = miniExpansionActions,
                                             glass = dockGlass,
-                                            link = dockLink.takeIf { miniStudio.style == MiniPlayerStyle.Connected && !state.showSettings }
+                                            link = dockLink.takeIf { miniStudio.style == MiniPlayerStyle.Connected }
                                         )
                                     }
                                 }
@@ -2740,17 +3028,19 @@ fun LevyraApp(
                             }
                         }
                     }
-                    if (state.showSettings) {
-                        miniPlayerSlot()
-                        Spacer(modifier = Modifier.navigationBarsPadding())
-                    } else {
+                    val dockRetracted = dockHidden
+                    val dockRowSideBySide = dockSideBySide && !dockRetracted
+                    androidx.compose.runtime.SideEffect {
+                        morphAnchors.miniLiftEnabled = com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin && !LevyraIsAtelier && !dockRowSideBySide
+                    }
+                    run {
                         val dockModifier = if (miniMaxWidth.isFinite()) {
                             Modifier.widthIn(max = miniMaxWidth.dp)
                         } else {
                             Modifier.fillMaxWidth()
                         }
                         val dockContent: @Composable ColumnScope.() -> Unit = {
-                            if (dockSideBySide && miniPlayerVisible) {
+                            if (dockRowSideBySide && miniPlayerVisible) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.Top
@@ -2764,7 +3054,16 @@ fun LevyraApp(
                         }
                         val dockSurfaceSlot: @Composable () -> Unit = {
                             if (skinNavigationSettings(navigationStudio.settings).style == NavStyle.Original) {
-                                LevyraAdaptiveDockSurface(glass = dockGlass, modifier = dockModifier, content = dockContent)
+                                LevyraAdaptiveDockSurface(
+                                    glass = dockGlass,
+                                    modifier = dockModifier,
+                                    trailing = defaultDockSearchSlot(backgroundTab == LevyraTab.Search, compactionProvider) {
+                                        if (state.showSettings) viewModel.closeSettings()
+                                        dockState.expand()
+                                        viewModel.selectTab(LevyraTab.Search)
+                                    },
+                                    content = dockContent
+                                )
                             } else {
                                 StyledDockSurface(
                                     style = skinNavigationSettings(navigationStudio.settings).style,
@@ -2775,12 +3074,41 @@ fun LevyraApp(
                                 )
                             }
                         }
+                        val dockRevealSlot = rememberMovableSlot {
+                            LevyraRetractableDock(
+                                retracted = dockRetracted,
+                                animated = state.animationsEnabled,
+                                modifier = Modifier.graphicsLayer {
+                                    if (morphAnchors.miniLiftEnabled) {
+                                        translationY = size.height * com.luc4n3x.levyra.ui.player.playerTabsSlideFraction(expansionProvider())
+                                    }
+                                },
+                                dock = dockSurfaceSlot
+                            )
+                        }
                         LevyraDockStack(
-                            dockMorph, dockSideBySide, miniPlayerSlot, dockSurfaceSlot,
+                            dockMorph, dockRowSideBySide, miniPlayerSlot, dockRevealSlot,
                             DockSearchRoute(state.interfaceSettings.skin, navigationStudio.settings, backgroundTab, dockState, viewModel::selectTab)
                         )
                     }
                 }
+            }
+
+            if (state.interfaceSettings.floatingNav.enabled) {
+                FloatingNavSidebar(
+                    settings = state.interfaceSettings.floatingNav,
+                    navigation = skinNavigationSettings(navigationStudio.settings),
+                    selected = backgroundTab,
+                    visible = !rootOverlayOpen && !playerVisible && !state.isSamplesOpen,
+                    bottomClearancePx = { selectionChromeHeight.intValue },
+                    onSelect = { tab ->
+                        dockState.expand()
+                        viewModel.selectTab(tab)
+                    },
+                    onSettingsChange = { next ->
+                        viewModel.setInterfaceSettings(viewModel.state.value.interfaceSettings.copy(floatingNav = next))
+                    }
+                )
             }
 
             if (playerVisible) {
@@ -2789,16 +3117,22 @@ fun LevyraApp(
                 }
                 val playerViewModel: PlayerViewModel = composeViewModel(key = "levyra-player", factory = screenViewModelFactory)
                 val playerScreenState by playerViewModel.state.collectAsStateWithLifecycle()
-                val playerAboveDetail = detailUnderPlayer && (state.showAlbum || state.showArtist || state.openPlaylist != null || state.playlistHitPreview != null)
+                val moodJourneyOpen = viewModel.moodJourney.session.collectAsStateWithLifecycle().value != null
+                val playerAboveDetail = detailUnderPlayer &&
+                    (state.showAlbum || state.showArtist || state.openPlaylist != null || state.playlistHitPreview != null || moodJourneyOpen)
                 Box(
                     modifier = Modifier
                         .zIndex(if (playerAboveDetail) 41f else if (settingsDockVisible) 1f else 0f)
                         .fillMaxSize()
                         .graphicsLayer {
                             val expansion = expansionProvider()
-                            alpha = playerSurfaceAlpha(expansion)
+                            if (LevyraIsAtelier && !state.isVideoMode) {
+                                alpha = if (expansion > 0f) 1f else 0f
+                                return@graphicsLayer
+                            }
+                            alpha = playerSurfaceAlpha(expansion, classic = com.luc4n3x.levyra.ui.theme.LevyraIsAppleMusic)
                             val origin = morphAnchors.miniCardBounds
-                            val container = playerContainerBounds(expansion, origin, size.width, size.height)
+                            val container = playerContainerBounds(expansion, origin, size.width, size.height, classic = com.luc4n3x.levyra.ui.theme.LevyraIsAppleMusic)
                             val scale = if (size.width > 0f) container.width / size.width else 1f
                             transformOrigin = TransformOrigin(0f, 0f)
                             scaleX = scale
@@ -2823,7 +3157,7 @@ fun LevyraApp(
                         viewModel = playerViewModel,
                         state = playerScreenState,
                         morphAnchors = morphAnchors,
-                        morphActive = { artworkMorphActive },
+                        morphActive = { false },
                         collapseActions = PlayerCollapseActions(
                             collapse = collapsePlayer,
                             dragStart = onExpansionDragStart,
@@ -2850,49 +3184,20 @@ fun LevyraApp(
                 )
             }
 
-            val morphTrack = state.currentTrack
-            if (morphAllowed && morphTrack != null) {
-                PlayerArtworkMorphLayer(
-                    track = morphTrack,
-                    anchors = morphAnchors,
-                    active = { artworkMorphActive },
-                    expansion = expansionProvider
-                )
-            }
+            com.luc4n3x.levyra.ui.download.DownloadHudOverlay(
+                visible = state.downloadingTrackIds.isNotEmpty(),
+                overPlayer = state.selectedTab == LevyraTab.Player,
+                playerTopReserve = LevyraPlayerDesign.MinimumTouchTarget + LevyraPlayerDesign.SpaceLg,
+                bottomReserve = downloadHudBottomPadding(state, dockSideBySide),
+                animationsEnabled = state.animationsEnabled,
+                queue = state.downloadQueue,
+                savedTrackIds = state.downloadedTrackIds,
+                onOpenDownloads = { showDownloadsFolder = true },
+                onCancelAll = viewModel::cancelAllDownloads,
+                modifier = Modifier.zIndex(18f)
+            )
 
-            val downloadsActive = state.downloadingTrackIds.isNotEmpty()
-            var downloadHudMinimized by rememberSaveable { mutableStateOf(false) }
-            var downloadHudDismissed by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(downloadsActive) {
-                if (!downloadsActive) {
-                    downloadHudMinimized = false
-                    downloadHudDismissed = false
-                }
-            }
-            val downloadHudOverPlayer = state.selectedTab == LevyraTab.Player
-            AnimatedVisibility(
-                visible = downloadsActive && !downloadHudDismissed,
-                modifier = Modifier
-                    .align(if (downloadHudOverPlayer) Alignment.TopCenter else Alignment.BottomCenter)
-                    .zIndex(18f)
-                    .padding(horizontal = 16.dp)
-                    .then(
-                        if (downloadHudOverPlayer) {
-                            Modifier.statusBarsPadding().padding(top = LevyraPlayerDesign.MinimumTouchTarget + LevyraPlayerDesign.SpaceLg)
-                        } else {
-                            Modifier.navigationBarsPadding().padding(bottom = downloadHudBottomPadding(state, dockSideBySide))
-                        }
-                    ),
-                enter = miniEnter,
-                exit = miniExit
-            ) {
-                DownloadProgressHud(
-                    state = state,
-                    minimized = downloadHudMinimized,
-                    onMinimizedChange = { downloadHudMinimized = it },
-                    onDismiss = { downloadHudDismissed = true }
-                )
-            }
+            LegalTermsOverlay(viewModel, state.languageCode, onExitApplication)
 
             AnimatedVisibility(visible = state.showOnboarding, enter = overlayEnter, exit = overlayExit) {
                 if (state.showOnboarding) {
@@ -2901,7 +3206,7 @@ fun LevyraApp(
                         selectedLanguageCode = state.languageCode,
                         artwork = onboardingArtwork,
                         youtubeMusic = youtubeMusicState,
-                        onTasteLanguage = viewModel::loadOnboardingArtwork,
+                        onRequestArtistArtwork = viewModel::loadOnboardingArtwork,
                         onConnectYoutubeMusic = { code ->
                             youtubeMusicViewModel.open(code)
                             youtubeMusicViewModel.beginLogin()
@@ -2937,7 +3242,17 @@ fun LevyraApp(
                 )
             }
 
-            AnimatedVisibility(visible = state.showSettings, enter = overlayEnter, exit = overlayExit) {
+            AnimatedVisibility(visible = state.showSettings, enter = panelEnter, exit = panelExit) {
+                val vaultSyncFile by viewModel.vaultSyncFile.collectAsStateWithLifecycle()
+                val contentFilterState by viewModel.contentFilterState.collectAsStateWithLifecycle()
+                val aiMusicFilterActions = remember(viewModel) {
+                    AiMusicFilterActions(
+                        onSettings = viewModel::setAiMusicFilterSettings,
+                        onUnblock = viewModel::unblockContentTrack,
+                        onRecordLabel = viewModel::setAiRecordLabel
+                    )
+                }
+                LaunchedEffect(Unit) { viewModel.loadVaultSyncFile() }
                 SettingsOverlay(
                     onExitApplication = onExitApplication,
                     backEnabled = !playerVisible && !(state.showJam || state.showThemeStudio || state.showLyricsStudio ||
@@ -2946,8 +3261,6 @@ fun LevyraApp(
                     animationsEnabled = state.animationsEnabled,
                     motionArtworkEnabled = state.motionArtworkEnabled,
                     dynamicColor = state.dynamicColor,
-                    sponsorBlock = state.sponsorBlockEnabled,
-                    skipSilence = state.skipSilence,
                     updateInfo = state.updateInfo,
                     isCheckingUpdates = state.isCheckingUpdates,
                     currentLanguageCode = state.languageCode,
@@ -2955,6 +3268,8 @@ fun LevyraApp(
                     interfaceSettings = state.interfaceSettings,
                     ambientSettings = state.ambientSettings,
                     excludedArtists = state.excludedArtists,
+                    contentFilterState = contentFilterState,
+                    aiMusicFilterActions = aiMusicFilterActions,
                     downloadSettings = state.downloadSettings,
                     smartOfflineSettings = state.smartOfflineSettings,
                     advancedQueuePrefetchTracks = state.audioSettings.advancedQueuePrefetchTracks,
@@ -2964,9 +3279,10 @@ fun LevyraApp(
                     vaultStatus = state.vaultStatus,
                     lastBackupAtMs = state.lastBackupAtMs,
                     backupLocationUri = state.backupLocationUri,
+                    vaultSyncFile = vaultSyncFile,
                     downloadQueue = state.downloadQueue,
                     playbackDiagnostics = state.playbackDiagnostics,
-                    lastFmConfigured = state.lastFmConfigured,
+                    lastFmAccount = state.lastFmAccount,
                     lastFmAuthorizationPending = state.lastFmAuthorizationPending,
                     listenBrainzConfigured = state.listenBrainzConfigured,
                     audDConfigured = state.audDConfigured,
@@ -3024,10 +3340,14 @@ fun LevyraApp(
                     onBackupSettings = viewModel::setBackupSettings,
                     onAutomationSettings = viewModel::setAutomationSettings,
                     onAnimations = viewModel::setAnimationsEnabled,
+                    userName = state.userName,
+                    onUserName = viewModel::updateUserName,
                     onMotionArtwork = viewModel::setMotionArtworkEnabled,
                     onDynamicColor = viewModel::setDynamicColor,
-                    onSponsorBlock = viewModel::setSponsorBlock,
-                    onSkipSilence = viewModel::setSkipSilence,
+                    onMusicRegion = viewModel::setMusicRegion,
+                    musicRegionId = musicRegionId,
+                    preferredAudioLanguage = preferredAudioLanguage,
+                    onPreferredAudioLanguage = viewModel::setPreferredAudioLanguage,
                     onLanguage = { code ->
                         val normalized = LevyraLanguageCatalog.normalize(code)
                         if (normalized != state.languageCode) {
@@ -3056,6 +3376,15 @@ fun LevyraApp(
                     onManageBackups = { openManageBackups() },
                     onSelectBackupLocation = { backupLocationLauncher.launch(null) },
                     onClearBackupLocation = viewModel::clearBackupLocation,
+                    onVaultSyncFileAction = { action ->
+                        when (action) {
+                            VaultSyncFileAction.Create -> createSyncFileLauncher.launch("Levyra-sync${LevyraBackupManager.VAULT_EXTENSION}")
+                            VaultSyncFileAction.UseExisting -> openSyncFileLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                            VaultSyncFileAction.UpdateNow -> viewModel.updateVaultSyncFile()
+                            VaultSyncFileAction.Restore -> viewModel.restoreVaultSyncFile()
+                            VaultSyncFileAction.Unlink -> viewModel.unlinkVaultSyncFile()
+                        }
+                    },
                     onPauseDownload = viewModel::pauseDownload,
                     onResumeDownload = viewModel::resumeDownload,
                     onCancelDownload = viewModel::cancelDownload,
@@ -3073,6 +3402,8 @@ fun LevyraApp(
                     onCompleteLastFm = viewModel::completeLastFmAuthorization,
                     onClearLastFm = viewModel::clearLastFmAuthorization,
                     onSaveListenBrainz = viewModel::saveListenBrainzToken,
+                    listenBrainzPlaylists = { ListenBrainzPlaylistsSection(viewModel) },
+                    lastFmPlaylists = { LastFmPlaylistsSection(viewModel) },
                     onClearListenBrainz = viewModel::clearListenBrainzToken,
                     onSaveAudD = viewModel::saveAudDToken,
                     onClearAudD = viewModel::clearAudDToken,
@@ -3097,7 +3428,7 @@ fun LevyraApp(
                     LaunchedEffect(Unit) { viewModel.dismissYoutubeMusicIntro() }
                 } else {
                     com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicIntroSheet(
-                        copy = com.luc4n3x.levyra.ui.i18n.LevyraOnboardingYoutubeMusicStrings.forCode(state.languageCode),
+                        copy = com.luc4n3x.levyra.ui.i18n.LevyraOnboardingYoutubeMusicStrings.forCode(currentStrings.code),
                         onConnect = {
                             viewModel.dismissYoutubeMusicIntro()
                             showYoutubeMusic = true
@@ -3109,13 +3440,12 @@ fun LevyraApp(
                 }
             }
             if (showYoutubeMusic) {
-                com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicAccountScreen(
-                    viewModel = youtubeMusicViewModel,
+                com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicAccountOverlay(
+                    viewModel = viewModel,
+                    accountViewModel = youtubeMusicViewModel,
                     languageCode = state.languageCode,
-                    onPlay = { tracks, track -> showYoutubeMusic = false; viewModel.playFrom(tracks, track) },
-                    onArtist = viewModel::openArtistFromHit,
-                    onImported = viewModel::refreshYoutubeMusicImports,
-                    onClose = { showYoutubeMusic = false }
+                    onClose = { showYoutubeMusic = false },
+                    modifier = Modifier.zIndex(40.6f)
                 )
             }
             LevyraExternalAccountOverlays(
@@ -3160,6 +3490,11 @@ fun LevyraApp(
                     onLoadVersions = viewModel::loadLyricsVersions,
                     onSelectVersion = viewModel::selectLyricsVersion,
                     onAutomatic = viewModel::useAutomaticLyrics,
+                    customLyricsDraft = viewModel.customLyricsDraft.collectAsStateWithLifecycle().value,
+                    onOpenCustomLyrics = viewModel::openCustomLyricsEditor,
+                    onSaveCustomLyrics = viewModel::saveCustomLyrics,
+                    onDeleteCustomLyrics = viewModel::deleteCustomLyrics,
+                    onDismissCustomLyrics = viewModel::dismissCustomLyricsEditor,
                     onAdjustTrackOffset = viewModel::adjustLyricsTrackOffset,
                     onSetTrackOffset = viewModel::setLyricsTrackOffset,
                     onAdjustLatencyOffset = viewModel::adjustLyricsLatencyOffset,
@@ -3179,10 +3514,12 @@ fun LevyraApp(
 
             AnimatedVisibility(visible = state.showAudioQualityPanel, enter = miniEnter, exit = miniExit) {
                 val autoEqCatalog by viewModel.autoEqCatalog.collectAsStateWithLifecycle()
+                val smartAudioOpen by viewModel.showSmartAudioProfiles.collectAsStateWithLifecycle()
                 AudioSettingsPanel(
                     selected = state.audioQuality,
                     currentTrack = state.currentTrack,
                     audioSettings = state.audioSettings,
+                    audioNormalization = state.audioNormalization,
                     onSelect = viewModel::setAudioQuality,
                     highQualityAudioMode = state.highQualityAudioMode,
                     onHighQualityAudioMode = viewModel::setHighQualityAudioMode,
@@ -3191,19 +3528,37 @@ fun LevyraApp(
                     onBandLevel = viewModel::setEqualizerBand,
                     onBassBoost = viewModel::setBassBoost,
                     onVirtualizer = viewModel::setVirtualizer,
+                    onHeadphoneSpatialization = viewModel::setHeadphoneSpatializationEnabled,
                     onPreamp = viewModel::setPreampDb,
                     onLimiter = viewModel::setLimiterEnabled,
                     onEnhancedAudio = viewModel::setEnhancedAudioEnabled,
                     onCrossfade = viewModel::setCrossfadeSeconds,
                     onDjSoft = viewModel::setDjSoftMode,
+                    onNormalization = viewModel::toggleAudioNormalization,
                     onReplayGain = viewModel::setReplayGainEnabled,
                     onTempo = viewModel::setPlaybackSpeed,
                     onPitch = viewModel::setPitch,
                     onGapless = viewModel::setGaplessEnabled,
                     onPreloadNextTrack = viewModel::setPreloadNextTrack,
+                    playbackExtras = AudioPlaybackExtras(
+                        skipSilence = state.skipSilence,
+                        onSkipSilence = viewModel::setSkipSilence,
+                        sponsorBlock = state.sponsorBlockEnabled,
+                        onSponsorBlock = viewModel::setSponsorBlock,
+                        skipUnrecoverable = state.automationSettings.skipUnrecoverableErrors,
+                        onSkipUnrecoverable = { value -> viewModel.setAutomationSettings(state.automationSettings.copy(skipUnrecoverableErrors = value)) }
+                    ),
                     aaudioOutputAvailable = remember { NativeAudioIntegration.isAaudioOutputSupported() },
                     onAaudioOutput = viewModel::setAaudioOutputEnabled,
                     onAudioOffloadPreference = viewModel::setAudioOffloadPreference,
+                    spectrumVisualizer = remember(state.lyricsLatencyProfiles, viewModel) {
+                        SpectrumVisualizerControls(
+                            latencyProfiles = state.lyricsLatencyProfiles,
+                            onStyle = viewModel::setSpectrumVisualizerStyle,
+                            onAdjustLatency = viewModel::adjustLyricsLatencyOffset
+                        )
+                    },
+                    autoMix = rememberAutoMixControls(viewModel),
                     onPlaybackBuffer = viewModel::setPlaybackBuffer,
                     onResetEqualizer = viewModel::resetEqualizer,
                     onApplyAutoEq = viewModel::applyAutoEqImport,
@@ -3217,12 +3572,13 @@ fun LevyraApp(
                             onDuplicate = viewModel::duplicateParametricProfile,
                             onRename = viewModel::renameParametricProfile,
                             onDelete = viewModel::deleteParametricProfile,
-                            onAudition = viewModel::auditionParametricProfile
+                            onAudition = viewModel::auditionParametricProfile,
+                            onApplyOrbit = viewModel::applyOrbitEqualizer
                         )
                     },
                     onApplyParametricAutoEq = viewModel::applyParametricAutoEq,
                     onSaveParametricProfile = viewModel::saveParametricProfile,
-                    autoEqCatalog = autoEqCatalog,
+                    autoEqCatalog = if (smartAudioOpen) AutoEqCatalogUiState() else autoEqCatalog,
                     onOpenAutoEqCatalog = viewModel::openAutoEqCatalog,
                     onAutoEqCatalogQuery = viewModel::updateAutoEqCatalogQuery,
                     onSelectAutoEqCatalogEntry = viewModel::selectAutoEqCatalogEntry,
@@ -3231,11 +3587,93 @@ fun LevyraApp(
                     onReplayGainMode = viewModel::setReplayGainMode,
                     onReplayGainPreamp = viewModel::setReplayGainPreampDb,
                     onReplayGainPreventClipping = viewModel::setReplayGainPreventClipping,
-                    onClose = viewModel::closeAudioQualityPanel
+                    onClose = viewModel::closeAudioQualityPanel,
+                    smartAudioSections = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SmartAudioEntryCard(
+                                settings = state.audioSettings,
+                                output = rememberLevyraAudioOutputState(),
+                                onOpen = viewModel::openSmartAudioProfiles
+                            )
+                            NightListeningCard(
+                                settings = state.audioSettings,
+                                animated = state.animationsEnabled,
+                                onEnabled = viewModel::setNightListeningEnabled,
+                                onPreset = viewModel::setNightListeningPreset,
+                                onTrim = viewModel::setNightListeningTrim
+                            )
+                            com.luc4n3x.levyra.ui.smartmusic.SmartResumeCard(
+                                settings = state.audioSettings,
+                                animated = state.animationsEnabled,
+                                onEnabled = viewModel::setSmartResumeEnabled,
+                                onProfile = viewModel::setSmartResumeProfile,
+                                onMinPause = viewModel::setSmartResumeMinPause
+                            )
+                            com.luc4n3x.levyra.ui.smartmusic.AdaptiveListeningPanel(
+                                settings = state.audioSettings,
+                                animated = state.animationsEnabled,
+                                onEnabled = viewModel::setAdaptiveListeningEnabled,
+                                onSensitivity = viewModel::setAdaptiveListeningSensitivity,
+                                onMaxBoost = viewModel::setAdaptiveListeningMaxBoost
+                            )
+                            val chaptersAvailable by viewModel.mixChapters.collectAsStateWithLifecycle()
+                            if (chaptersAvailable != null) {
+                                MixChaptersEntry(onOpen = viewModel::openMixChapters)
+                            }
+                        }
+                    }
+                )
+                if (smartAudioOpen) {
+                    SmartAudioProfilesScreen(
+                        settings = state.audioSettings,
+                        output = rememberLevyraAudioOutputState(),
+                        animated = state.animationsEnabled,
+                        catalog = autoEqCatalog,
+                        onEnabled = viewModel::setSmartAudioProfilesEnabled,
+                        onSave = viewModel::saveSmartAudioProfile,
+                        onRemove = viewModel::removeSmartAudioProfile,
+                        onOpenCatalog = viewModel::openAutoEqCatalog,
+                        onCatalogQuery = viewModel::updateAutoEqCatalogQuery,
+                        onCatalogSelect = viewModel::selectAutoEqCatalogEntry,
+                        onCatalogSelectionConsumed = {
+                            viewModel.dismissAutoEqCatalogProfile()
+                            viewModel.closeAutoEqCatalog()
+                        },
+                        onCatalogClose = viewModel::closeAutoEqCatalog,
+                        onClose = viewModel::closeSmartAudioProfiles
+                    )
+                }
+            }
+
+            val mixChaptersForSheet by viewModel.mixChapters.collectAsStateWithLifecycle()
+            val mixChaptersOpen by viewModel.showMixChapters.collectAsStateWithLifecycle()
+            mixChaptersForSheet?.takeIf { mixChaptersOpen }?.let { chapters ->
+                MixChaptersSheet(
+                    chapters = chapters,
+                    positionMs = state.positionMs,
+                    animated = state.animationsEnabled,
+                    onSeek = viewModel::seekToMixChapter,
+                    onDismiss = viewModel::closeMixChapters
                 )
             }
 
-            AnimatedVisibility(visible = state.showQueue, enter = panelEnter, exit = panelExit) {
+            AutoMixStudioHost(viewModel, panelEnter, panelExit)
+
+            val lyricsPhraseSearch by viewModel.lyricsPhraseSearch.collectAsStateWithLifecycle()
+            AnimatedVisibility(visible = lyricsPhraseSearch.visible, enter = panelEnter, exit = panelExit) {
+                LyricsPhraseSearchScreen(
+                    state = lyricsPhraseSearch,
+                    animated = state.animationsEnabled,
+                    onSearch = viewModel::searchLyricsPhrase,
+                    onPlay = { track ->
+                        viewModel.playFrom(listOf(track), track)
+                        viewModel.closeLyricsPhraseSearch()
+                    },
+                    onClose = viewModel::closeLyricsPhraseSearch
+                )
+            }
+
+            AnimatedVisibility(visible = state.showQueue, enter = LevyraMotion.queueEnter(state.animationsEnabled), exit = LevyraMotion.queueExit(state.animationsEnabled)) {
                 val offlineLabel = LocalLevyraStrings.current.offline
                 QueueOverlay(
                     state = state,
@@ -3281,8 +3719,20 @@ fun LevyraApp(
                     onClose = viewModel::closeSleepTimer
                 )
             }
+            SmartListeningFloatingHost(state = state, viewModel = viewModel)
+            if (false) {
+                Box(Modifier
+                )
+            }
 
-            AnimatedVisibility(visible = state.showAlbum, modifier = Modifier.zIndex(40f), enter = detailEnter, exit = pageExit) {
+            val playlistPreviewOpen = state.playlistHitPreview != null
+            val openAlbumIdentity = listOf(state.albumDetail?.album)
+            val lastAlbumUnderPlaylist = remember { arrayOfNulls<List<AlbumHit?>>(1) }
+            val albumUnderPlaylist = remember(playlistPreviewOpen) {
+                if (playlistPreviewOpen) openAlbumIdentity.takeIf { state.showAlbum }.also { lastAlbumUnderPlaylist[0] = it } else lastAlbumUnderPlaylist[0]
+            }
+            val playlistAboveAlbum = state.showAlbum && albumUnderPlaylist == openAlbumIdentity
+            CardTransformHost(visible = state.showAlbum, identity = state.albumDetail?.album?.let { "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}" }, modifier = Modifier.zIndex(40f), enter = detailEnter, exit = pageExit) {
                 AlbumOverlay(
                     state = state,
                     onPlayAll = viewModel::playCurrentAlbum,
@@ -3301,19 +3751,39 @@ fun LevyraApp(
                     onPlayTracksNext = viewModel::playTracksNext,
                     onAddTracksToQueue = viewModel::addTracksToQueue,
                     onToggleFavorites = viewModel::toggleFavorites,
+                    onDislikeTracks = viewModel::dislikeTracks,
                     onExportTracks = { tracks -> viewModel.exportTracks(tracks, currentStrings.offline) },
                     onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
                     onCreatePlaylistWithTracks = viewModel::createPlaylistWithTracks,
+                    onAddAlbumToPlaylist = { playlistId ->
+                        state.albumDetail?.let { detail -> viewModel.addAlbumToPlaylist(playlistId, detail.album, detail.tracks) }
+                    },
+                    onCreatePlaylistWithAlbum = { name ->
+                        state.albumDetail?.let { detail -> viewModel.createPlaylistWithAlbum(name, detail.album, detail.tracks) }
+                    },
                     onOpenAlbumArtist = viewModel::openArtistFromAlbum,
                     onOpenTrackArtist = viewModel::openArtist,
                     onOpenPlayer = viewModel::openPlayerScreen,
-                    onClose = viewModel::closeAlbum
+                    onClose = viewModel::closeAlbum,
+                    onOpenRelatedAlbum = viewModel::openAlbum,
+                    onOpenRelatedPlaylist = { playlist -> viewModel.openApplePlaylist(playlist, ChartsCatalog.region(state.selectedChartId).country) }
                 )
             }
 
-            AnimatedVisibility(visible = state.showArtist, enter = detailEnter, exit = pageExit) {
+            CardTransformHost(visible = state.showArtist, identity = state.artistListStateKey.ifBlank { state.artistRequestName }, enter = detailEnter, exit = pageExit) {
                 val appleStorefront = remember(state.selectedChartId) { ChartsCatalog.region(state.selectedChartId).country }
-                if (LevyraIsYouTubeMusic) YouTubeMusicArtistScreen(state, viewModel) { trackActionTarget = it } else ArtistOverlay(
+                val artistBatch = artistDownloadBatch(state.downloadBatches, state.artistProfile)
+                val artistCatalogActions = remember(viewModel, artistBatch, state.downloadedTrackIds) {
+                    ArtistCatalogActions(
+                        playAll = { viewModel.playAllArtistSongs() },
+                        shuffleAll = { viewModel.playAllArtistSongs(shuffled = true) },
+                        downloadAll = viewModel::downloadAllArtistSongs,
+                        downloadBatch = artistBatch,
+                        downloadedTrackIds = state.downloadedTrackIds
+                    )
+                }
+                CompositionLocalProvider(LocalArtistCatalogActions provides artistCatalogActions) {
+                if (LevyraIsAtelier) AtelierArtistScreen(state, viewModel) { trackActionTarget = it } else if (LevyraIsMono) MonoArtistScreen(state, viewModel) { trackActionTarget = it } else if (LevyraIsQobuz) QobuzArtistScreen(state, viewModel) { trackActionTarget = it } else if (LevyraIsYouTubeMusic) YouTubeMusicArtistScreen(state, viewModel) { trackActionTarget = it } else ArtistOverlay(
                     state = state,
                     onPlay = viewModel::playArtistSong,
                     onPlayFrom = { tracks, track -> viewModel.playFrom(tracks, track) },
@@ -3322,6 +3792,7 @@ fun LevyraApp(
                     onPlayTracksNext = viewModel::playTracksNext,
                     onAddTracksToQueue = viewModel::addTracksToQueue,
                     onToggleFavorites = viewModel::toggleFavorites,
+                    onDislikeTracks = viewModel::dislikeTracks,
                     onExportTracks = { tracks -> viewModel.exportTracks(tracks, currentStrings.offline) },
                     onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
                     onCreatePlaylistWithTracks = viewModel::createPlaylistWithTracks,
@@ -3341,19 +3812,22 @@ fun LevyraApp(
                     onOpenApplePlaylist = { playlist -> viewModel.openApplePlaylist(playlist, appleStorefront) },
                     onOpenArtistByName = viewModel::openArtistByName
                 )
+                }
             }
 
-            AnimatedVisibility(visible = state.openPlaylist != null, enter = detailEnter, exit = pageExit) {
-                LevyraPlaylistDetailScreen(viewModel = viewModel, state = state)
+            CardTransformHost(visible = state.openPlaylist != null, identity = state.openPlaylist?.id, enter = detailEnter, exit = pageExit) {
+                LevyraPlaylistDetailScreen(viewModel = viewModel, state = state, onOpenYoutubeMusic = { showYoutubeMusic = true })
             }
 
             val lastPlaylistHitPreview = rememberLastNonNull(state.playlistHitPreview)
-            AnimatedVisibility(visible = state.playlistHitPreview != null, enter = detailEnter, exit = pageExit) {
+            CardTransformHost(visible = state.playlistHitPreview != null, identity = state.playlistHitPreview?.hit?.let { it.playlistId.ifBlank { it.browseId } }, modifier = Modifier.zIndex(if (playlistAboveAlbum) 40.5f else 0f), enter = detailEnter, exit = pageExit) {
                 lastPlaylistHitPreview?.let { preview ->
                     PlaylistHitOverlay(
                         preview = preview,
                         currentTrack = state.currentTrack,
                         isPlaying = state.isPlaying,
+                        isResolving = state.isResolving,
+                        playbackProgress = { progressOf(state.positionMs, state.durationMs) },
                         favoriteIds = state.favoriteIds,
                         downloadedTrackIds = state.downloadedTrackIds,
                         downloadProgressByTrackId = state.downloadProgressByTrackId,
@@ -3375,7 +3849,11 @@ fun LevyraApp(
                         onAddTracksToQueue = viewModel::addTracksToQueue,
                         onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
                         onCreatePlaylistWithTracks = viewModel::createPlaylistWithTracks,
-                        onDownloadTracks = { tracks -> viewModel.exportTracks(tracks, currentStrings.offline) }
+                        onDownloadTracks = { tracks -> viewModel.exportTracks(tracks, currentStrings.offline) },
+                        onDislikeTracks = viewModel::dislikeTracks,
+                        onTrackActions = { trackActionTarget = it },
+                        isSaved = savedPlaylists.any { it.key == preview.savedPlaylistKey },
+                        onToggleSave = viewModel::toggleSaveOpenPlaylistHit
                     )
                 }
             }
@@ -3394,6 +3872,27 @@ fun LevyraApp(
                         downloadedTrackIds = state.downloadedTrackIds,
                         animated = state.animationsEnabled,
                         onClose = viewModel::closePlaylistStudio
+                    )
+                }
+            }
+
+            val moodJourneySession by viewModel.moodJourney.session.collectAsStateWithLifecycle()
+            val lastMoodJourneySession = rememberLastNonNull(moodJourneySession)
+            AnimatedVisibility(
+                visible = moodJourneySession != null,
+                enter = LevyraMotion.sheetEnter(state.animationsEnabled),
+                exit = LevyraMotion.overlayExit(state.animationsEnabled)
+            ) {
+                lastMoodJourneySession?.let { session ->
+                    com.luc4n3x.levyra.ui.moodjourney.MoodJourneyScreen(
+                        session = session,
+                        controller = viewModel.moodJourney,
+                        animated = state.animationsEnabled,
+                        onClose = viewModel::closeMoodJourney,
+                        onPlay = viewModel::playMoodJourney,
+                        onAddToQueue = viewModel::addMoodJourneyToQueue,
+                        backEnabled = state.selectedTab != LevyraTab.Player,
+                        onPlayFrom = viewModel::playMoodJourneyFrom
                     )
                 }
             }
@@ -3426,6 +3925,8 @@ fun LevyraApp(
                 LevyraAmbientOverlay(state = state, viewModel = viewModel)
             }
 
+            CardTransformReturnLayer(Modifier.zIndex(60f))
+
             AnimatedVisibility(visible = showDownloadsFolder, enter = overlayEnter, exit = overlayExit) {
                 DownloadsFolderOverlay(state = state, viewModel = viewModel, onClose = { showDownloadsFolder = false })
             }
@@ -3456,6 +3957,7 @@ fun LevyraApp(
             AnimatedVisibility(visible = state.showJam, enter = overlayEnter, exit = overlayExit) {
                 LevyraJamOverlay(
                     jam = state.jam,
+                    qrScanner = jamQrScanner,
                     displayName = state.jamDisplayName,
                     onDisplayNameChange = viewModel::setJamDisplayName,
                     onCreate = viewModel::createJam,
@@ -3478,12 +3980,14 @@ fun LevyraApp(
             }
 
             AnimatedVisibility(visible = state.showThemeStudio, enter = overlayEnter, exit = overlayExit) {
+                com.luc4n3x.levyra.ui.components.LevyraStudioTheme {
                 LevyraThemeStudioOverlay(
                     selectedPresetId = state.themePreset,
                     accent = state.themeAccent,
                     pureBlack = state.interfaceSettings.pureBlack,
                     previewTitle = state.currentTrack?.title.orEmpty(),
                     previewArtist = state.currentTrack?.artist.orEmpty(),
+                    previewArtwork = state.currentTrack?.let { track -> { CoverImage(track, Modifier.fillMaxSize()) } },
                     onSelectPreset = viewModel::setThemePreset,
                     onSelectAccent = viewModel::setThemeAccent,
                     onClose = viewModel::closeThemeStudio,
@@ -3508,11 +4012,29 @@ fun LevyraApp(
                                 glassRefraction = glass.refraction
                             )
                         )
+                    },
+                    glassLook = state.interfaceSettings.glassLook,
+                    onGlassLookChange = { look ->
+                        viewModel.setInterfaceSettings(state.interfaceSettings.copy(glassLook = look))
+                    },
+                    onGlassReset = {
+                        val defaults = LevyraGlassStyle()
+                        viewModel.setInterfaceSettings(
+                            state.interfaceSettings.copy(
+                                glassBlur = defaults.blur,
+                                glassTransparency = defaults.transparency,
+                                glassTint = defaults.tint,
+                                glassRefraction = defaults.refraction,
+                                glassLook = LevyraGlassLook.DEFAULT
+                            )
+                        )
                     }
                 )
+                }
             }
 
             AnimatedVisibility(visible = state.showLyricsStudio, enter = overlayEnter, exit = overlayExit) {
+                com.luc4n3x.levyra.ui.components.LevyraStudioTheme {
                 LyricsStudioOverlay(
                     settings = state.lyricsStudioSettings,
                     currentTrack = state.currentTrack,
@@ -3524,19 +4046,25 @@ fun LevyraApp(
                     onResetSettings = viewModel::resetLyricsStudioSettings,
                     onClose = viewModel::closeLyricsStudio
                 )
+                }
             }
 
             AnimatedVisibility(visible = state.showHomeStudio, enter = overlayEnter, exit = overlayExit) {
+                com.luc4n3x.levyra.ui.components.LevyraStudioTheme {
                 HomeStudioOverlay(
                     settings = state.homeStudioSettings,
+                    composition = homeComposition,
+                    onComposition = viewModel::setHomeCompositionSettings,
                     interfaceSettings = state.interfaceSettings,
                     onUpdate = viewModel::setHomeStudioSettings,
                     onInterfaceSettings = viewModel::setInterfaceSettings,
                     onClose = viewModel::closeHomeStudio
                 )
+                }
             }
 
             AnimatedVisibility(visible = miniPlayerStudio.visible, enter = overlayEnter, exit = overlayExit) {
+                com.luc4n3x.levyra.ui.components.LevyraStudioTheme {
                 MiniPlayerStudioOverlay(
                     settings = miniPlayerStudio.settings,
                     track = state.currentTrack,
@@ -3545,17 +4073,22 @@ fun LevyraApp(
                     animated = state.animationsEnabled,
                     onUpdate = viewModel::setMiniPlayerStudioSettings,
                     onClose = viewModel::closeMiniPlayerStudio,
-                    scrollEffect = state.interfaceSettings.dockScrollEffect,
+                    scrollEffect = state.interfaceSettings.effectiveDockScrollEffect(skinNavigationSettings(navigationStudio.settings).style),
+                    scrollEffectLocked = skinNavigationSettings(navigationStudio.settings).style == NavStyle.LiquidCapsule,
+                    scrollMergeAvailable = skinNavigationSettings(navigationStudio.settings).style.supportsDockMorph,
                     onScrollEffect = { viewModel.setInterfaceSettings(state.interfaceSettings.copy(dockScrollEffect = it)) }
                 )
+                }
             }
 
             AnimatedVisibility(visible = navigationStudio.visible, enter = overlayEnter, exit = overlayExit) {
+                com.luc4n3x.levyra.ui.components.LevyraStudioTheme {
                 NavigationStudioOverlay(
                     settings = navigationStudio.settings,
                     onUpdate = viewModel::setNavigationStudioSettings,
                     onClose = viewModel::closeNavigationStudio
                 )
+                }
             }
 
             AnimatedVisibility(visible = state.showYourSound, enter = overlayEnter, exit = overlayExit) {
@@ -3649,7 +4182,25 @@ fun LevyraApp(
                 )
             }
 
+            collectionQuickTarget?.let { target ->
+                CollectionQuickActionSheet(
+                    target = target,
+                    handlers = CollectionQuickHandlers(
+                        openAlbum = viewModel::openAlbum,
+                        downloadAlbum = viewModel::exportAlbumHit,
+                        togglePinAlbum = viewModel::toggleSpeedDialAlbum,
+                        openPlaylist = viewModel::openPlaylistHit,
+                        playPlaylist = viewModel::playPlaylistHit,
+                        downloadPlaylist = viewModel::exportPlaylistHit
+                    ),
+                    speedDialPins = state.speedDialPins,
+                    animationsEnabled = state.animationsEnabled,
+                    onDismiss = { collectionQuickTarget = null }
+                )
+            }
+
             trackActionTarget?.let { target ->
+                val contentFilterState by viewModel.contentFilterState.collectAsStateWithLifecycle()
                 val download = remember(state.downloads, target.id) {
                     state.downloads.firstOrNull { it.trackId == target.id }
                 }
@@ -3710,7 +4261,12 @@ fun LevyraApp(
                         )
                     },
                     isPinnedToHome = SpeedDial.songKey(target)?.let { key -> state.speedDialPins.any { it.key == key } } == true,
-                    onTogglePinToHome = { viewModel.toggleSpeedDialTrack(target) }
+                    onTogglePinToHome = { viewModel.toggleSpeedDialTrack(target) },
+                    contentFilter = contentFilterState.trackActions(
+                        track = target,
+                        onToggleBlock = { viewModel.toggleBlockTrack(target) },
+                        onLabel = { label -> viewModel.setTrackAiLabel(target, label) }
+                    )
                 )
             }
 
@@ -3734,22 +4290,6 @@ fun LevyraApp(
     }
 }
 
-private data class DownloadHudItem(
-    val taskKey: String,
-    val progress: Int,
-    val title: String,
-    val count: Int
-)
-
-private fun LevyraUiState.activeDownloadHudItem(strings: LevyraStrings): DownloadHudItem? {
-    val ids = downloadingTrackIds.toList()
-    if (ids.isEmpty()) return null
-    val primaryId = ids.maxByOrNull { downloadProgressByTrackId[it] ?: 1 } ?: return null
-    val progress = (downloadProgressByTrackId[primaryId] ?: 1).coerceIn(1, 99)
-    val rawTitle = downloadTitleByTrackId[primaryId].orEmpty().ifBlank { strings.song }
-    val title = if (ids.size > 1) "$rawTitle +${ids.size - 1}" else rawTitle
-    return DownloadHudItem(taskKey = primaryId, progress = progress, title = title, count = ids.size)
-}
 
 private fun downloadHudBottomPadding(state: LevyraUiState, dockSideBySide: Boolean): Dp {
     return when {
@@ -3763,12 +4303,15 @@ private fun tabBarBottomContentInset(miniPlayerVisible: Boolean, animationsEnabl
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navigationHeight = when {
         LevyraIsNocturne -> (LocalNocturneNavigationHeight.current?.value ?: 64.dp) + 1.dp
+        LevyraIsMono -> MonoDesign.navHeight + 8.dp
         LevyraIsPrism -> LocalNocturneNavigationHeight.current?.value ?: 80.dp
         else -> LevyraTabBarCompactHeight
     }
     val collapsed = navigationHeight + navigationBarInset + LevyraBottomContentGap + LocalNavDockExtraClearance.current
-    val miniPlayerExtra = if (LevyraIsPrism) {
+    val miniPlayerExtra = if (LevyraIsPrism && !LevyraIsMono) {
         84.dp
+    } else if (LocalDockMiniMerged.current()) {
+        0.dp
     } else if (levyraWindowIsCompactLandscape()) {
         (LevyraMiniPlayerHeight - LevyraTabBarHeight).coerceAtLeast(0.dp)
     } else {
@@ -3804,115 +4347,6 @@ private fun animatedBottomContentInset(
         label = "bottomContentInset"
     )
     return inset
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun DownloadProgressHud(
-    state: LevyraUiState,
-    minimized: Boolean,
-    onMinimizedChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalLevyraStrings.current
-    val item = state.activeDownloadHudItem(strings) ?: return
-    val colors = MaterialTheme.colorScheme
-    val progress by animateFloatAsState(
-        targetValue = item.progress / 100f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
-        label = "downloadHudProgress"
-    )
-    AnimatedContent(
-        targetState = minimized,
-        transitionSpec = {
-            fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.85f) togetherWith
-                fadeOut(tween(120)) using SizeTransform(clip = false)
-        },
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterEnd,
-        label = "downloadHudMode"
-    ) { compact ->
-        if (compact) {
-            Surface(
-                onClick = { onMinimizedChange(false) },
-                shape = CircleShape,
-                color = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .wrapContentWidth(Alignment.End)
-                    .size(52.dp)
-                    .semantics { contentDescription = "${strings.downloadInProgress} ${item.progress}%" }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    CircularWavyProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.size(44.dp),
-                        color = colors.primary,
-                        trackColor = colors.primary.copy(alpha = 0.18f)
-                    )
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                }
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = colors.surfaceContainerHigh,
-                contentColor = colors.onSurface,
-                shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(colors.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularWavyProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.size(40.dp),
-                            color = colors.primary,
-                            trackColor = colors.primary.copy(alpha = 0.18f)
-                        )
-                        Icon(
-                            Icons.Rounded.Download,
-                            contentDescription = null,
-                            tint = colors.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${if (item.count > 1) strings.downloadsInProgress else strings.downloadInProgress} · ${item.progress}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(onClick = { onMinimizedChange(true) }) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = strings.showLess, tint = colors.onSurfaceVariant)
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = strings.close, tint = colors.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -4005,7 +4439,7 @@ private fun PreUpdateBackupFailedDialog(
     )
 }
 
-private fun formatVaultTimestamp(timestampMs: Long, languageCode: String): String {
+internal fun formatVaultTimestamp(timestampMs: Long, languageCode: String): String {
     val locale = Locale.forLanguageTag(languageCode.replace('_', '-'))
     return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale)
         .format(java.util.Date(timestampMs))
@@ -4257,15 +4691,21 @@ private fun AlbumOverlay(
     onPlayTracksNext: (List<Track>) -> Unit,
     onAddTracksToQueue: (List<Track>) -> Unit,
     onToggleFavorites: (List<Track>) -> Unit,
+    onDislikeTracks: (List<Track>) -> Unit,
     onExportTracks: (List<Track>) -> Unit,
     onAddTracksToPlaylist: (String, List<Track>) -> Unit,
     onCreatePlaylistWithTracks: (String, List<Track>) -> Unit,
+    onAddAlbumToPlaylist: (String) -> Unit,
+    onCreatePlaylistWithAlbum: (String) -> Unit,
     onOpenAlbumArtist: () -> Unit,
     onOpenTrackArtist: (Track) -> Unit,
     onOpenPlayer: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenRelatedAlbum: (AlbumHit) -> Unit = {},
+    onOpenRelatedPlaylist: (PlaylistHit) -> Unit = {}
 ) {
     val detail = state.albumDetail
+    var albumPlaylistPicker by remember(detail?.album?.browseId, detail?.album?.title, detail?.album?.artist) { mutableStateOf(false) }
     val album = detail?.album
     val tracks = detail?.tracks.orEmpty()
     val description = detail?.description.orEmpty()
@@ -4276,6 +4716,7 @@ private fun AlbumOverlay(
     val listState = rememberSaveable(album?.browseId, album?.title, saver = LazyListState.Saver) {
         LazyListState()
     }
+    val trackReveal = rememberLazyRevealMemory(listState)
     var addTarget by remember { mutableStateOf<Track?>(null) }
     var batchAddTargets by remember { mutableStateOf<List<Track>>(emptyList()) }
     val selection = rememberTrackSelectionState()
@@ -4323,16 +4764,19 @@ private fun AlbumOverlay(
     )
     val lightTheme = LevyraIsLight
     val nocturne = LevyraIsNocturne
-    val stageTarget = remember(albumPalette, lightTheme, nocturne) {
-        albumStageColors(Color(albumPalette.start), Color(albumPalette.end), lightTheme)
+    val albumPureBlack = LevyraIsPureBlack
+    val stageTarget = remember(albumPalette, lightTheme, nocturne, albumPureBlack) {
+        albumPageColors(Color(albumPalette.start), Color(albumPalette.end), lightTheme, LevyraIsDefaultSkin, albumPureBlack)
     }
     val stage = animatedImmersiveMediaColors(
         target = stageTarget,
         animated = state.animationsEnabled,
         labelPrefix = "album"
     )
+    val listStage = com.luc4n3x.levyra.ui.media.skinListColors(stage)
     val motionEnabled = state.animationsEnabled && state.motionArtworkEnabled
     var albumMenuExpanded by rememberSaveable(album?.browseId, album?.title) { mutableStateOf(false) }
+    var canvasAspect by remember(album?.browseId, album?.title) { mutableStateOf<Float?>(null) }
     var albumDescriptionExpanded by rememberSaveable(album?.browseId, album?.title) { mutableStateOf(false) }
     var albumDescriptionOverflows by remember(description) { mutableStateOf(false) }
     val albumOverline = remember(album?.year, strings) {
@@ -4351,22 +4795,9 @@ private fun AlbumOverlay(
     }
     val albumPinned = album?.let { SpeedDial.albumKey(it) }
         ?.let { key -> state.speedDialPins.any { it.key == key } } == true
-    val shareAlbum: () -> Unit = {
-        album?.let { currentAlbum ->
-            val shareText = buildString {
-                append(currentAlbum.title)
-                if (currentAlbum.artist.isNotBlank()) append(" - ").append(currentAlbum.artist)
-                if (currentAlbum.browseId.isNotBlank()) {
-                    append("\nhttps://music.youtube.com/browse/").append(currentAlbum.browseId)
-                }
-            }
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, shareText)
-            }
-            context.startActivity(Intent.createChooser(intent, strings.share))
-        }
-    }
+    val shareAlbum: () -> Unit = { album?.let { shareAlbumHit(context, it, strings) } }
+    val appleTail = state.albumDetail?.takeIf { LevyraIsAppleMusic && tracks.isNotEmpty() && (it.footer.isNotBlank() || it.relatedShelves.isNotEmpty()) }
+    val suggestionShelves = albumSuggestionShelvesFor(detail, tracks)
     val albumTrackItems: LazyListScope.(Dp) -> Unit = { gutter ->
         when {
             tracksLoading -> items(
@@ -4374,7 +4805,7 @@ private fun AlbumOverlay(
                 key = { index -> "album-skeleton-$index" },
                 contentType = { "album-skeleton" }
             ) {
-                AlbumTrackSkeleton(stage = stage, modifier = Modifier.padding(horizontal = gutter))
+                AlbumTrackSkeleton(stage = listStage, modifier = Modifier.padding(horizontal = gutter))
             }
             tracks.isNotEmpty() -> itemsIndexed(
                 items = tracks,
@@ -4382,40 +4813,42 @@ private fun AlbumOverlay(
                 contentType = { _, _ -> "album-track" }
             ) { index, track ->
                 val selectionKey = trackSelectionKey(track)
-                AlbumTrackRow(
-                    index = index,
-                    count = tracks.size,
-                    track = track,
-                    albumArtist = album?.artist.orEmpty(),
-                    stage = stage,
-                    presentation = AlbumTrackRowPresentation(
-                        isCurrent = uiTrackMatches(state.currentTrack, track),
-                        isPlaying = state.isPlaying,
-                        isFavorite = track.id in state.favoriteIds,
-                        isDownloading = track.id in state.downloadingTrackIds,
-                        isDownloaded = track.id in state.downloadedTrackIds,
-                        downloadProgress = state.downloadProgressByTrackId[track.id],
-                        selected = selection.isSelected(selectionKey),
-                        selectionActive = selection.isActive
-                    ),
-                    actions = AlbumTrackRowActions(
-                        onLongClick = { selection.start(selectionKey) },
-                        onPlay = {
-                            if (selection.isActive) {
-                                selection.toggle(selectionKey)
-                            } else if (uiTrackMatches(state.currentTrack, track)) {
-                                onOpenPlayer()
-                            } else {
-                                onPlay(track)
-                            }
-                        },
-                        onFavorite = { onFavorite(track) },
-                        onDownload = { onDownload(track) },
-                        onAddToPlaylist = { addTarget = track },
-                        onArtist = { onOpenTrackArtist(track) }
-                    ),
-                    modifier = Modifier.padding(horizontal = gutter)
-                )
+                LazyRevealItem(listState, entrance = false, revealed = trackReveal, revealKey = "album-track-$index-${track.id}") {
+                    AlbumTrackRow(
+                        index = index,
+                        count = tracks.size,
+                        track = track,
+                        albumArtist = album?.artist.orEmpty(),
+                        stage = listStage,
+                        presentation = AlbumTrackRowPresentation(
+                            isCurrent = uiTrackMatches(state.currentTrack, track),
+                            isPlaying = state.isPlaying,
+                            isFavorite = track.id in state.favoriteIds,
+                            isDownloading = track.id in state.downloadingTrackIds,
+                            isDownloaded = track.id in state.downloadedTrackIds,
+                            downloadProgress = state.downloadProgressByTrackId[track.id],
+                            selected = selection.isSelected(selectionKey),
+                            selectionActive = selection.isActive
+                        ),
+                        actions = AlbumTrackRowActions(
+                            onLongClick = { selection.start(selectionKey) },
+                            onPlay = {
+                                if (selection.isActive) {
+                                    selection.toggle(selectionKey)
+                                } else if (uiTrackMatches(state.currentTrack, track)) {
+                                    onOpenPlayer()
+                                } else {
+                                    onPlay(track)
+                                }
+                            },
+                            onFavorite = { onFavorite(track) },
+                            onDownload = { onDownload(track) },
+                            onAddToPlaylist = { addTarget = track },
+                            onArtist = { onOpenTrackArtist(track) }
+                        ),
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
+                }
             }
             album != null && !state.albumLoading -> item(key = "album-no-tracks") {
                 Box(modifier = Modifier.padding(horizontal = gutter, vertical = 8.dp)) {
@@ -4423,6 +4856,13 @@ private fun AlbumOverlay(
                 }
             }
         }
+        if (appleTail != null) item(key = "album-apple-tail", contentType = "album-apple-tail") {
+            com.luc4n3x.levyra.ui.media.AppleAlbumTail(appleTail.footer, appleTail.relatedShelves, stage, bottomSpace = selection.listBottomPadding(albumBottomInset), onOpen = { related ->
+                val item = AppleCatalogItem(id = related.id, kind = if (related.playlist) AppleCatalogItemKind.Playlist else AppleCatalogItemKind.Album, title = related.title, subtitle = related.subtitle, artworkTemplate = related.artworkUrl, url = related.url)
+                if (related.playlist) onOpenRelatedPlaylist(item.toApplePlaylistHit()) else onOpenRelatedAlbum(item.toArtistAlbumHit(related.subtitle))
+            })
+        }
+        albumSuggestionsItem(suggestionShelves, gutter, stage, onOpenRelatedAlbum)
     }
 
     BoxWithConstraints(
@@ -4432,6 +4872,7 @@ private fun AlbumOverlay(
             .windowInsetsPadding(LevyraHorizontalSafeInsets)
     ) {
         val split = resolvePlayerPane(maxWidth.value, maxHeight.value) == LevyraPlayerPane.SideBySide
+        val centeredHero = albumUsesCenteredHero(split)
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val topBarHeight = statusTop + ALBUM_TOP_BAR_HEIGHT
         val topBarPx = with(density) { topBarHeight.toPx() }
@@ -4443,6 +4884,8 @@ private fun AlbumOverlay(
                 listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > threshold
             }
         }
+        val heroScroll = rememberImmersiveHeroScroll(listState)
+        val albumGlass = rememberTopBlurGlass()
 
         when {
             album == null -> {
@@ -4465,127 +4908,137 @@ private fun AlbumOverlay(
             }
             else -> {
                 val gutter = albumContentGutter(maxWidth)
-                ArtworkBackdropWash(
-                    artworkUrl = cover,
-                    tint = stage.fieldTop,
-                    base = stage.base,
-                    modifier = Modifier.fillMaxSize()
-                )
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = selection.listBottomPadding(albumBottomInset))
-                ) {
-                    item(key = "album-hero", contentType = "album-hero") {
-                        ImmersiveMediaHero(
-                            title = album.title,
-                            overline = albumOverline,
-                            subtitle = album.artist,
-                            metadata = albumMetadata,
-                            colors = stage,
-                            wide = split,
-                            viewportWidth = maxWidth,
-                            viewportHeight = maxHeight,
-                            topBarHeight = topBarHeight,
-                            onSubtitleClick = onOpenAlbumArtist.takeIf { album.artist.isNotBlank() },
-                            actions = {
-                                ImmersiveMediaActionRow(
-                                    primary = ImmersiveMediaPrimaryAction(
-                                        enabled = tracks.isNotEmpty() || trackLoadFailed,
-                                        label = when {
-                                            trackLoadFailed -> strings.exploreSamplesRetry
-                                            albumIsPlaying -> strings.pause
-                                            else -> strings.play
-                                        },
-                                        contentDescription = when {
-                                            trackLoadFailed -> strings.exploreSamplesRetry
-                                            albumIsPlaying -> strings.pause
-                                            else -> strings.play
-                                        },
-                                        icon = when {
-                                            trackLoadFailed -> Icons.Rounded.Refresh
-                                            albumIsPlaying -> Icons.Rounded.Pause
-                                            else -> Icons.Rounded.PlayArrow
-                                        },
-                                        loading = albumIsResolving,
-                                        onClick = when {
-                                            trackLoadFailed -> onRetry
-                                            albumIsActive -> onTogglePlayback
-                                            else -> onPlayAll
+                Box(modifier = Modifier.fillMaxSize().glassBackdropSource(albumGlass)) {
+                    AlbumArtworkWash(
+                        visible = !centeredHero,
+                        artworkUrl = cover,
+                        tint = stage.fieldTop,
+                        base = stage.base,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = if (appleTail != null) 0.dp else selection.listBottomPadding(albumBottomInset))
+                    ) {
+                        item(key = "album-hero", contentType = "album-hero") {
+                            ImmersiveMediaHero(
+                                title = album.title,
+                                overline = albumOverline,
+                                subtitle = album.artist,
+                                metadata = albumMetadata,
+                                colors = stage,
+                                wide = split,
+                                viewportWidth = this@BoxWithConstraints.maxWidth,
+                                viewportHeight = this@BoxWithConstraints.maxHeight,
+                                topBarHeight = topBarHeight,
+                                onSubtitleClick = onOpenAlbumArtist.takeIf { album.artist.isNotBlank() },
+                                centered = centeredHero,
+                                artworkAspect = canvasAspect,
+                                scroll = heroScroll,
+                                artworkUrl = cover,
+                                actions = {
+                                    ImmersiveMediaActionRow(
+                                        centered = centeredHero,
+                                        primary = ImmersiveMediaPrimaryAction(
+                                            enabled = tracks.isNotEmpty() || trackLoadFailed,
+                                            label = when {
+                                                trackLoadFailed -> strings.exploreSamplesRetry
+                                                albumIsPlaying -> strings.pause
+                                                else -> strings.play
+                                            },
+                                            contentDescription = when {
+                                                trackLoadFailed -> strings.exploreSamplesRetry
+                                                albumIsPlaying -> strings.pause
+                                                else -> strings.play
+                                            },
+                                            icon = when {
+                                                trackLoadFailed -> Icons.Rounded.Refresh
+                                                albumIsPlaying -> Icons.Rounded.Pause
+                                                else -> Icons.Rounded.PlayArrow
+                                            },
+                                            loading = albumIsResolving,
+                                            onClick = when {
+                                                trackLoadFailed -> onRetry
+                                                albumIsActive -> onTogglePlayback
+                                                else -> onPlayAll
+                                            }
+                                        ),
+                                        shuffleLabel = strings.shuffle,
+                                        downloadLabel = strings.download,
+                                        colors = stage,
+                                        shuffleEnabled = tracks.size > 1 && !trackLoadFailed,
+                                        downloadEnabled = tracks.isNotEmpty(),
+                                        onShuffle = onShuffleAll,
+                                        onDownload = onDownloadAlbum,
+                                        secondary = {
+                                            ImmersiveMediaQuietAction(
+                                                icon = if (albumSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                label = if (albumSaved) strings.removeFromFavorites else strings.addToFavorites,
+                                                enabled = tracks.isNotEmpty(),
+                                                colors = stage,
+                                                active = albumSaved,
+                                                activeTint = LevyraPink,
+                                                toggleable = true,
+                                                onClick = onToggleAlbumFavorite
+                                            )
                                         }
-                                    ),
-                                    shuffleLabel = strings.shuffle,
-                                    downloadLabel = strings.download,
-                                    colors = stage,
-                                    shuffleEnabled = tracks.size > 1 && !trackLoadFailed,
-                                    downloadEnabled = tracks.isNotEmpty(),
-                                    onShuffle = onShuffleAll,
-                                    onDownload = onDownloadAlbum,
-                                    secondary = {
-                                        ImmersiveMediaQuietAction(
-                                            icon = if (albumSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                            label = if (albumSaved) strings.removeFromFavorites else strings.addToFavorites,
-                                            enabled = tracks.isNotEmpty(),
-                                            colors = stage,
-                                            active = albumSaved,
-                                            activeTint = LevyraPink,
-                                            toggleable = true,
-                                            onClick = onToggleAlbumFavorite
+                                    )
+                                },
+                                artwork = {
+                                    AlbumArtworkLayer(
+                                        cover = cover,
+                                        title = album.title,
+                                        motionArtwork = state.albumMotionArtwork,
+                                        motionEnabled = motionEnabled,
+                                        canvasQuality = state.interfaceSettings.canvasQuality,
+                                        staticMotion = !centeredHero,
+                                        onVideoAspect = { canvasAspect = it },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            )
+                        }
+                        if (description.isNotBlank()) {
+                            item(key = "album-description", contentType = "album-description") {
+                                val canToggleDescription = albumDescriptionExpanded || albumDescriptionOverflows
+                                Column(
+                                    modifier = Modifier
+                                        .padding(start = gutter, end = gutter, top = 4.dp, bottom = 16.dp)
+                                        .fillMaxWidth()
+                                        .clip(LevyraPlayerDesign.ShapeSm)
+                                        .clickable(enabled = canToggleDescription, role = Role.Button) {
+                                            albumDescriptionExpanded = !albumDescriptionExpanded
+                                        }
+                                        .padding(horizontal = LevyraPlayerDesign.SpaceXs, vertical = LevyraPlayerDesign.SpaceSm),
+                                    verticalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceXs)
+                                ) {
+                                    Text(
+                                        text = description,
+                                        color = listStage.contentMuted,
+                                        fontSize = 14.sp,
+                                        lineHeight = 21.sp,
+                                        letterSpacing = (-0.1).sp,
+                                        maxLines = if (albumDescriptionExpanded) Int.MAX_VALUE else 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { result ->
+                                            if (!albumDescriptionExpanded) {
+                                                albumDescriptionOverflows = result.hasVisualOverflow
+                                            }
+                                        }
+                                    )
+                                    if (canToggleDescription) {
+                                        ArtistTonalPill(
+                                            text = if (albumDescriptionExpanded) strings.showLess else strings.readAll,
+                                            icon = if (albumDescriptionExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                            onClick = { albumDescriptionExpanded = !albumDescriptionExpanded }
                                         )
                                     }
-                                )
-                            },
-                            artwork = {
-                                AlbumArtworkLayer(
-                                    cover = cover,
-                                    title = album.title,
-                                    motionArtwork = state.albumMotionArtwork,
-                                    motionEnabled = motionEnabled,
-                                    canvasQuality = state.interfaceSettings.canvasQuality,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        )
-                    }
-                    if (description.isNotBlank()) {
-                        item(key = "album-description", contentType = "album-description") {
-                            val canToggleDescription = albumDescriptionExpanded || albumDescriptionOverflows
-                            Column(
-                                modifier = Modifier
-                                    .padding(start = gutter, end = gutter, top = 4.dp, bottom = 16.dp)
-                                    .fillMaxWidth()
-                                    .clip(LevyraPlayerDesign.ShapeSm)
-                                    .clickable(enabled = canToggleDescription, role = Role.Button) {
-                                        albumDescriptionExpanded = !albumDescriptionExpanded
-                                    }
-                                    .padding(horizontal = LevyraPlayerDesign.SpaceXs, vertical = LevyraPlayerDesign.SpaceSm),
-                                verticalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceXs)
-                            ) {
-                                Text(
-                                    text = description,
-                                    color = stage.contentMuted,
-                                    fontSize = 14.sp,
-                                    lineHeight = 21.sp,
-                                    letterSpacing = (-0.1).sp,
-                                    maxLines = if (albumDescriptionExpanded) Int.MAX_VALUE else 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    onTextLayout = { result ->
-                                        if (!albumDescriptionExpanded) {
-                                            albumDescriptionOverflows = result.hasVisualOverflow
-                                        }
-                                    }
-                                )
-                                if (canToggleDescription) {
-                                    ArtistTonalPill(
-                                        text = if (albumDescriptionExpanded) strings.showLess else strings.readAll,
-                                        icon = if (albumDescriptionExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                        onClick = { albumDescriptionExpanded = !albumDescriptionExpanded }
-                                    )
                                 }
                             }
                         }
+                        albumTrackItems(gutter)
                     }
-                    albumTrackItems(gutter)
                 }
             }
         }
@@ -4598,7 +5051,11 @@ private fun AlbumOverlay(
             animated = state.animationsEnabled,
             backLabel = strings.back,
             onBack = onClose,
+            heroScroll = heroScroll,
+            glass = albumGlass,
+            artworkUrl = cover,
             actions = {
+                CenteredAlbumDownloadAction(hasAlbum = album != null, centered = centeredHero, label = strings.download, enabled = tracks.isNotEmpty(), onDownload = onDownloadAlbum)
                 if (album != null) {
                     Box {
                         PlayerGlassIconButton(
@@ -4630,6 +5087,12 @@ private fun AlbumOverlay(
                                         )
                                     }
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(strings.playlistAlbumCopy().addAlbumToPlaylist) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                                enabled = tracks.isNotEmpty(),
+                                onClick = { albumMenuExpanded = false; albumPlaylistPicker = true }
                             )
                             DropdownMenuItem(
                                 text = { Text(strings.share) },
@@ -4683,7 +5146,8 @@ private fun AlbumOverlay(
                 onAddToQueue = onAddTracksToQueue,
                 onAddToPlaylist = { batchAddTargets = it },
                 onFavorite = onToggleFavorites,
-                onDownload = onExportTracks
+                onDownload = onExportTracks,
+                onDislike = onDislikeTracks
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -4702,6 +5166,29 @@ private fun AlbumOverlay(
                 onCreateWith = { name ->
                     onCreatePlaylistWithTrack(name, track)
                     addTarget = null
+                }
+            )
+        }
+
+        if (albumPlaylistPicker && album != null && tracks.isNotEmpty()) {
+            val albumCopy = strings.playlistAlbumCopy()
+            val containing = remember(state.playlists, album) {
+                state.playlists.filter { it.containsAlbum(album) }.mapTo(hashSetOf()) { it.id }
+            }
+            com.luc4n3x.levyra.ui.library.AddTracksToPlaylistDialog(
+                tracks = tracks,
+                playlists = state.playlists,
+                title = albumCopy.addAlbumToPlaylist,
+                unavailablePlaylistIds = containing,
+                unavailableLabel = albumCopy.inPlaylist,
+                onDismiss = { albumPlaylistPicker = false },
+                onAdd = { playlistId ->
+                    onAddAlbumToPlaylist(playlistId)
+                    albumPlaylistPicker = false
+                },
+                onCreate = { name ->
+                    onCreatePlaylistWithAlbum(name)
+                    albumPlaylistPicker = false
                 }
             )
         }
@@ -4779,13 +5266,17 @@ private fun AlbumArtworkLayer(
     motionArtwork: com.luc4n3x.levyra.feature.motion.MotionArtwork?,
     motionEnabled: Boolean,
     canvasQuality: LevyraCanvasQuality,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    staticMotion: Boolean = true,
+    onVideoAspect: (Float?) -> Unit = {}
 ) {
     MotionArtworkLayer(
         artwork = motionArtwork,
         enabled = motionEnabled,
         isPlaying = false,
         pageMode = true,
+        staticArtworkMotionEnabled = staticMotion,
+        onVideoAspect = onVideoAspect,
         cornerRadius = 0.dp,
         presentation = MotionArtworkPresentation.Cinematic,
         quality = canvasQuality,
@@ -4794,7 +5285,8 @@ private fun AlbumArtworkLayer(
         SeamlessArtworkImage(
             url = cover,
             contentDescription = title,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            placeholderUrl = LocalCardTransformImage.current
         ) {
             Box(
                 modifier = Modifier
@@ -4851,10 +5343,11 @@ private fun AlbumTrackRow(
     actions: AlbumTrackRowActions,
     modifier: Modifier = Modifier
 ) {
+    if (LevyraIsAtelier || com.luc4n3x.levyra.ui.theme.LevyraIsMono) return com.luc4n3x.levyra.ui.media.SkinCraftedAlbumTrackRow(index, track, albumTrackSubtitle(track.artist.takeIf { albumTrackShowsArtist(it, albumArtist, false) }.orEmpty(), albumTrackDownloadStatus(presentation, LocalLevyraStrings.current)), presentation.isCurrent, presentation.isPlaying, presentation.selected, presentation.isDownloaded, presentation.downloadProgress.takeIf { presentation.isDownloading && !presentation.isDownloaded }, actions.onPlay, actions.onLongClick, modifier) { AlbumTrackTrailing(track, stage, presentation, actions) }
     if (SkinAlbumTrackRow(
             index, index == count - 1, track,
             track.artist.takeIf { albumTrackShowsArtist(track.artist, albumArtist, true) }.orEmpty(),
-            presentation.isCurrent, presentation.selected, actions.onPlay, actions.onLongClick, modifier
+            presentation.isCurrent, presentation.selected, actions.onPlay, actions.onLongClick, modifier, stage
         )
     ) return
     val strings = LocalLevyraStrings.current
@@ -4867,8 +5360,7 @@ private fun AlbumTrackRow(
             .fillMaxWidth()
             .padding(vertical = 1.dp)
             .heightIn(min = ALBUM_TRACK_ROW_HEIGHT)
-            .clip(levyraGroupedListShape(index, count))
-            .background(albumTrackRowBackground(presentation, stage, spotify))
+            .albumTrackRowSurface(index, count, presentation, stage, spotify)
             .semantics { this.selected = presentation.selected }
             .combinedClickable(onClick = actions.onPlay, onLongClick = actions.onLongClick)
             .padding(start = LevyraCardDesign.RowHorizontalPadding, top = 8.dp, bottom = 8.dp),
@@ -4882,8 +5374,8 @@ private fun AlbumTrackRow(
             stage = stage
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.RowLineGap)) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = if (presentation.isCurrent) stage.accent else stage.content,
                 style = LevyraType.contentTitle,
                 maxLines = 1,
@@ -5052,6 +5544,33 @@ private fun AlbumTrackSkeleton(stage: AlbumStageColors, modifier: Modifier = Mod
 
 private val ALBUM_TRACK_ROW_HEIGHT = LevyraCardDesign.RowHeight
 private val ALBUM_TRACK_INDEX_WIDTH = 30.dp
+private val ALBUM_FLUSH_ROW_SHAPE = RoundedCornerShape(18.dp)
+
+private fun Modifier.albumTrackRowSurface(
+    index: Int,
+    count: Int,
+    presentation: AlbumTrackRowPresentation,
+    stage: AlbumStageColors,
+    spotify: Boolean
+): Modifier {
+    if (!LevyraIsDefaultSkin) return clip(levyraGroupedListShape(index, count)).background(albumTrackRowBackground(presentation, stage, spotify))
+    val showDivider = index < count - 1 && !presentation.isCurrent && !presentation.selected
+    val divider = stage.hairline
+    return clip(ALBUM_FLUSH_ROW_SHAPE)
+        .background(albumFlushRowBackground(presentation, stage))
+        .drawBehind {
+            if (showDivider) {
+                val inset = (LevyraCardDesign.RowHorizontalPadding + ALBUM_TRACK_INDEX_WIDTH + LevyraPlayerDesign.SpaceMd).toPx()
+                drawLine(divider, Offset(inset, size.height - 0.5f), Offset(size.width, size.height - 0.5f), strokeWidth = 1f)
+            }
+        }
+}
+
+private fun albumFlushRowBackground(presentation: AlbumTrackRowPresentation, stage: AlbumStageColors): Color = when {
+    presentation.selected -> stage.accent.copy(alpha = 0.26f)
+    presentation.isCurrent -> stage.accent.copy(alpha = 0.16f)
+    else -> Color.Transparent
+}
 
 @Composable
 private fun ArtistOverlay(
@@ -5063,6 +5582,7 @@ private fun ArtistOverlay(
     onPlayTracksNext: (List<Track>) -> Unit,
     onAddTracksToQueue: (List<Track>) -> Unit,
     onToggleFavorites: (List<Track>) -> Unit,
+    onDislikeTracks: (List<Track>) -> Unit,
     onExportTracks: (List<Track>) -> Unit,
     onAddTracksToPlaylist: (String, List<Track>) -> Unit,
     onCreatePlaylistWithTracks: (String, List<Track>) -> Unit,
@@ -5142,20 +5662,28 @@ private fun ArtistOverlay(
         LazyListState()
     }
     val heroArtwork = profile?.let { it.thumbnailUrl.ifBlank { it.bannerUrl } }.orEmpty()
+    val toneArtwork = appleArtist?.heroArtworkUrl(ArtistTonePx)?.takeIf(String::isNotBlank)
+        ?: state.artistMotionArtwork?.posterUrl?.takeIf(String::isNotBlank)
+        ?: heroArtwork
     val fallbackPalette = remember(accentStart, accentEnd) {
         ArtworkPalette(accentStart.toArgb(), accentEnd.toArgb())
     }
     val artistPalette by rememberArtworkPalette(
-        paletteKey = profile?.let { "artist:" + it.browseId.ifBlank { it.name.trim().lowercase() } }.orEmpty(),
-        artworkUrl = heroArtwork,
+        paletteKey = profile?.let { "artist:" + it.browseId.ifBlank { it.name.trim().lowercase() } + ":" + toneArtwork.hashCode() }.orEmpty(),
+        artworkUrl = toneArtwork,
         fallback = fallbackPalette
     )
     val nocturne = LevyraIsNocturne
-    val atmosphereTargets = remember(artistPalette, nocturne) {
-        if (nocturne) Nocturne78Palette.black to Nocturne78Palette.cyan else {
-        val pair = harmonizePlayerAccents(Color(artistPalette.start), Color(artistPalette.end))
-        playerAmbienceOf(pair.primary, pair.secondary).tint to playerHighlightOf(pair.primary, pair.secondary)
-        }
+    var artistCanvasTone by remember(profile?.browseId, profile?.name, toneArtwork) { mutableStateOf<Color?>(null) }
+    SettleDefaultArtistTone(
+        key = Triple(profile?.browseId, profile?.name, toneArtwork),
+        enabled = LevyraIsDefaultSkin,
+        photoReady = artistPalette != fallbackPalette,
+        settled = { artistCanvasTone != null },
+        onSettle = { artistCanvasTone = Color(artistPalette.start) }
+    )
+    val atmosphereTargets = remember(artistPalette, nocturne, artistCanvasTone) {
+        if (nocturne) Nocturne78Palette.black to Nocturne78Palette.cyan else artistAtmosphereTargets(LevyraIsDefaultSkin, artistCanvasTone, Color(fallbackPalette.start), Color(artistPalette.start), Color(artistPalette.end))
     }
     val atmosphere by animateColorAsState(
         targetValue = atmosphereTargets.first,
@@ -5180,17 +5708,31 @@ private fun ArtistOverlay(
         )
     }
 
+    val defaultArtistPage = LevyraIsDefaultSkin
+    val lightTheme = LevyraIsLight
+    val pureBlack = LevyraIsPureBlack
+    val neutralBase = LevyraBlack
+    val defaultFieldTarget = remember(defaultArtistPage, artistCanvasTone, lightTheme, pureBlack, neutralBase) {
+        defaultArtistPageBase(artistCanvasTone, defaultArtistPage, lightTheme, pureBlack, neutralBase)
+    }
+    val pageBase by animateColorAsState(
+        targetValue = defaultFieldTarget,
+        animationSpec = LevyraMotion.spec(animated, LevyraMotion.palette()),
+        label = "artist-page-base"
+    )
+    var artistCanvasAspect by remember(heroEntranceKey) { mutableStateOf<Float?>(null) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(LevyraBlack)
+            .background(defaultArtistPageFloor(pageBase, neutralBase))
             .windowInsetsPadding(LevyraHorizontalSafeInsets)
     ) {
         val density = LocalDensity.current
         val heroCap = minOf(ArtistHeroMaxHeight, maxHeight * ArtistHeroViewportShare)
-        val heroHeight = if (LevyraIsAppleMusic) (maxWidth / AppleMusicDesign.artistHeroAspect).coerceAtMost(heroCap) else (maxWidth * ArtistHeroAspect).coerceAtMost(heroCap).coerceAtLeast(minOf(ArtistHeroMinHeight, heroCap))
+        val heroHeight = defaultArtistHeroHeightOr(defaultArtistPage, maxWidth, maxHeight, artistCanvasAspect, if (LevyraIsAppleMusic) (maxWidth / AppleMusicDesign.artistHeroAspect).coerceAtMost(heroCap) else (maxWidth * ArtistHeroAspect).coerceAtMost(heroCap).coerceAtLeast(minOf(ArtistHeroMinHeight, heroCap)))
         val heroHeightPx = with(density) { heroHeight.toPx() }
         val heroWidthPx = with(density) { maxWidth.roundToPx() }
+        val artworkHeightPx = defaultArtistArtworkHeightPx(defaultArtistPage, maxWidth, maxHeight, density, heroHeightPx)
         var appleHeroTimedOut by remember(state.artistListStateKey) { mutableStateOf(false) }
         val appleHeroEnabled = LevyraUsesAppleArtistHero
         val heroVisible = profile != null
@@ -5200,16 +5742,19 @@ private fun ArtistOverlay(
             appleHeroTimedOut = true
         }
         val awaitingAppleHero = appleHeroEnabled && appleArtist == null && !appleHeroTimedOut
-        val fittedHeroArtwork = remember(heroArtwork, heroWidthPx, heroHeightPx, appleArtist, awaitingAppleHero) {
+        val fittedHeroArtwork = remember(heroArtwork, heroWidthPx, artworkHeightPx, appleArtist, awaitingAppleHero) {
             when {
                 awaitingAppleHero -> ""
                 else -> appleArtist?.heroArtworkUrl(heroWidthPx.coerceAtMost(AppleHeroArtworkMaxPx))?.takeIf(String::isNotBlank)
-                    ?: LevyraPersonalOrbit.croppedArtworkUrl(heroArtwork, heroWidthPx, heroHeightPx.roundToInt())
+                    ?: LevyraPersonalOrbit.croppedArtworkUrl(heroArtwork, heroWidthPx, artworkHeightPx.roundToInt())
             }
         }
-        val heroMotion = when {
-            awaitingAppleHero -> null
-            else -> remember(appleArtist) { appleArtist?.heroMotion() } ?: state.artistMotionArtwork
+        val heroMotion = remember(appleArtist) { appleArtist?.heroMotion() } ?: state.artistMotionArtwork
+        val canvasPosterTone = rememberAppleCanvasEdgeColor(
+            if (defaultArtistPage && appleArtist?.squareMotion != null) fittedHeroArtwork else ""
+        )
+        LaunchedEffect(canvasPosterTone, profile?.browseId) {
+            canvasPosterTone?.let { artistCanvasTone = Color(it) }
         }
         val topBarPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + ArtistTopBarHeight).toPx() }
         val heroScroll: () -> Float = {
@@ -5234,6 +5779,7 @@ private fun ArtistOverlay(
             contentPadding = PaddingValues(bottom = selection.listBottomPadding(if (appleClosingOwnsBottom) 0.dp else artistBottomPadding)),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            with(listEntrance(this, artistListState)) {
             when {
                 state.artistLoading && profile == null -> {
                     item {
@@ -5256,6 +5802,30 @@ private fun ArtistOverlay(
                 else -> {
                     val artist = requireNotNull(profile) { "Artist profile required outside loading and error states" }
                     item(key = "artist-hero", contentType = "artist-hero") {
+                        ArtistHeroSlot(defaultArtistPage, defaultContent = {
+                        DefaultArtistHeroSection(
+                            artist = artist,
+                            artworkUrl = fittedHeroArtwork,
+                            height = heroHeight,
+                            pageBase = pageBase,
+                            highlight = highlight,
+                            motionArtwork = heroMotion,
+                            animationsEnabled = state.animationsEnabled,
+                            motionArtworkEnabled = state.motionArtworkEnabled,
+                            canvasQuality = state.interfaceSettings.canvasQuality,
+                            scroll = heroScroll,
+                            collapse = collapse,
+                            awaitingArtwork = awaitingAppleHero,
+                            isFollowed = isFollowed,
+                            canvasToneSettled = artistCanvasTone != null,
+                            onVideoAspect = { artistCanvasAspect = it },
+                            onCanvasTone = { artistCanvasTone = it },
+                            onPlay = onPlay,
+                            onPlayAll = onPlayAll,
+                            onToggleFollow = onToggleFollow,
+                            onOpenRelease = onOpenRelease
+                        )
+                        }) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             ArtistHero(
                                 profile = artist,
@@ -5303,7 +5873,7 @@ private fun ArtistOverlay(
                                 onPlay = artist.topSongs.firstOrNull()?.let { track -> { onPlay(track) } },
                                 onShuffle = artist.topSongs
                                     .takeIf { it.size > 1 }
-                                    ?.let { songs -> { onPlayAll(songs.shuffled()) } },
+                                    ?.let { songs -> LocalArtistCatalogActions.current?.shuffleAll ?: { onPlayAll(songs.shuffled()) } },
                                 onToggleFollow = onToggleFollow,
                                 isExcluded = isExcluded,
                                 onToggleExclude = { onToggleExclude(artist.browseId, artist.name) },
@@ -5319,6 +5889,7 @@ private fun ArtistOverlay(
                                 )
                             }
                         }
+                    }
                     }
                     if (state.artistLoading && artist.topSongs.isEmpty()) {
                         item(key = "artist-loading", contentType = "artist-loading") {
@@ -5375,7 +5946,7 @@ private fun ArtistOverlay(
                                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp)
                                 ) {
                                     val shownVideos = artist.videos.take(20)
-                                    items(shownVideos, key = { "artist-video-${it.id}" }) { track ->
+                                    items(shownVideos, key = { "artist-video-${it.id}" }, contentType = { "LevyraApp-shownVideos" }) { track ->
                                         VideoGlassCard(
                                             track = track,
                                             isCurrent = track.id == state.currentTrack?.id,
@@ -5416,9 +5987,11 @@ private fun ArtistOverlay(
                         artistReleaseItems(artist, strings, onOpenRelease)
                         artistPlaylistItems(artist, strings, onOpenPlaylist)
                         videoItems()
+                        defaultArtistAboutItem(defaultArtistPage, artist, heroArtwork, highlight)
                     }
                     artistClosingItems(artist, heroArtwork, strings, onOpenArtist, appleArtist, onOpenArtistByName, artistBottomPadding)
                 }
+            }
             }
         }
 
@@ -5448,7 +6021,8 @@ private fun ArtistOverlay(
                 onAddToQueue = onAddTracksToQueue,
                 onAddToPlaylist = { batchAddTargets = it },
                 onFavorite = onToggleFavorites,
-                onDownload = onExportTracks
+                onDownload = onExportTracks,
+                onDislike = onDislikeTracks
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -5495,9 +6069,18 @@ private fun ArtistOverlay(
                             onToggleExclude = { onToggleExclude(profile.browseId, profile.name) },
                             isPinnedToHome = pinnedToHome,
                             onTogglePinToHome = { onTogglePinToHome(profile) },
-                            onShuffle = profile.topSongs.takeIf { it.size > 1 }?.let { songs -> { onPlayAll(songs.shuffled()) } }
+                            onShuffle = profile.topSongs.takeIf { it.size > 1 }?.let { songs -> LocalArtistCatalogActions.current?.shuffleAll ?: { onPlayAll(songs.shuffled()) } }
                         )
                     }
+                } else {
+                    DefaultArtistTopActions(
+                        visible = defaultArtistPage,
+                        profile = profile,
+                        isExcluded = isExcluded,
+                        onToggleExclude = onToggleExclude,
+                        isPinnedToHome = pinnedToHome,
+                        onTogglePinToHome = onTogglePinToHome
+                    )
                 }
             }
         )
@@ -5654,6 +6237,18 @@ private fun ArtistPopularTracksShelf(
         }
         return
     }
+    if (LevyraIsDefaultSkin) {
+        DefaultArtistPopularShowcase(
+            tracks = rankedTracks,
+            currentId = currentId,
+            isPlaying = isPlaying,
+            isResolving = isResolving,
+            selection = selection,
+            onPlay = onPlay,
+            onPlayAll = { onPlayAll(distinctTracks) }
+        )
+        return
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -5716,7 +6311,7 @@ private fun ArtistPopularTracksShelf(
 }
 
 @Composable
-private fun RowScope.ArtistPopularHeader(strings: LevyraStrings, onPlayAll: () -> Unit) {
+internal fun RowScope.ArtistPopularHeader(strings: LevyraStrings, onPlayAll: () -> Unit) {
     val spotify = LevyraIsSpotify
     Text(
         text = if (spotify) LevyraSpotifySkinStrings.forCode(strings.code).popular else strings.popularTracks,
@@ -5811,7 +6406,7 @@ private fun ArtistPopularRevealBar(
 }
 
 @Composable
-private fun ArtistTonalPill(
+internal fun ArtistTonalPill(
     text: String,
     icon: ImageVector,
     onClick: () -> Unit
@@ -5856,10 +6451,7 @@ private fun ArtistPopularTrackRow(
     onPlay: () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
-    val subtitle = remember(track.youtubeViewCount, track.durationMs, strings.code) {
-        val plays = formatSearchViewCount(track.youtubeViewCount, strings.code)
-        plays.ifBlank { formatDuration(track.durationMs).takeIf { it != "--:--" }.orEmpty() }
-    }
+    val subtitle = remember(track.youtubeViewCount, track.durationMs, strings.code) { artistPopularSubtitle(track, strings) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -5891,8 +6483,7 @@ private fun ArtistPopularTrackRow(
             title = track.title,
             subtitle = subtitle,
             titleColor = if (isCurrent) LevyraCyan else LevyraText,
-            modifier = Modifier.weight(1f)
-        )
+            modifier = Modifier.weight(1f), explicit = track.explicit)
 
         Box(
             modifier = Modifier.size(32.dp),
@@ -5915,10 +6506,16 @@ private fun ArtistPopularTrackRow(
                     size = 18.dp,
                     contentDescription = strings.playing
                 )
+                else -> ArtistTrackDownloadedMark(track)
             }
         }
     }
 }
+
+internal fun artistPopularSubtitle(track: Track, strings: LevyraStrings): String = listOf(
+    formatSearchViewCount(track.youtubeViewCount, strings.code).takeIf(String::isNotBlank)?.let { "$it ${strings.pulsePlays}" }.orEmpty(),
+    formatDuration(track.durationMs).takeIf { it != "--:--" }.orEmpty()
+).filter(String::isNotBlank).joinToString(" · ")
 
 @Composable
 private fun ArtistPopularRank(rank: Int, isCurrent: Boolean) {
@@ -5938,7 +6535,8 @@ private fun ArtistPopularRank(rank: Int, isCurrent: Boolean) {
         ),
         textAlign = TextAlign.Center,
         maxLines = 1,
-        modifier = Modifier.width(30.dp)
+        softWrap = false,
+        modifier = Modifier.widthIn(min = 30.dp)
     )
 }
 
@@ -5966,101 +6564,6 @@ private val ArtistTopBarHeight = 64.dp
 private const val ArtistHeroParallax = 0.45f
 private const val ArtistTitleDockStart = 0.82f
 private val ArtistNameRise = 14.dp
-
-@Composable
-private fun ArtistFollowButton(isFollowed: Boolean, onClick: () -> Unit) {
-    val strings = LocalLevyraStrings.current
-    if (SkinFollowPill(isFollowed, strings.followArtist, strings.followingArtist, onClick)) return
-    val animated = LocalAnimationsEnabled.current
-    val followProgress by animateFloatAsState(
-        targetValue = if (isFollowed) 1f else 0f,
-        animationSpec = LevyraMotion.spec(animated, LevyraMotion.standard()),
-        label = "artist-follow-progress"
-    )
-    val container by animateColorAsState(
-        targetValue = if (isFollowed) Color.Transparent else LevyraText.copy(alpha = 0.10f),
-        animationSpec = LevyraMotion.spec(animated, LevyraMotion.standard()),
-        label = "artist-follow-container"
-    )
-    val outline by animateColorAsState(
-        targetValue = LevyraText.copy(alpha = if (isFollowed) 0.24f else 0f),
-        animationSpec = LevyraMotion.spec(animated, LevyraMotion.standard()),
-        label = "artist-follow-outline"
-    )
-    val interaction = remember { MutableInteractionSource() }
-    val corner = levyraExpressiveToggleCorner(
-        checked = isFollowed,
-        unchecked = 24.dp,
-        checkedCorner = 14.dp,
-        label = "artist-follow-corner"
-    )
-    val pressedCorner = levyraExpressiveCorner(
-        interactionSource = interaction,
-        rest = corner,
-        pressed = 12.dp,
-        label = "artist-follow-press"
-    )
-    Surface(
-        color = container,
-        shape = RoundedCornerShape(pressedCorner),
-        border = BorderStroke(1.dp, outline),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .levyraPressable(
-                onClick = onClick,
-                pressedScale = LevyraPressScale.Control,
-                interactionSource = interaction,
-                role = Role.Switch,
-                haptic = LevyraHapticAction.Confirm
-            )
-            .clearAndSetSemantics {
-                contentDescription = strings.followArtist
-                toggleableState = ToggleableState(isFollowed)
-                role = Role.Switch
-            }
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            ArtistFollowLabel(
-                icon = Icons.Rounded.PersonAdd,
-                text = strings.followArtist,
-                color = LevyraText,
-                visibility = { 1f - followProgress }
-            )
-            ArtistFollowLabel(
-                icon = Icons.Rounded.Check,
-                text = strings.followingArtist,
-                color = LevyraText,
-                visibility = { followProgress }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArtistFollowLabel(
-    icon: ImageVector,
-    text: String,
-    color: Color,
-    visibility: () -> Float
-) {
-    Row(
-        modifier = Modifier.graphicsLayer {
-            val shown = visibility()
-            alpha = shown
-            val scale = 0.92f + 0.08f * shown
-            scaleX = scale
-            scaleY = scale
-        },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-        Text(text = text, color = color, style = LevyraType.metadata.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-    }
-}
 
 @Composable
 private fun ArtistHero(
@@ -6226,9 +6729,11 @@ private fun ArtistHero(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() }
             )
-            if (audience.isNotBlank() && !LevyraIsAppleMusic) {
+            val heroStrings = LocalLevyraStrings.current
+            val heroLines = remember(profile, heroStrings, audience) { artistHeroStatLines(profile, heroStrings, audience) }
+            heroLines.forEach { line ->
                 Text(
-                    text = audience,
+                    text = line,
                     color = artistHeroAudienceColor(),
                     style = LevyraType.metadata,
                     maxLines = 1,
@@ -6272,8 +6777,9 @@ private fun ArtistActionBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ArtistFollowButton(isFollowed = isFollowed, onClick = onToggleFollow)
-        Spacer(modifier = Modifier.weight(1f))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            ArtistFollowButton(isFollowed = isFollowed, onClick = onToggleFollow)
+        }
         Box {
             Box(
                 modifier = Modifier
@@ -6386,7 +6892,7 @@ private fun ArtistTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LevyraBackButton(onClick = onClose, contentDescription = strings.back)
+        ImmersiveBackButton(onClick = onClose, contentDescription = strings.back)
         if (title != null) {
             Text(
                 text = title,
@@ -6433,7 +6939,8 @@ internal data class ArtistBiographyPresentation(
 internal fun buildArtistBiographyPresentation(
     biography: ArtistBiography,
     paragraphs: List<String>,
-    summary: String
+    summary: String,
+    uiLanguageCode: String = ""
 ): ArtistBiographyPresentation {
     val previewText = normalizeBiographyPreview(
         text = biography.text,
@@ -6442,186 +6949,19 @@ internal fun buildArtistBiographyPresentation(
     )
     val sourceLabel = biography.sourceLabel.trim()
     val wikipediaSource = sourceLabel.equals("Wikipedia", ignoreCase = true)
+    val sourceName = if (wikipediaSource) "Wikipedia" else sourceLabel
+    val biographyLanguage = biography.languageCode.takeIf(String::isNotBlank)?.let(ArtistLoreRepository::preferredLanguage)
+    val foreignLanguage = biographyLanguage?.takeIf {
+        uiLanguageCode.isNotBlank() && it != ArtistLoreRepository.preferredLanguage(uiLanguageCode)
+    }
     return ArtistBiographyPresentation(
         previewText = previewText,
         paragraphs = paragraphs.ifEmpty { listOf(previewText) },
-        sourceText = if (wikipediaSource) "Wikipedia" else sourceLabel,
+        sourceText = foreignLanguage?.let { "$sourceName · ${it.uppercase(Locale.ROOT)}" } ?: sourceName,
         showSource = sourceLabel.isNotBlank() && !sourceLabel.startsWith("YouTube", ignoreCase = true)
     )
 }
 
-@Composable
-private fun ArtistBio(
-    biography: ArtistBiography,
-    accentStart: Color,
-    accentEnd: Color,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalLevyraStrings.current
-    val editorial = remember(biography.text, biography.description, biography.languageCode) {
-        artistBiographyEditorial(
-            text = biography.text,
-            description = biography.description,
-            languageCode = biography.languageCode
-        )
-    }
-    val presentation = remember(
-        biography.text,
-        biography.sourceLabel,
-        editorial.paragraphs,
-        editorial.summary
-    ) {
-        buildArtistBiographyPresentation(
-            biography = biography,
-            paragraphs = editorial.paragraphs,
-            summary = editorial.summary
-        )
-    }
-    val biographyText = remember(presentation.paragraphs, presentation.previewText) {
-        presentation.paragraphs
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n")
-            .ifBlank { presentation.previewText }
-    }
-    var expanded by rememberSaveable(biography.pageId, biography.languageCode, biography.text) {
-        mutableStateOf(false)
-    }
-    var hasOverflow by remember(biographyText) { mutableStateOf(false) }
-    val accentBrush = remember(accentStart, accentEnd) {
-        Brush.linearGradient(
-            listOf(
-                accentStart.copy(alpha = 0.16f),
-                accentEnd.copy(alpha = 0.04f)
-            )
-        )
-    }
-
-    val animationsEnabled = LocalAnimationsEnabled.current
-    val badgeShape = artistBiographyBadgeShape()
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(artistBiographyBackground(accentBrush))
-            .then(
-                if (animationsEnabled) {
-                    Modifier.animateContentSize(animationSpec = LevyraMotion.emphasized())
-                } else {
-                    Modifier
-                }
-            )
-            .padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(badgeShape)
-                    .background(accentStart.copy(alpha = 0.32f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FormatQuote,
-                    contentDescription = null,
-                    tint = LevyraText,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Text(
-                text = strings.biography,
-                color = LevyraText,
-                style = LevyraType.sectionTitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() }
-            )
-            if (presentation.showSource) {
-                BiographyInlineSource(
-                    sourceText = presentation.sourceText,
-                    sourceUrl = biography.sourceUrl
-                )
-            }
-        }
-
-        Text(
-            text = biographyText,
-            color = LevyraText.copy(alpha = 0.86f),
-            style = LevyraType.metadata.copy(fontSize = 15.sp, lineHeight = 23.sp),
-            maxLines = if (expanded) Int.MAX_VALUE else 4,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { result ->
-                if (!expanded) hasOverflow = result.hasVisualOverflow
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 4.dp)
-        )
-
-        if (expanded || hasOverflow) {
-            ArtistTonalPill(
-                text = if (expanded) strings.showLess else strings.readAll,
-                icon = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                onClick = { expanded = !expanded }
-            )
-        }
-    }
-}
-
-private val ArtistBiographyShape = RoundedCornerShape(28.dp)
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun artistBiographyBadgeShape(): Shape = MaterialShapes.Cookie9Sided.toShape()
-
-
-@Composable
-private fun BiographyInlineSource(
-    sourceText: String,
-    sourceUrl: String
-) {
-    val context = LocalContext.current
-    Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = sourceUrl.isNotBlank()) {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl)))
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(LevyraText.copy(alpha = 0.08f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = sourceText,
-            color = LevyraMuted,
-            style = LevyraType.caption.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1
-        )
-        if (sourceUrl.isNotBlank()) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                contentDescription = sourceText,
-                tint = LevyraMuted,
-                modifier = Modifier.size(13.dp)
-            )
-        }
-    }
-    }
-}
 
 @Composable
 private fun ReleaseRadarRow(
@@ -6734,7 +7074,7 @@ private fun shareJamInvite(
 private fun openExternalUrl(
     context: android.content.Context,
     url: String,
-    strings: LevyraStrings = LevyraStrings.forCode("en")
+    strings: LevyraStrings
 ) {
     if (url.isBlank()) {
         Toast.makeText(context, strings.externalLinkUnavailable, Toast.LENGTH_LONG).show()
@@ -6745,802 +7085,6 @@ private fun openExternalUrl(
         context.startActivity(intent)
     }.onFailure {
         Toast.makeText(context, strings.cannotOpenExternalLink, Toast.LENGTH_LONG).show()
-    }
-}
-
-internal data class QueueEntry(
-    val key: String,
-    val track: Track
-)
-
-private data class QueueRemovalTarget(
-    val track: Track,
-    val spaceId: String,
-    val removable: Boolean
-)
-
-internal fun queueSelectionKeys(queue: List<Track>): List<String> =
-    buildQueueEntries(queue).map { it.key }
-
-internal fun reorderQueueEntries(
-    entries: List<QueueEntry>,
-    from: Int,
-    to: Int
-): List<QueueEntry> {
-    if (from !in entries.indices || to !in entries.indices || from == to) return entries
-    val mutable = entries.toMutableList()
-    val moved = mutable.removeAt(from)
-    mutable.add(to, moved)
-    return mutable
-}
-
-internal fun buildQueueEntries(
-    queue: List<Track>,
-    existingEntries: List<QueueEntry> = emptyList()
-): List<QueueEntry> {
-    if (queue.isEmpty()) return emptyList()
-    if (existingEntries.isNotEmpty() && existingEntries.size == queue.size && existingEntries.map { it.track } == queue) {
-        return existingEntries
-    }
-    val available = existingEntries.toMutableList()
-    val usedKeys = hashSetOf<String>()
-    val result = ArrayList<QueueEntry>(queue.size)
-
-    for (track in queue) {
-        val exactIndex = available.indexOfFirst { it.track === track }
-            .takeIf { it >= 0 }
-            ?: available.indexOfFirst { it.track == track }
-                .takeIf { it >= 0 }
-            ?: available.indexOfFirst { it.track.id == track.id && it.track.videoUrl == track.videoUrl }
-                .takeIf { it >= 0 }
-
-        if (exactIndex != null) {
-            val matched = available.removeAt(exactIndex)
-            usedKeys.add(matched.key)
-            result.add(QueueEntry(matched.key, track))
-        } else {
-            val base = "${track.id}|${track.videoUrl}"
-            var occurrence = 1
-            while ("$base#$occurrence" in usedKeys) {
-                occurrence++
-            }
-            val key = "$base#$occurrence"
-            usedKeys.add(key)
-            result.add(QueueEntry(key, track))
-        }
-    }
-    return result
-}
-
-private val queueSelectionSaver = listSaver<Set<String>, String>(
-    save = { it.toList() },
-    restore = { it.toSet() }
-)
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun QueueOverlay(
-    state: LevyraUiState,
-    onPlay: (Track) -> Unit,
-    onSwitchQueueSpace: (String) -> Unit,
-    onCreateQueueSpace: (String) -> Unit,
-    onRenameQueueSpace: (String, String) -> Unit,
-    onDuplicateQueueSpace: (String) -> Unit,
-    onClearQueueSpace: (String) -> Unit,
-    onDeleteQueueSpace: (String) -> Unit,
-    onPlayNext: (Track) -> Unit,
-    onRemove: (QueueRemovalTarget) -> Unit,
-    onRemoveSelected: (List<Int>) -> Unit,
-    onMove: (Int, Int) -> Unit,
-    onUndo: () -> Unit,
-    onToggleRadio: () -> Unit,
-    onPrepareQueuePlaylist: (String) -> Unit,
-    onDismissQueuePlaylist: () -> Unit,
-    onTrackActions: (QueueRemovalTarget) -> Unit,
-    onAddSelectedToPlaylist: (String, List<Track>) -> Unit,
-    onCreatePlaylistWithSelected: (String, List<Track>) -> Unit,
-    onDownloadSelected: (List<Track>) -> Unit,
-    onClose: () -> Unit
-) {
-    val strings = LocalLevyraStrings.current
-    val haptics = LocalLevyraHaptics.current
-    val queueAccent = rememberNowPlayingAccent(state.currentTrack, LevyraCyan)
-    val connectedStyle = LevyraConnectedDefaults.style(accent = queueAccent)
-    var selectedQueueKeys by rememberSaveable(stateSaver = queueSelectionSaver) {
-        mutableStateOf(emptySet<String>())
-    }
-    var addToPlaylistTracks by remember { mutableStateOf(emptyList<Track>()) }
-    var queueEntries by remember(state.activeQueueSpaceId) {
-        mutableStateOf(buildQueueEntries(state.queue))
-    }
-    val currentEntries = remember(state.queue, queueEntries) {
-        if (queueEntries.size == state.queue.size && queueEntries.map { it.track } == state.queue) {
-            queueEntries
-        } else {
-            buildQueueEntries(state.queue, queueEntries).also { queueEntries = it }
-        }
-    }
-    val onMoveEntry: (Int, Int) -> Unit = { from, to ->
-        queueEntries = reorderQueueEntries(currentEntries, from, to)
-        onMove(from, to)
-    }
-    val selectedTracks = remember(currentEntries, selectedQueueKeys) {
-        currentEntries.filter { it.key in selectedQueueKeys }.map { it.track }
-    }
-    val removableIndices = remember(currentEntries, selectedQueueKeys, state.queueCurrentIndex) {
-        currentEntries.indices.filter { index ->
-            index != state.queueCurrentIndex && currentEntries[index].key in selectedQueueKeys
-        }
-    }
-    val selectionActive = selectedTracks.isNotEmpty()
-    val allSelected = currentEntries.isNotEmpty() && selectedTracks.size == currentEntries.size
-    val queueItemFade: FiniteAnimationSpec<Float>? = if (state.animationsEnabled) {
-        tween(LevyraMotion.Durations.Short, easing = LevyraMotion.Easings.Standard)
-    } else {
-        null
-    }
-    val queueItemPlacement: FiniteAnimationSpec<IntOffset>? = if (state.animationsEnabled) {
-        LevyraMotion.reorder.spec(visibilityThreshold = IntOffset.VisibilityThreshold)
-    } else {
-        null
-    }
-
-    val queueTrackRow: @Composable (Int, QueueEntry, Modifier) -> Unit = { index, entry, rowModifier ->
-                    val track = entry.track
-                    val isCurrent = index == state.queueCurrentIndex
-                    val wasPlayed = state.queueCurrentIndex >= 0 && index < state.queueCurrentIndex
-                    val rowKey = entry.key
-                    val rowSelected = rowKey in selectedQueueKeys
-                    var dragDistance by remember(entry.key) { mutableFloatStateOf(0f) }
-                    val latestEntries by rememberUpdatedState(currentEntries)
-                    val latestMove by rememberUpdatedState(onMoveEntry)
-                    val latestRemove by rememberUpdatedState(onRemove)
-                    val queuePosition = when {
-                        isCurrent -> LevyraConnectedPosition.Single
-                        state.queueCurrentIndex >= 0 && index < state.queueCurrentIndex ->
-                            LevyraConnectedPosition.of(index, state.queueCurrentIndex)
-                        else -> {
-                            val upcomingStart = (state.queueCurrentIndex + 1).coerceAtLeast(0)
-                            LevyraConnectedPosition.of(
-                                index - upcomingStart,
-                                currentEntries.size - upcomingStart
-                            )
-                        }
-                    }
-                    val dismissThreshold = SwipeToDismissBoxDefaults.positionalThreshold
-                    val dismissState = remember(entry.key) {
-                        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, dismissThreshold)
-                    }
-                    LaunchedEffect(dismissState.currentValue) {
-                        if (isCurrent || dismissState.currentValue != SwipeToDismissBoxValue.EndToStart) return@LaunchedEffect
-                        haptics.perform(LevyraHapticAction.TrackSwipe)
-                        latestRemove(
-                            QueueRemovalTarget(
-                                track = entry.track,
-                                spaceId = state.activeQueueSpaceId,
-                                removable = true
-                            )
-                        )
-                        dismissState.reset()
-                    }
-                    SwipeToDismissBox(
-                        state = dismissState,
-                        enableDismissFromStartToEnd = false,
-                        enableDismissFromEndToStart = !isCurrent && !selectionActive,
-                        backgroundContent = {
-                            if (!selectionActive) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(connectedStyle.shapes.forPosition(queuePosition))
-                                        .background(LevyraPink.copy(alpha = 0.22f))
-                                        .padding(horizontal = 18.dp),
-                                    contentAlignment = Alignment.CenterEnd
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Delete,
-                                        strings.remove,
-                                        tint = LevyraPink,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        },
-                        modifier = rowModifier
-                            .fillMaxWidth()
-                            .semantics {
-                                if (selectionActive) selected = rowSelected
-                                if (!isCurrent && !selectionActive) {
-                                    customActions = listOf(
-                                        CustomAccessibilityAction(strings.remove) {
-                                            onRemove(
-                                                QueueRemovalTarget(
-                                                    track = entry.track,
-                                                    spaceId = state.activeQueueSpaceId,
-                                                    removable = true
-                                                )
-                                            )
-                                            true
-                                        }
-                                    )
-                                }
-                            }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(connectedStyle.shapes.forPosition(queuePosition))
-                                .background(
-                                    when {
-                                        isCurrent -> queueAccent.copy(alpha = 0.24f).compositeOver(QueueRowSurface)
-                                        rowSelected -> queueAccent.copy(alpha = 0.14f).compositeOver(QueueRowSurface)
-                                        else -> QueueRowSurface
-                                    }
-                                )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .levyraPressable(
-                                        onClick = {
-                                            if (selectionActive) {
-                                                selectedQueueKeys = if (rowSelected) {
-                                                    selectedQueueKeys - rowKey
-                                                } else {
-                                                    selectedQueueKeys + rowKey
-                                                }
-                                            } else {
-                                                onPlay(track)
-                                            }
-                                        },
-                                        pressedScale = LevyraPressScale.Row,
-                                        role = if (selectionActive) Role.Checkbox else Role.Button,
-                                        onClickLabel = when {
-                                            !selectionActive -> strings.play
-                                            rowSelected -> strings.deselectTrack
-                                            else -> strings.selectTrack
-                                        },
-                                        onLongClickLabel = strings.selectTrack,
-                                        onLongClick = { selectedQueueKeys = selectedQueueKeys + rowKey }
-                                    )
-                                    .padding(
-                                        start = 10.dp,
-                                        end = 4.dp,
-                                        top = if (isCurrent) 12.dp else 8.dp,
-                                        bottom = if (isCurrent) 12.dp else 8.dp
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                val reorderModifier = if (selectionActive) {
-                                    Modifier
-                                } else {
-                                    Modifier.pointerInput(entry.key) {
-                                        var dragIndex = index
-                                        detectVerticalDragGestures(
-                                            onDragStart = {
-                                                dragDistance = 0f
-                                                dragIndex = latestEntries.indexOfFirst { it.key == entry.key }
-                                                    .takeIf { it >= 0 }
-                                                    ?: index
-                                            },
-                                            onDragCancel = { dragDistance = 0f },
-                                            onDragEnd = { dragDistance = 0f },
-                                            onVerticalDrag = { change, amountY ->
-                                                change.consume()
-                                                dragDistance += amountY
-                                                val threshold = 46.dp.toPx()
-                                                val lastIndex = latestEntries.lastIndex
-                                                when {
-                                                    dragDistance > threshold && dragIndex < lastIndex -> {
-                                                        latestMove(dragIndex, dragIndex + 1)
-                                                        dragIndex += 1
-                                                        dragDistance = 0f
-                                                        haptics.perform(LevyraHapticAction.Reorder)
-                                                    }
-                                                    dragDistance < -threshold && dragIndex > 0 -> {
-                                                        latestMove(dragIndex, dragIndex - 1)
-                                                        dragIndex -= 1
-                                                        dragDistance = 0f
-                                                        haptics.perform(LevyraHapticAction.Reorder)
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                                CoverImage(
-                                    track,
-                                    Modifier
-                                        .size(if (isCurrent) 60.dp else 50.dp)
-                                        .clip(if (isCurrent) QueueCurrentArtworkShape else RoundedCornerShape(12.dp))
-                                        .alpha(if (wasPlayed && !isCurrent) 0.5f else 1f)
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        track.title,
-                                        color = when {
-                                            isCurrent -> queueAccent
-                                            wasPlayed -> LevyraMuted
-                                            else -> LevyraText
-                                        },
-                                        fontSize = if (isCurrent) 16.sp else 15.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Black else FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        track.artist,
-                                        color = LevyraMuted.copy(alpha = if (wasPlayed) 0.62f else 1f),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (isCurrent) {
-                                    LevyraPlayingIndicator(
-                                        playing = state.isPlaying,
-                                        color = queueAccent,
-                                        size = 18.dp,
-                                        contentDescription = strings.playing
-                                    )
-                                }
-                                if (selectionActive) {
-                                    Icon(
-                                        if (rowSelected) {
-                                            Icons.Rounded.CheckCircle
-                                        } else {
-                                            Icons.Rounded.RadioButtonUnchecked
-                                        },
-                                        contentDescription = null,
-                                        tint = if (rowSelected) queueAccent else LevyraMuted.copy(alpha = 0.35f),
-                                        modifier = Modifier.padding(horizontal = 6.dp)
-                                    )
-                                } else {
-                                    IconButton(
-                                        onClick = {
-                                            onTrackActions(
-                                                QueueRemovalTarget(
-                                                    track = entry.track,
-                                                    spaceId = state.activeQueueSpaceId,
-                                                    removable = !isCurrent
-                                                )
-                                            )
-                                        },
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.MoreVert,
-                                            strings.options,
-                                            tint = LevyraMuted,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 40.dp, height = 44.dp)
-                                        .then(reorderModifier),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.DragHandle,
-                                        if (selectionActive) null else strings.dragToReorder,
-                                        tint = if (selectionActive) LevyraMuted.copy(alpha = 0.3f) else LevyraMuted,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-
-                            }
-                        }
-                    }
-
-    }
-
-    BackHandler(enabled = selectionActive) { selectedQueueKeys = emptySet() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(LevyraInk, LevyraBlack)))
-            .windowInsetsPadding(LevyraHorizontalSafeInsets)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-            contentPadding = PaddingValues(
-                start = 18.dp,
-                end = 18.dp,
-                top = 18.dp,
-                bottom = if (selectionActive) 210.dp else 120.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(connectedStyle.gap)
-        ) {
-            item(contentType = "queue-header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(strings.queue, color = LevyraText, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                        Text(
-                            strings.formatQueueSummary(state.queue.size, state.queueHistoryCount),
-                            color = LevyraMuted,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    CircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        tint = LevyraText,
-                        background = Color.White.copy(alpha = 0.1f),
-                        onClick = onClose
-                    )
-                }
-            }
-            item(contentType = "queue-spaces") {
-                Box(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    QueueSpacesPanel(
-                        spaces = state.queueSpaces,
-                        activeSpaceId = state.activeQueueSpaceId,
-                        switching = state.queueSwitching,
-                        accent = queueAccent,
-                        onSwitch = onSwitchQueueSpace,
-                        onCreate = onCreateQueueSpace,
-                        onRename = onRenameQueueSpace,
-                        onDuplicate = onDuplicateQueueSpace,
-                        onClear = onClearQueueSpace,
-                        onDelete = onDeleteQueueSpace,
-                        playlistLoadingSpaceId = state.queuePlaylistLoadingSpaceId,
-                        onSaveAsPlaylist = onPrepareQueuePlaylist
-                    )
-                }
-            }
-            item(contentType = "queue-radio") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
-                        .background(QueueRowSurface)
-                        .toggleable(
-                            value = state.radioEnabled,
-                            role = Role.Switch,
-                            onValueChange = { onToggleRadio() }
-                        )
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QueueActionIcon(Icons.Rounded.Bolt, if (state.radioEnabled) queueAccent else LevyraMuted)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(strings.continuousRadio, color = LevyraText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            strings.continuousRadioSubtitle,
-                            color = LevyraMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (state.queueUndoAvailable) {
-                        IconButton(onClick = onUndo) {
-                            Icon(Icons.AutoMirrored.Rounded.Undo, strings.undoRemoval, tint = queueAccent)
-                        }
-                    }
-                    Switch(
-                        checked = state.radioEnabled,
-                        onCheckedChange = null,
-                        thumbContent = if (state.radioEnabled) {
-                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
-                        } else {
-                            null
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = LevyraBlack,
-                            checkedIconColor = queueAccent,
-                            checkedTrackColor = queueAccent,
-                            uncheckedThumbColor = LevyraMuted,
-                            uncheckedTrackColor = LevyraAdaptiveTrack,
-                            uncheckedBorderColor = LevyraMuted.copy(alpha = 0.6f)
-                        )
-                    )
-                }
-            }
-            item(contentType = "queue-save") {
-                val loading = state.queuePlaylistLoadingSpaceId == state.activeQueueSpaceId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp)
-                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp))
-                        .background(QueueRowSurface)
-                        .heightIn(min = 56.dp)
-                        .levyraPressable(
-                            onClick = { onPrepareQueuePlaylist(state.activeQueueSpaceId) },
-                            enabled = state.queue.isNotEmpty() && !loading,
-                            pressedScale = LevyraPressScale.Row,
-                            role = Role.Button,
-                            onClickLabel = strings.mixLabSaveAsPlaylist,
-                            haptic = LevyraHapticAction.Confirm
-                        )
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (loading) {
-                        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            LevyraLoadingIndicator(color = queueAccent, modifier = Modifier.size(24.dp))
-                        }
-                    } else {
-                        QueueActionIcon(Icons.Rounded.BookmarkAdd, if (state.queue.isEmpty()) LevyraMuted else queueAccent)
-                    }
-                    Text(
-                        text = strings.mixLabSaveAsPlaylist,
-                        color = if (state.queue.isEmpty()) LevyraMuted else LevyraText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = LevyraMuted.copy(alpha = 0.7f),
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            if (currentEntries.isEmpty()) {
-                item { Text(strings.queueEmpty, color = LevyraMuted, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-            } else {
-                val currentIndex = state.queueCurrentIndex.takeIf { it in currentEntries.indices }
-                if (currentIndex != null && currentIndex > 0) {
-                    stickyHeader(key = "queue-played-header", contentType = "queue-section-header") {
-                        QueueSectionHeader(strings.queueSectionCopy().played, currentIndex, queueAccent)
-                    }
-                    itemsIndexed(
-                        currentEntries.take(currentIndex),
-                        key = { _, entry -> "q-${entry.key}" },
-                        contentType = { _, _ -> "queue-track" }
-                    ) { index, entry ->
-                        queueTrackRow(index, entry, Modifier.animateItem(queueItemFade, queueItemPlacement, queueItemFade))
-                    }
-                }
-                if (currentIndex != null) {
-                    stickyHeader(key = "queue-current-header", contentType = "queue-section-header") {
-                        QueueSectionHeader(strings.nowPlaying, null, queueAccent)
-                    }
-                    item(
-                        key = "q-${currentEntries[currentIndex].key}",
-                        contentType = "queue-current"
-                    ) {
-                        queueTrackRow(
-                            currentIndex,
-                            currentEntries[currentIndex],
-                            Modifier.animateItem(queueItemFade, queueItemPlacement, queueItemFade)
-                        )
-                    }
-                }
-                val upNextStart = currentIndex?.plus(1) ?: 0
-                if (upNextStart < currentEntries.size) {
-                    stickyHeader(key = "queue-up-next-header", contentType = "queue-section-header") {
-                        QueueSectionHeader(strings.queueSectionCopy().upNext, currentEntries.size - upNextStart, queueAccent)
-                    }
-                    itemsIndexed(
-                        currentEntries.drop(upNextStart),
-                        key = { _, entry -> "q-${entry.key}" },
-                        contentType = { _, _ -> "queue-track" }
-                    ) { relativeIndex, entry ->
-                        queueTrackRow(
-                            upNextStart + relativeIndex,
-                            entry,
-                            Modifier.animateItem(queueItemFade, queueItemPlacement, queueItemFade)
-                        )
-                    }
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = selectionActive,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 20.dp)
-        ) {
-            QueueSelectionBar(
-                count = selectedTracks.size,
-                allSelected = allSelected,
-                canRemove = removableIndices.isNotEmpty(),
-                onSelectAll = { selectedQueueKeys = currentEntries.map { it.key }.toSet() },
-                onClear = { selectedQueueKeys = emptySet() },
-                onAddToPlaylist = { addToPlaylistTracks = selectedTracks },
-                onDownload = {
-                    onDownloadSelected(selectedTracks)
-                    selectedQueueKeys = emptySet()
-                },
-                onRemove = {
-                    onRemoveSelected(removableIndices)
-                    selectedQueueKeys = emptySet()
-                }
-            )
-        }
-    }
-
-    if (addToPlaylistTracks.isNotEmpty()) {
-        val pendingTracks = addToPlaylistTracks
-        AddTracksToPlaylistDialog(
-            tracks = pendingTracks,
-            playlists = state.playlists,
-            onDismiss = { addToPlaylistTracks = emptyList() },
-            onAdd = { playlistId ->
-                onAddSelectedToPlaylist(playlistId, pendingTracks)
-                addToPlaylistTracks = emptyList()
-                selectedQueueKeys = emptySet()
-            },
-            onCreate = { name ->
-                onCreatePlaylistWithSelected(name, pendingTracks)
-                addToPlaylistTracks = emptyList()
-                selectedQueueKeys = emptySet()
-            }
-        )
-    }
-
-    state.queuePlaylistDraft?.let { draft ->
-        key(draft.sourceSpaceId, draft.tracks) {
-            AddTracksToPlaylistDialog(
-                tracks = draft.tracks,
-                playlists = state.playlists,
-                onDismiss = onDismissQueuePlaylist,
-                onAdd = { playlistId ->
-                    onAddSelectedToPlaylist(playlistId, draft.tracks)
-                    onDismissQueuePlaylist()
-                },
-                onCreate = { name ->
-                    onCreatePlaylistWithSelected(name, draft.tracks)
-                    onDismissQueuePlaylist()
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun QueueSectionHeader(label: String, count: Int?, accent: Color) {
-    Surface(
-        color = LevyraInk.copy(alpha = 0.97f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                label.lowercase().replaceFirstChar { it.titlecase() },
-                color = accent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-            if (count != null) {
-                Text(
-                    count.toString(),
-                    color = accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.16f))
-                        .padding(horizontal = 9.dp, vertical = 2.dp)
-                )
-            }
-        }
-    }
-}
-
-private val QueueRowSurface: Color get() = if (LevyraIsLight) LevyraAdaptiveCard else Color(0xFF1C1D21)
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun QueueActionIcon(icon: ImageVector, tint: Color) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(MaterialShapes.Cookie4Sided.toShape())
-            .background(tint.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-    }
-}
-
-private val QueueCurrentArtworkShape: Shape
-    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-    @Composable get() = MaterialShapes.Cookie9Sided.toShape()
-
-@Composable
-private fun QueueSelectionBar(
-    count: Int,
-    allSelected: Boolean,
-    canRemove: Boolean,
-    onSelectAll: () -> Unit,
-    onClear: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onDownload: () -> Unit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalLevyraStrings.current
-    Surface(
-        color = LevyraPanel.copy(alpha = 0.98f),
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-        shadowElevation = 14.dp,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClear) {
-                    Icon(Icons.Rounded.Close, contentDescription = strings.clear, tint = LevyraText)
-                }
-                Text(
-                    strings.formatTrackCount(count),
-                    color = LevyraText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onSelectAll, enabled = !allSelected) {
-                    Text(
-                        strings.selectAll,
-                        color = if (allSelected) LevyraMuted.copy(alpha = 0.35f) else LevyraCyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LibrarySelectionAction(
-                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    label = strings.addToPlaylist,
-                    enabled = true,
-                    onClick = onAddToPlaylist,
-                    tint = LevyraText,
-                    modifier = Modifier.weight(1f)
-                )
-                LibrarySelectionAction(
-                    icon = Icons.Rounded.Download,
-                    label = strings.offline,
-                    enabled = true,
-                    onClick = onDownload,
-                    tint = LevyraText,
-                    modifier = Modifier.weight(1f)
-                )
-                LibrarySelectionAction(
-                    icon = Icons.Rounded.Delete,
-                    label = strings.removeFromQueue,
-                    enabled = canRemove,
-                    onClick = onRemove,
-                    tint = LevyraPink,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
     }
 }
 
@@ -7620,6 +7164,11 @@ private fun LyricsOverlay(
     onLoadVersions: () -> Unit,
     onSelectVersion: (com.luc4n3x.levyra.data.LyricsRepository.LyricsVersion) -> Unit,
     onAutomatic: () -> Unit,
+    customLyricsDraft: com.luc4n3x.levyra.viewmodel.CustomLyricsDraft?,
+    onOpenCustomLyrics: () -> Unit,
+    onSaveCustomLyrics: (String) -> Unit,
+    onDeleteCustomLyrics: () -> Unit,
+    onDismissCustomLyrics: () -> Unit,
     onAdjustTrackOffset: (String, Long) -> Unit,
     onSetTrackOffset: (String, Long) -> Unit,
     onAdjustLatencyOffset: (String?, Boolean, Long) -> Unit,
@@ -7635,7 +7184,7 @@ private fun LyricsOverlay(
 ) {
     val strings = LocalLevyraStrings.current
     val track = state.currentTrack
-    val appleLyrics = state.lyricsStudioSettings.usesAppleMusicLyrics(LevyraIsAppleMusic)
+    val appleLyrics = state.lyricsStudioSettings.usesAppleMusicLyrics(appleLyricsSkin)
     val overlayConfiguration = LocalConfiguration.current
     val landscapeLayout = !appleLyrics && lyricsLandscapeLayoutActive(overlayConfiguration)
     val landscapeMetrics = if (landscapeLayout) {
@@ -7702,15 +7251,18 @@ private fun LyricsOverlay(
     var selectedRange by remember(track?.id) { mutableStateOf<IntRange?>(null) }
     var shareSnapshot by remember(track?.id) { mutableStateOf<LyricsShareSnapshot?>(null) }
     var showVersions by remember(track?.id) { mutableStateOf(false) }
+    val customLyricsActive = state.lyricsProvider == CUSTOM_LYRICS_PROVIDER
     var calibrateMode by remember(track?.id) { mutableStateOf(false) }
     var showSyncBar by rememberSaveable { mutableStateOf(false) }
     var showSyncSheet by remember(track?.id) { mutableStateOf(false) }
-    val visibleLyrics = remember(state.lyrics, showSecondaryVoices) {
-        if (showSecondaryVoices) {
+    val estimateWords = state.lyricsSynced && state.lyricsStudioSettings.progressiveKaraokeEnabled
+    val visibleLyrics = remember(state.lyrics, showSecondaryVoices, estimateWords) {
+        val voices = if (showSecondaryVoices) {
             state.lyrics
         } else {
             state.lyrics.filter { line -> line.role == LyricVocalRole.MAIN }
         }
+        if (estimateWords) com.luc4n3x.levyra.ui.lyrics.lyricsWithEstimatedWords(voices) else voices
     }
     LaunchedEffect(state.lyrics, showSecondaryVoices) {
         selectedRange = null
@@ -7997,6 +7549,14 @@ private fun LyricsOverlay(
                 onOptions = { showLyricsOptions = true },
                 onClose = onClose
             )
+        } else if (LevyraIsAtelier && track != null) {
+            AtelierLyricsScreen(
+                state, track, visibleLyrics, lyricsPositionProvider, lyricsAnimationsEnabled, ::onLyricLineClick, onTogglePlay,
+                { showLyricsOptions = true }, onClose, selectionMode, selectedRange, ::onLyricLineLongClick,
+                if (canShareLyrics) ::toggleShareMode else null
+            )
+        } else if (LevyraIsQobuz && track != null) {
+            QobuzLyricsScreen(state, track, visibleLyrics, lyricsPositionProvider, lyricsAnimationsEnabled, ::onLyricLineClick, onTogglePlay, onOpenCustomLyrics, onClose)
         } else if (LevyraIsSpotify && studioSettings.spotifyLyricsApplies() && track != null) {
             SpotifyLyricsOverlayScreen(
                 state, track, visibleLyrics, lyricsPositionProvider, selectionMode, selectedRange, lyricsAnimationsEnabled,
@@ -8208,8 +7768,8 @@ private fun LyricsOverlay(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track?.title ?: strings.lyrics,
+                            LevyraMediaTitle(
+                                text = track?.title ?: strings.lyrics, explicit = track?.explicit == true,
                                 color = Color.White,
                                 fontSize = when (viewMode) {
                                     LyricsViewMode.CINEMA -> 23.sp
@@ -8217,7 +7777,7 @@ private fun LyricsOverlay(
                                     LyricsViewMode.COMPACT -> 18.sp
                                 },
                                 fontWeight = FontWeight.Black,
-                                maxLines = if (viewMode == LyricsViewMode.COMPACT) 1 else 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -8277,10 +7837,16 @@ private fun LyricsOverlay(
                         )
                     }
                 }
+                if (!state.lyricsLoading && track != null) {
+                    item {
+                        AddCustomLyricsButton(onClick = onOpenCustomLyrics, modifier = Modifier.padding(top = 18.dp))
+                    }
+                }
             } else {
                 itemsIndexed(
                     items = visibleLyrics,
-                    key = { index, line -> "${line.startMs}-${line.role.name}-$index" }
+                    key = { index, line -> "${line.startMs}-${line.role.name}-$index" },
+                    contentType = { _, _ -> "LevyraApp-visibleLyrics" }
                 ) { index, line ->
                     val selected = selectedRange?.contains(index) == true && isLyricsShareSelectable(line)
                     val timedActive = syncedLyrics && (index == timedActiveIndex || index == backgroundActiveIndex)
@@ -8444,6 +8010,7 @@ private fun LyricsOverlay(
                         showVersions = true
                         onLoadVersions()
                     }
+                    AppleLyricsOverlayAction.CUSTOM_LYRICS -> onOpenCustomLyrics()
                     AppleLyricsOverlayAction.SHARE -> toggleShareMode()
                     AppleLyricsOverlayAction.SYNC -> showSyncSheet = true
                     AppleLyricsOverlayAction.CALIBRATE -> {
@@ -8474,7 +8041,7 @@ private fun LyricsOverlay(
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
-            lyricsProviderDisplayName(state.lyricsProvider).takeIf(String::isNotBlank)?.let { source ->
+            lyricsSourceDisplayName(state.lyricsProvider, strings.customLyrics).takeIf(String::isNotBlank)?.let { source ->
                 Text(
                     text = "${strings.lyricsSource} · $source",
                     color = LevyraMuted,
@@ -8529,7 +8096,7 @@ private fun LyricsOverlay(
                     icon = Icons.Rounded.FormatQuote,
                     onClick = {
                         showLyricsOptions = false
-                        onUpdateLyricsStudio(state.lyricsStudioSettings.withAppleMusicViewer())
+                        onUpdateLyricsStudio(state.lyricsStudioSettings.withAppleMusicViewer(true, appleLyricsSkin))
                     }
                 )
                 LyricsControlChip(
@@ -8538,16 +8105,18 @@ private fun LyricsOverlay(
                     icon = Icons.Rounded.Visibility,
                     onClick = { lyricsFocusMode = !lyricsFocusMode }
                 )
+                val translationTarget = LevyraLanguageCatalog.displayName(state.languageCode)
                 val translationLabel = when (state.lyricsTranslationState) {
-                    LyricsTranslationState.ON_DEVICE -> "${strings.automaticTranslation} · ${strings.offline}"
+                    LyricsTranslationState.ON_DEVICE -> "${strings.automaticTranslation} · $translationTarget · ${strings.offline}"
                     LyricsTranslationState.MODEL_DOWNLOAD_REQUIRED -> "${strings.automaticTranslation} · ${strings.download}"
                     LyricsTranslationState.MODEL_DOWNLOADING -> "${strings.automaticTranslation} · ${strings.updateDownloading}"
+                    LyricsTranslationState.ONLINE -> "${strings.automaticTranslation} · $translationTarget · Google Translate"
                     LyricsTranslationState.UNAVAILABLE,
                     LyricsTranslationState.FAILED,
                     LyricsTranslationState.DISABLED,
                     LyricsTranslationState.PENDING,
                     LyricsTranslationState.PROVIDER,
-                    LyricsTranslationState.SAME_LANGUAGE -> strings.automaticTranslation
+                    LyricsTranslationState.SAME_LANGUAGE -> "${strings.automaticTranslation} · $translationTarget"
                 }
                 LyricsControlChip(
                     label = translationLabel,
@@ -8555,16 +8124,29 @@ private fun LyricsOverlay(
                     icon = Icons.Rounded.Translate,
                     onClick = { onTranslation(!state.lyricsTranslationEnabled) }
                 )
-                LyricsControlChip(
-                    label = strings.changeLyrics,
-                    selected = state.lyricsManualSelection,
-                    icon = Icons.Rounded.LibraryMusic,
-                    onClick = {
-                        showLyricsOptions = false
-                        showVersions = true
-                        onLoadVersions()
-                    }
-                )
+                if (track != null) {
+                    LyricsControlChip(
+                        label = if (customLyricsActive) strings.customLyrics else strings.addCustomLyrics,
+                        selected = customLyricsActive,
+                        icon = Icons.Rounded.EditNote,
+                        onClick = {
+                            showLyricsOptions = false
+                            onOpenCustomLyrics()
+                        }
+                    )
+                }
+                if (!customLyricsActive) {
+                    LyricsControlChip(
+                        label = strings.changeLyrics,
+                        selected = state.lyricsManualSelection,
+                        icon = Icons.Rounded.LibraryMusic,
+                        onClick = {
+                            showLyricsOptions = false
+                            showVersions = true
+                            onLoadVersions()
+                        }
+                    )
+                }
                 if (state.lyricsSynced) {
                     LyricsControlChip(
                         label = strings.lyricsCalibrate,
@@ -8648,6 +8230,14 @@ private fun LyricsOverlay(
         LyricsShareSheet(
             snapshot = snapshot,
             onDismiss = { shareSnapshot = null }
+        )
+    }
+    customLyricsDraft?.let { draft ->
+        CustomLyricsEditorSheet(
+            draft = draft,
+            onSave = onSaveCustomLyrics,
+            onRestoreOriginal = onDeleteCustomLyrics,
+            onDismiss = onDismissCustomLyrics
         )
     }
     if (showVersions) {
@@ -8761,92 +8351,6 @@ private fun LyricsControlChip(
     }
 }
 
-@Composable
-internal fun KaraokeWordTimedText(
-    lineText: String,
-    words: List<com.luc4n3x.levyra.domain.LyricWord>,
-    positionProvider: () -> Long,
-    isActive: Boolean,
-    fontSize: TextUnit,
-    lineHeight: TextUnit,
-    textAlign: TextAlign,
-    inactiveColor: Color,
-    completedColor: Color,
-    activeColor: Color,
-    pendingColor: Color,
-    fontWeight: FontWeight,
-    fontFamily: FontFamily? = null,
-    shadow: Shadow? = null
-) {
-    val timedText = remember(lineText, words) { buildTimedLyricText(lineText, words) }
-    val karaokeEasing = remember { CubicBezierEasing(0.18f, 0f, 0.20f, 1f) }
-    val clipPath = remember { Path() }
-    val fillFront = remember { KaraokeFillFront() }
-    val contentAlignment = when (textAlign) {
-        TextAlign.Center -> Alignment.Center
-        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
-        else -> Alignment.CenterStart
-    }
-    var textLayoutResult by remember(timedText.text, fontSize, lineHeight, textAlign, fontWeight, fontFamily) {
-        mutableStateOf<TextLayoutResult?>(null)
-    }
-
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = contentAlignment
-    ) {
-        Box(modifier = Modifier.wrapContentWidth()) {
-            Text(
-                text = timedText.text,
-                color = if (isActive) pendingColor else inactiveColor,
-                fontFamily = fontFamily,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                fontWeight = fontWeight,
-                textAlign = textAlign,
-                onTextLayout = { textLayoutResult = it },
-                modifier = Modifier.wrapContentWidth()
-            )
-            if (isActive) {
-                Text(
-                    text = timedText.text,
-                    color = if (activeColor == completedColor) completedColor else activeColor,
-                    fontFamily = fontFamily,
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    fontWeight = fontWeight,
-                    textAlign = textAlign,
-                    style = TextStyle(shadow = shadow),
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            val layoutResult = textLayoutResult ?: return@drawWithContent
-                            val characterProgress = karaokeCharacterProgress(
-                                timedText = timedText,
-                                positionMs = positionProvider() + KARAOKE_VISUAL_LEAD_MS,
-                                easing = karaokeEasing
-                            )
-                            if (characterProgress <= 0f) return@drawWithContent
-                            val featherPx = fontSize.toPx() * KARAOKE_FILL_FEATHER_EM
-                            val path = buildKaraokeGlyphPath(
-                                path = clipPath,
-                                layoutResult = layoutResult,
-                                textLength = timedText.text.length,
-                                characterProgress = characterProgress,
-                                featherPx = featherPx,
-                                front = fillFront
-                            )
-                            clipPath(path) {
-                                this@drawWithContent.drawContent()
-                            }
-                            if (fillFront.active) drawKaraokeFillFeather(fillFront)
-                        }
-                )
-            }
-        }
-    }
-}
 
 private const val INLINE_LYRICS_AUTOSCROLL_RESUME_MS = 3_500L
 internal const val LYRICS_HORIZONTAL_GUTTER_DP = 48
@@ -8856,107 +8360,6 @@ internal const val LYRICS_COMPACT_ACTIVE_LINE_SCALE = 1.018f
 private fun lyricsAmbientSkinActive(): Boolean =
     !LevyraIsIvory && !LevyraIsSpotify && !LevyraIsAppleMusic && !LevyraIsYouTubeMusic
 
-private const val KARAOKE_FILL_FEATHER_EM = 0.55f
-
-private class KaraokeFillFront {
-    var active = false
-    var x = 0f
-    var top = 0f
-    var bottom = 0f
-    var rtl = false
-    var feather = 0f
-}
-
-private fun DrawScope.drawKaraokeFillFeather(front: KaraokeFillFront) {
-    val featherPx = front.feather
-    if (featherPx <= 0.5f || front.bottom <= front.top) return
-    val from = front.x - featherPx
-    val to = front.x + featherPx
-    val colors = if (front.rtl) KaraokeFeatherRtl else KaraokeFeatherLtr
-    drawRect(
-        brush = Brush.horizontalGradient(colors, startX = from, endX = to),
-        topLeft = Offset(from, front.top),
-        size = Size(to - from, front.bottom - front.top),
-        blendMode = BlendMode.DstIn
-    )
-}
-
-internal fun karaokeFeatherWidth(featherPx: Float, remainingToLineEndPx: Float): Float =
-    minOf(featherPx, remainingToLineEndPx).coerceAtLeast(0f)
-
-private val KaraokeFeatherLtr = listOf(Color.White, Color.Transparent)
-private val KaraokeFeatherRtl = listOf(Color.Transparent, Color.White)
-
-private fun buildKaraokeGlyphPath(
-    path: Path,
-    layoutResult: TextLayoutResult,
-    textLength: Int,
-    characterProgress: Float,
-    featherPx: Float,
-    front: KaraokeFillFront
-): Path {
-    path.reset()
-    front.active = false
-    if (textLength == 0 || characterProgress <= 0f) return path
-    val boundedProgress = characterProgress.coerceIn(0f, textLength.toFloat())
-    val completedCharacters = boundedProgress.toInt().coerceIn(0, textLength)
-
-    val activeLine = if (completedCharacters < textLength) {
-        layoutResult.getLineForOffset(completedCharacters)
-    } else {
-        layoutResult.lineCount - 1
-    }
-
-    for (line in 0 until activeLine) {
-        val left = layoutResult.getLineLeft(line)
-        val right = layoutResult.getLineRight(line)
-        val top = layoutResult.getLineTop(line)
-        val bottom = layoutResult.getLineBottom(line)
-        path.addRectangle(left, top, right, bottom)
-    }
-
-    val top = layoutResult.getLineTop(activeLine)
-    val bottom = layoutResult.getLineBottom(activeLine)
-    val isRtl = layoutResult.getParagraphDirection(layoutResult.getLineStart(activeLine)) == ResolvedTextDirection.Rtl
-    val startX = if (isRtl) layoutResult.getLineRight(activeLine) else layoutResult.getLineLeft(activeLine)
-
-    if (completedCharacters >= textLength) {
-        val endX = if (isRtl) layoutResult.getLineLeft(activeLine) else layoutResult.getLineRight(activeLine)
-        path.addRectangle(minOf(startX, endX), top, maxOf(startX, endX), bottom)
-    } else {
-        val fraction = boundedProgress - completedCharacters
-        val charStart = layoutResult.getHorizontalPosition(completedCharacters, usePrimaryDirection = true)
-        val nextOffset = (completedCharacters + 1).coerceAtMost(textLength)
-        val charEnd = if (
-            nextOffset < textLength && layoutResult.getLineForOffset(nextOffset) != activeLine
-        ) {
-            if (isRtl) layoutResult.getLineLeft(activeLine) else layoutResult.getLineRight(activeLine)
-        } else {
-            layoutResult.getHorizontalPosition(nextOffset, usePrimaryDirection = true)
-        }
-        val currentX = charStart + (charEnd - charStart) * fraction
-        val lineEndX = if (isRtl) layoutResult.getLineLeft(activeLine) else layoutResult.getLineRight(activeLine)
-        val feather = karaokeFeatherWidth(featherPx, kotlin.math.abs(lineEndX - currentX))
-        val reachX = if (isRtl) currentX - feather else currentX + feather
-        path.addRectangle(minOf(startX, reachX), top, maxOf(startX, reachX), bottom)
-        front.active = true
-        front.x = currentX
-        front.top = top
-        front.bottom = bottom
-        front.rtl = isRtl
-        front.feather = feather
-    }
-    return path
-}
-
-private fun Path.addRectangle(left: Float, top: Float, right: Float, bottom: Float) {
-    if (right <= left || bottom <= top) return
-    moveTo(left, top)
-    lineTo(right, top)
-    lineTo(right, bottom)
-    lineTo(left, bottom)
-    close()
-}
 
 
 private const val LIVE_TRANSLATE_SETTINGS_ACTION = "com.android.settings.action.live_translate"
@@ -8974,6 +8377,7 @@ private fun lyricsTranslationFeedback(strings: LevyraStrings, state: LyricsTrans
     LyricsTranslationState.DISABLED,
     LyricsTranslationState.PROVIDER,
     LyricsTranslationState.ON_DEVICE,
+    LyricsTranslationState.ONLINE,
     LyricsTranslationState.SAME_LANGUAGE -> null
 }
 
@@ -9190,12 +8594,13 @@ private fun HomeScreen(
             localTrackIds = localSongs?.mapTo(HashSet()) { it.id }
         )
     }
-    val resonanceTracks = homeDerivedState.resonanceTracks
-    LaunchedEffect(resonanceTracks, state.interfaceSettings.showResonance) {
-        if (resonanceTracks.isNotEmpty() && state.interfaceSettings.showResonance) {
-            viewModel.refreshHomeResonanceComments(resonanceTracks)
+    val resonanceSource = homeDerivedState.resonanceTracks
+    LaunchedEffect(resonanceSource, state.interfaceSettings.showResonance) {
+        if (resonanceSource.isNotEmpty() && state.interfaceSettings.showResonance) {
+            viewModel.refreshHomeResonanceComments(resonanceSource)
         }
     }
+    val resonanceTracks = discussableResonanceTracks(resonanceSource, state.homeResonanceComments)
     val quickPicks = homeDerivedState.quickPicks
     val newReleases = homeDerivedState.newReleases
     val forgottenFavorites = state.forgottenFavorites
@@ -9203,7 +8608,7 @@ private fun HomeScreen(
     // library that is too heavy for the main thread and used to re-run on every played track
     // (recentListens key), freezing the UI for ~1s on track change. Compute off-main and keep the
     // previous result until the new one is ready.
-    var homeAlbums by remember { mutableStateOf<List<AlbumHit>>(emptyList()) }
+    var personalHomeAlbums by remember { mutableStateOf<List<AlbumHit>>(emptyList()) }
     LaunchedEffect(
         state.homeAlbums,
         state.personalOrbitTracks,
@@ -9216,7 +8621,7 @@ private fun HomeScreen(
         state.tracks,
         state.languageCode
     ) {
-        homeAlbums = withContext(Dispatchers.Default) {
+        personalHomeAlbums = withContext(Dispatchers.Default) {
             buildPersonalizedHomeAlbumShelf(
                 primaryAlbums = state.homeAlbums,
                 personalTracks = state.personalOrbitTracks,
@@ -9231,21 +8636,8 @@ private fun HomeScreen(
         }
     }
     val rawOtherSections = homeDerivedState.otherSections
-    val freshHomeVideoTracks = remember(state.exploreVideos, rawOtherSections, state.charts, strings.exploreNewVideos) {
-        val sectionVideos = rawOtherSections
-            .filter { section -> isMusicVideoSectionTitle(section.title, strings) }
-            .flatMap { section -> section.tracks }
-        val chartVideos = state.charts.filter { track ->
-            track.counterpartVideoId.isNotBlank() || track.videoUrl.isNotBlank()
-        }
-        LevyraPersonalOrbit.distinctRecordings(state.exploreVideos + sectionVideos + chartVideos)
-            .filter { track ->
-                track.counterpartVideoId.isNotBlank() ||
-                    track.videoType.contains("video", ignoreCase = true) ||
-                    track.videoUrl.isNotBlank()
-            }
-            .take(12)
-    }
+    val officialHomeVideos = rememberNewMusicVideos(strings.code)
+    val freshHomeVideoTracks = rememberHomeVideoTracks(strings.code, state.selectedChartId, officialHomeVideos)
     val lastHomeVideoTracks = remember { mutableStateOf<List<Track>>(emptyList()) }
     val homeVideoTracks = if (freshHomeVideoTracks.isEmpty() && state.isLoadingCharts) {
         lastHomeVideoTracks.value
@@ -9255,11 +8647,12 @@ private fun HomeScreen(
     SideEffect {
         if (freshHomeVideoTracks.isNotEmpty()) lastHomeVideoTracks.value = freshHomeVideoTracks
     }
-    val otherSections = remember(rawOtherSections, homeVideoTracks, strings.exploreNewVideos) {
+    val plainOtherSections = remember(rawOtherSections, homeVideoTracks, strings.exploreNewVideos) {
         rawOtherSections.withIndex().filterNot { (_, section) ->
             homeVideoTracks.isNotEmpty() && isMusicVideoSectionTitle(section.title, strings)
         }
     }
+    val otherSections = rememberSkinHomeSections(plainOtherSections)
     val spotlightCandidates = homeDerivedState.spotlightCandidates
     val editorialCollections = homeDerivedState.editorialCollections
     val spotlightDayKey = HomeEditorialEngine.localDayKey()
@@ -9308,6 +8701,7 @@ private fun HomeScreen(
     }
     val spotlightTracks = remember(spotlightCandidates) { spotlightCandidates.map { it.track } }
     val visiblePersonalTracks = homeDerivedState.personalOrbitDisplayTracks
+    val curatedShelves = rememberDefaultCuratedShelves(state.selectedChartId)
     val visibleEditorialCollections = remember(editorialCollections, spotlightCandidate?.track?.id) {
         editorialCollections
             .map { collection ->
@@ -9329,7 +8723,7 @@ private fun HomeScreen(
     ) {
         buildStudioSpotlightHero(spotlightCandidate, spotlightTracks, soundtrackArtistPool, spotlightDayKey, state.languageCode)
     }
-    val spotlightHeroData = rememberHomeHeroPortrait(spotlightHeroBase)
+    val spotlightHeroData = rememberHomeHeroPortrait(spotlightHeroBase, viewModel::searchSongs)
     val offlineContent = homeDerivedState.offlineContent
     val offlineHomeVisible = HomeOfflinePolicy.showOfflineHome(state.isDeviceOffline)
     val homeContent = homeDerivedState.contentAvailability
@@ -9340,6 +8734,8 @@ private fun HomeScreen(
         delay(HOME_DEFERRED_SECTION_REVEAL_MS)
         deferredSectionsRevealed.value = true
     }
+    val homeAlbumShelf = rememberDefaultHomeAlbumShelf(viewModel, state.interfaceSettings.showAlbumsForYou, state.selectedChartId, strings.code, personalHomeAlbums, strings.albumsForYou)
+    val homeAlbums = homeAlbumShelf.albums
     val showHomeAlbumShimmer = HomeLoadingPolicy.showAlbumShimmer(homeContent, state.homeAlbumsLoading)
     val showChartShimmer = HomeLoadingPolicy.showChartShimmer(homeContent, state.isLoadingCharts)
     LaunchedEffect(homeFingerprint) {
@@ -9379,18 +8775,29 @@ private fun HomeScreen(
     val compactHome = state.interfaceSettings.compactHome
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val homeTopPadding = 8.dp
+    val homeChipState = rememberLazyListState()
+    val greetingHour by rememberCurrentGreetingHour()
+    val homeGreeting = remember(state.userName, strings, greetingHour) {
+        state.userName.takeIf { LevyraIsDefaultSkin && it.isNotBlank() }?.let { strings.formatGreeting(it, greetingHour) to strings.greetingName(it) }
+    }
     val stagedSpotlight = spotlightHeroData?.takeIf { speedDialPins.isEmpty() && !offlineHomeVisible }
     val spotlightHero: @Composable ((@Composable () -> Unit)?, Dp) -> Unit = { header, bleed ->
         spotlightHeroData?.let { (candidate, heroArtistArtworkUrl, soundtrackArtists, companions) ->
             val heroTrack = candidate.track
+            val currentTrack = state.currentTrack
+            val mixCurrent = remember(spotlightTracks, currentTrack) {
+                currentTrack?.takeIf { current -> spotlightTracks.any { it.id == current.id } }
+            }
+            val mixNowPlaying = mixCurrent?.takeIf { state.isPlaying }
             HomeEditorialSpotlight(
                 candidate = candidate,
                 artistArtworkUrl = heroArtistArtworkUrl,
                 soundtrackArtists = soundtrackArtists,
                 companionArtworkUrls = companions,
-                isCurrent = heroTrack.id == state.currentTrack?.id,
-                isPlaying = state.isPlaying && heroTrack.id == state.currentTrack?.id,
-                isResolving = state.isResolving && heroTrack.id == state.currentTrack?.id,
+                nowPlayingTrack = mixNowPlaying,
+                isCurrent = mixCurrent != null,
+                isPlaying = state.isPlaying && mixCurrent != null,
+                isResolving = state.isResolving && mixCurrent != null,
                 onPaletteChanged = { _, _ -> },
                 onOpen = {
                     stableSpotlightId = heroTrack.id
@@ -9400,18 +8807,23 @@ private fun HomeScreen(
                         viewModel.startMyWave(heroTrack)
                     } else {
                         when {
-                            heroTrack.id != state.currentTrack?.id ->
-                                viewModel.playFrom(spotlightTracks, heroTrack)
+                            spotlightTracks.none { it.id == state.currentTrack?.id } ->
+                                viewModel.playFrom(homeSoundtrackQueue(spotlightTracks, heroTrack), heroTrack)
                             state.isResolving -> Unit
                             else -> viewModel.togglePlay()
                         }
                     }
                 },
                 header = header,
-                backdropBleed = bleed
+                backdropBleed = bleed,
+                compactDefaultStage = LevyraIsDefaultSkin && header != null,
+                greeting = homeGreeting
             )
         }
     }
+    val homePullRevealPx = with(LocalDensity.current) { (statusBarTop + PullToRefreshDefaults.PositionalThreshold + 20.dp).toPx() }
+    val homeGlass = rememberTopBlurGlass()
+    CompositionLocalProvider(LocalLevyraSectionOverline provides true, LocalHomeListState provides homeListState) {
     Box(modifier = Modifier.fillMaxSize()) {
         LevyraHomeAtmosphere(
             isLight = LevyraIsLight,
@@ -9422,40 +8834,58 @@ private fun HomeScreen(
             state = homeListState,
             modifier = Modifier
                 .fillMaxSize()
-                .pullToRefresh(isRefreshing = homeRefreshing, state = homePullState, onRefresh = onPullRefresh),
+                .pullToRefresh(isRefreshing = homeRefreshing, state = homePullState, onRefresh = onPullRefresh)
+                .then(
+                    if (LevyraIsDefaultSkin) {
+                        Modifier.graphicsLayer {
+                            translationY = homePullState.distanceFraction.coerceAtLeast(0f) * homePullRevealPx
+                        }
+                    } else Modifier
+                )
+                .glassBackdropSource(homeGlass),
             contentPadding = PaddingValues(
                 top = statusBarTop + homeTopPadding,
                 bottom = homeBottomInset
             ),
             verticalArrangement = Arrangement.spacedBy(LevyraHomeDesign.sectionGap(compactHome))
         ) {
+            with(homeEntrance(this, homeListState)) {
             item(key = "home-top", contentType = "home-header") {
-                val homeHeader: @Composable () -> Unit = {
+                val homeHeaderContent: @Composable () -> Unit = {
                     HomeSectionInset {
-                        GreetingBar(
-                            userName = state.userName,
-                            isResolving = state.isResolving,
-                            animationsEnabled = state.animationsEnabled,
-                            onSearch = viewModel::openSearch,
-                            onSettings = viewModel::openSettings,
-                            modifier = Modifier.homeHeaderParallax(homeListState)
-                        )
+                        if (LevyraIsDefaultSkin) {
+                            DefaultHomeBrowseHeader(
+                                zones = remember(strings) { defaultHomeChipZones(strings) },
+                                chipState = homeChipState,
+                                loading = state.isResolving,
+                                onSelect = viewModel::openHomeChip,
+                                onSettings = viewModel::openSettings,
+                                moodsSheet = { dismiss -> DefaultMoodsSheet(viewModel, dismiss) }
+                            )
+                        } else {
+                            GreetingBar(
+                                userName = state.userName,
+                                isResolving = state.isResolving,
+                                animationsEnabled = state.animationsEnabled,
+                                onSearch = viewModel::openSearch,
+                                onSettings = viewModel::openSettings,
+                                modifier = Modifier.homeHeaderParallax(homeListState)
+                            )
+                        }
                     }
                 }
+                val homeHeader = if (LevyraIsDefaultSkin) rememberMovableSlot(homeHeaderContent) else homeHeaderContent
                 if (stagedSpotlight != null) {
                     spotlightHero(homeHeader, statusBarTop + homeTopPadding)
                 } else {
                     homeHeader()
                 }
             }
-            item(key = "home-genre-chips", contentType = "home-genre-chips") {
-                val chipZones = remember(strings) { ExploreCatalog.getZones(strings) }
+            if (!LevyraIsDefaultSkin) item(key = "home-genre-chips", contentType = "home-genre-chips") {
                 HomeGenreChips(
-                    zones = chipZones,
+                    zones = remember(strings) { homeChipZones(strings) },
                     contentPadding = PaddingValues(horizontal = HomeHorizontalInset),
-                    onSelect = { zone ->
-                        viewModel.openExploreZone(zone)
-                    }
+                    onSelect = viewModel::openHomeChip
                 )
             }
             if (speedDialPins.isNotEmpty()) {
@@ -9487,7 +8917,8 @@ private fun HomeScreen(
                                 title = strings.offlineHomeTitle,
                                 message = strings.offlineHomeMessage,
                                 retryLabel = strings.offlineHomeRetry,
-                                onRetry = viewModel::retryHomeContent
+                                onRetry = viewModel::retryHomeContent,
+                                onOpen = viewModel::openDownloadsFolder
                             )
                         }
                     }
@@ -9497,6 +8928,8 @@ private fun HomeScreen(
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.offlineHomeDownloads,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_DOWNLOADS, ""),
+                                medallionKey = HOME_SUBTITLE_OFFLINE_DOWNLOADS,
                                 tracks = offlineContent.downloads,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -9510,7 +8943,7 @@ private fun HomeScreen(
                 if (offlineContent.playlists.isNotEmpty()) {
                     item(key = "home-offline-playlists-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                         HomeSectionLead(compactHome) {
-                            HomeSectionInset { HomeSectionHeader(strings.offlineHomePlaylists) }
+                            HomeSectionInset { HomeSectionHeader(strings.offlineHomePlaylists, defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_PLAYLISTS, ""), medallionKey = HOME_SUBTITLE_OFFLINE_PLAYLISTS) }
                         }
                     }
                     item(key = "home-offline-playlists-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
@@ -9526,6 +8959,8 @@ private fun HomeScreen(
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.offlineHomeFavorites,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_FAVORITES, ""),
+                                medallionKey = HOME_SUBTITLE_OFFLINE_FAVORITES,
                                 tracks = offlineContent.favorites,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -9541,6 +8976,8 @@ private fun HomeScreen(
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.offlineHomeRecent,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_RECENT, ""),
+                                medallionKey = HOME_SUBTITLE_OFFLINE_RECENT,
                                 tracks = offlineContent.recentlyPlayed,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -9604,7 +9041,7 @@ private fun HomeScreen(
                 item(key = "home-your-music-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
                         HomeSectionInset {
-                            HomeSectionHeader(com.luc4n3x.levyra.ui.i18n.youtubeMusicHomeCopy(state.languageCode).title)
+                            HomeSectionHeader(com.luc4n3x.levyra.ui.i18n.youtubeMusicHomeCopy(state.languageCode).title, defaultHomeSubtitle(HOME_SUBTITLE_YOUR_MUSIC, ""), medallionKey = HOME_SUBTITLE_YOUR_MUSIC)
                         }
                     }
                 }
@@ -9625,7 +9062,15 @@ private fun HomeScreen(
                 }
             }
 
-            if (showDeferredHomeSections && visibleEditorialCollections.isNotEmpty()) {
+            if (showDeferredHomeSections && curatedShelves.isNotEmpty()) {
+                curatedShelves.forEachIndexed { index, shelf ->
+                    item(key = "default-curated-${shelf.key}", contentType = "default-curated") {
+                        HomeSectionLead(compactHome) {
+                            DefaultCuratedPlaylistShelf(index, shelf, viewModel::openPlaylistHit)
+                        }
+                    }
+                }
+            } else if (showDeferredHomeSections && visibleEditorialCollections.isNotEmpty()) {
                 item(key = "home-editorial-collections", contentType = "home-collections") {
                     HomeSectionLead(compactHome) {
                         HomeEditorialCollectionsShelf(
@@ -9636,12 +9081,15 @@ private fun HomeScreen(
                     }
                 }
             }
+            if (showDeferredHomeSections) dailyDiscoverySection(HomeStyle.Original, classicDiscoverySpec)
 
             if (showDeferredHomeSections && quickPicks != null && quickPicks.tracks.isNotEmpty()) {
                 item(key = "home-quick-picks", contentType = HOME_DENSE_SHELF_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
                         HomeQuickPicksShelf(
                             title = quickPicks.title.ifBlank { strings.quickPicks },
+                            subtitle = defaultHomeSubtitle(HOME_SUBTITLE_QUICK_PICKS, ""),
+                            medallionKey = HOME_SUBTITLE_QUICK_PICKS,
                             tracks = quickPicks.tracks,
                             currentId = state.currentTrack?.id,
                             isPlaying = state.isPlaying,
@@ -9659,6 +9107,8 @@ private fun HomeScreen(
                     HomeSectionLead(compactHome) {
                         HomeQuickPicksShelf(
                             title = strings.forgottenFavorites,
+                            subtitle = defaultHomeSubtitle(HOME_SUBTITLE_FORGOTTEN_FAVORITES, ""),
+                            medallionKey = HOME_SUBTITLE_FORGOTTEN_FAVORITES,
                             tracks = forgottenFavorites,
                             currentId = state.currentTrack?.id,
                             isPlaying = state.isPlaying,
@@ -9678,7 +9128,7 @@ private fun HomeScreen(
                 item(key = "sec-home-albums-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
                         HomeSectionInset {
-                            HomeSectionHeader(strings.albumsForYou)
+                            HomeSectionHeader(homeAlbumShelf.title, defaultHomeSubtitle(HOME_SUBTITLE_ALBUMS, homeAlbumShelf.title), medallionKey = HOME_SUBTITLE_ALBUMS)
                         }
                     }
                 }
@@ -9721,7 +9171,7 @@ private fun HomeScreen(
                 item(key = "sec-new-releases-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
                         HomeSectionInset {
-                            HomeSectionHeader(strings.newReleases)
+                            HomeSectionHeader(strings.newReleases, defaultHomeSubtitle(HOME_SUBTITLE_NEW_RELEASES, ""), medallionKey = HOME_SUBTITLE_NEW_RELEASES)
                         }
                     }
                 }
@@ -9734,12 +9184,13 @@ private fun HomeScreen(
                     )
                 }
             }
+            homeGenreChartsSection(strings, compactHome, showDeferredHomeSections && state.interfaceSettings.showCharts, viewModel::openExploreGenreChart)
 
             if (showDeferredHomeSections && homeVideoTracks.isNotEmpty()) {
                 item(key = "home-music-videos", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
                         HomeMusicVideoShelf(
-                            title = strings.homeVideoShelfTitle,
+                            title = rememberHomeVideoShelfTitle(strings, homeVideoTracks),
                             tracks = homeVideoTracks,
                             playback = HomeVideoShelfPlayback(
                                 currentId = state.currentTrack?.id?.takeIf { state.isVideoMode },
@@ -9760,7 +9211,7 @@ private fun HomeScreen(
             ) {
                 item(key = "sec-release-radar-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
-                        HomeSectionInset { HomeSectionHeader(strings.releaseRadar) }
+                        HomeSectionInset { HomeSectionHeader(strings.releaseRadar, defaultHomeSubtitle(HOME_SUBTITLE_RELEASE_RADAR, ""), medallionKey = HOME_SUBTITLE_RELEASE_RADAR) }
                     }
                 }
                 item(key = "sec-release-radar-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
@@ -9778,7 +9229,7 @@ private fun HomeScreen(
             ) {
                 item(key = "sec-similar-artists-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
-                        HomeSectionInset { HomeSectionHeader(strings.similarToFollowed) }
+                        HomeSectionInset { HomeSectionHeader(strings.similarToFollowed, defaultHomeSubtitle(HOME_SUBTITLE_SIMILAR_ARTISTS, ""), medallionKey = HOME_SUBTITLE_SIMILAR_ARTISTS) }
                     }
                 }
                 item(key = "sec-similar-artists-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
@@ -9813,6 +9264,8 @@ private fun HomeScreen(
                                 HomeSectionLead(compactHome) {
                                     HomeQuickPicksShelf(
                                         title = section.title,
+                                        subtitle = defaultHomeSubtitle(HOME_SUBTITLE_MORE_MUSIC, ""),
+                                        medallionKey = HOME_SUBTITLE_MORE_MUSIC,
                                         tracks = section.tracks,
                                         currentId = state.currentTrack?.id,
                                         isPlaying = state.isPlaying,
@@ -9971,9 +9424,7 @@ private fun HomeScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(levyraGroupedListShape(itemIndex, chunk.size))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-                                                .padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+                                                .homeGroupedRowSurface(itemIndex, chunk.size, PaddingValues(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp))
                                         ) {
                                         ChartRow(
                                             rank = rank,
@@ -10004,28 +9455,26 @@ private fun HomeScreen(
                     }
                 }
             }
+            }
         }
         PullToRefreshDefaults.LoadingIndicator(
             state = homePullState,
             isRefreshing = homeRefreshing,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = statusBarTop + LevyraHomeDesign.HorizontalInset),
+                .zIndex(1f)
+                .padding(top = statusBarTop),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             color = MaterialTheme.colorScheme.onPrimaryContainer
         )
-        HomeStatusBarScrim(
-            listState = homeListState,
-            height = statusBarTop,
-            canvas = homeCanvasColor(LevyraIsLight)
-        )
+        ProgressiveTopBlur(homeGlass, homeListState, Modifier.fillMaxWidth().height(statusBarTop + TopBlurBandHeight), followFirstItem = true)
         HomeCollapsedTopBar(
             listState = homeListState,
             statusBarTop = statusBarTop,
             userName = state.userName,
-            canvas = homeCanvasColor(LevyraIsLight),
             onSearch = viewModel::openSearch
         )
+    }
     }
 
     if (chartMarketSheetOpen) {
@@ -10093,6 +9542,7 @@ private fun StudioHomeScreen(
     accountAvatarUrl: String,
     youtubeMusicHome: com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeShelfUi?,
     homeStudio: LevyraHomeStudioSettings,
+    composedBlocks: List<com.luc4n3x.levyra.domain.HomeBlock>?,
     onPullRefresh: () -> Unit,
     onTrackActions: (Track) -> Unit
 ) {
@@ -10120,12 +9570,13 @@ private fun StudioHomeScreen(
             localTrackIds = localSongs?.mapTo(HashSet()) { it.id }
         )
     }
-    val resonanceTracks = homeDerivedState.resonanceTracks
-    LaunchedEffect(resonanceTracks, state.interfaceSettings.showResonance) {
-        if (resonanceTracks.isNotEmpty() && state.interfaceSettings.showResonance) {
-            viewModel.refreshHomeResonanceComments(resonanceTracks)
+    val resonanceSource = homeDerivedState.resonanceTracks
+    LaunchedEffect(resonanceSource, state.interfaceSettings.showResonance) {
+        if (resonanceSource.isNotEmpty() && state.interfaceSettings.showResonance) {
+            viewModel.refreshHomeResonanceComments(resonanceSource)
         }
     }
+    val resonanceTracks = discussableResonanceTracks(resonanceSource, state.homeResonanceComments)
     val quickPicks = homeDerivedState.quickPicks
     val newReleases = homeDerivedState.newReleases
     val forgottenFavorites = state.forgottenFavorites
@@ -10133,7 +9584,7 @@ private fun StudioHomeScreen(
     // library that is too heavy for the main thread and used to re-run on every played track
     // (recentListens key), freezing the UI for ~1s on track change. Compute off-main and keep the
     // previous result until the new one is ready.
-    var homeAlbums by remember { mutableStateOf<List<AlbumHit>>(emptyList()) }
+    var personalHomeAlbums by remember { mutableStateOf<List<AlbumHit>>(emptyList()) }
     LaunchedEffect(
         state.homeAlbums,
         state.personalOrbitTracks,
@@ -10146,7 +9597,7 @@ private fun StudioHomeScreen(
         state.tracks,
         state.languageCode
     ) {
-        homeAlbums = withContext(Dispatchers.Default) {
+        personalHomeAlbums = withContext(Dispatchers.Default) {
             buildPersonalizedHomeAlbumShelf(
                 primaryAlbums = state.homeAlbums,
                 personalTracks = state.personalOrbitTracks,
@@ -10161,10 +9612,11 @@ private fun StudioHomeScreen(
         }
     }
     val rawOtherSections = homeDerivedState.otherSections
-    val (homeVideoTracks, otherSections) = rememberStudioHomeVideo(state, rawOtherSections, strings)
+    val (homeVideoTracks, plainOtherSections) = rememberStudioHomeVideo(state, rawOtherSections, strings)
+    val otherSections = rememberSkinHomeSections(plainOtherSections)
     val spotlightDayKey = HomeEditorialEngine.localDayKey()
     val stableSpotlightIdState = rememberSaveable(spotlightDayKey) { mutableStateOf<String?>(null) }
-    val spotlight = rememberStudioSpotlight(state, homeDerivedState, spotlightDayKey, stableSpotlightIdState)
+    val spotlight = rememberStudioSpotlight(state, homeDerivedState, spotlightDayKey, stableSpotlightIdState, viewModel::searchSongs)
     val visiblePersonalTracks = homeDerivedState.personalOrbitDisplayTracks
     val chartChunks = homeDerivedState.chartChunks
     val offlineContent = homeDerivedState.offlineContent
@@ -10177,6 +9629,8 @@ private fun StudioHomeScreen(
         delay(HOME_DEFERRED_SECTION_REVEAL_MS)
         deferredSectionsRevealed.value = true
     }
+    val homeAlbumShelf = rememberDefaultHomeAlbumShelf(viewModel, state.interfaceSettings.showAlbumsForYou, state.selectedChartId, strings.code, personalHomeAlbums, strings.albumsForYou)
+    val homeAlbums = homeAlbumShelf.albums
     val showHomeAlbumShimmer = HomeLoadingPolicy.showAlbumShimmer(homeContent, state.homeAlbumsLoading)
     val showChartShimmer = HomeLoadingPolicy.showChartShimmer(homeContent, state.isLoadingCharts)
     StudioHomeEffects(viewModel, homeListState, homeFingerprint, homeContent, showHomeAlbumShimmer, showChartShimmer)
@@ -10203,11 +9657,13 @@ private fun StudioHomeScreen(
         newReleases = newReleases,
         forgottenFavorites = forgottenFavorites,
         homeAlbums = homeAlbums,
+        homeAlbumsTitle = homeAlbumShelf.title,
         showHomeAlbumShimmer = showHomeAlbumShimmer,
         homeVideoTracks = homeVideoTracks,
         otherSections = otherSections,
         visiblePersonalTracks = visiblePersonalTracks,
         visibleEditorialCollections = spotlight.visibleEditorialCollections,
+        curatedShelves = rememberDefaultCuratedShelves(state.selectedChartId),
         homeCollectionAccents = spotlight.homeCollectionAccents,
         spotlightHeroData = spotlight.heroData,
         homeRenderOrder = look.homeRenderOrder,
@@ -10220,7 +9676,7 @@ private fun StudioHomeScreen(
         stableSpotlightIdState = stableSpotlightIdState,
         addTargetState = addTargetState
     )
-    if (LevyraIsAppleMusic || LevyraIsYouTubeMusic) {
+    if (LevyraIsAppleMusic || LevyraIsYouTubeMusic || LevyraIsQobuz || LevyraIsAtelier || LevyraIsMono) {
         val skinHomeData = with(homeContext) {
                 AppleMusicHomeData(
                     selectedChartId = state.selectedChartId,
@@ -10239,7 +9695,9 @@ private fun StudioHomeScreen(
                         ?.let { region -> "${region.emoji} ${ChartMarketDirectory.displayName(region, state.languageCode)}" }.orEmpty(),
                     charts = if (state.interfaceSettings.showCharts) state.charts else emptyList(),
                     chartsTitle = strings.chartMarketTitle(state.charts.size.coerceAtMost(50), state.chartRegions.firstOrNull { it.id == state.selectedChartId }?.let { ChartMarketDirectory.displayName(it, state.languageCode) }.orEmpty()),
-                    listener = HomeListener(state.userName, state.profilePhotoPath, state.profilePhotoVersion, accountAvatarUrl)
+                    listener = HomeListener(state.userName, state.profilePhotoPath, state.profilePhotoVersion, accountAvatarUrl),
+                    resonanceTracks = if (state.interfaceSettings.showResonance) resonanceTracks else emptyList(),
+                    resonanceComments = state.homeResonanceComments
                 )
             }
         val skinHomeActions = AppleMusicHomeActions(
@@ -10251,21 +9709,41 @@ private fun StudioHomeScreen(
                 openCollection = { id -> homeContext.selectedHomeCollectionId = id },
                 openSettings = homeContext.viewModel::openSettings,
                 pickCountry = { homeContext.chartMarketSheetOpen = true },
-                onTrackActions = homeContext.onTrackActions
+                onTrackActions = homeContext.onTrackActions,
+                openGenreChart = homeContext.viewModel::openExploreGenreChart,
+                openComments = homeContext.viewModel::openYoutubeCommentsFor
             )
-        if (LevyraIsYouTubeMusic) {
+        val composedRadio = LocalHomeRadio.current
+        val composedDiscovery = LocalHomeDiscovery.current
+        val composedZones = remember(strings) { ExploreCatalog.getZones(strings) }
+        val composedRequest = composedBlocks?.let { blocks ->
+            ComposedHomeRequest(blocks, composedHomeContent(homeContext, skinHomeData, skinHomeActions, composedRadio, composedDiscovery, composedZones))
+        }
+        val skinPinnedCards = remember(homeContext.speedDialPins, homeContext.viewModel) {
+            speedDialCards(homeContext.speedDialPins, homeContext.viewModel::openSpeedDialPin)
+        }
+        if (LevyraIsAtelier) {
+            AtelierHomeEntry(skinHomeData, skinHomeActions, homeContext.viewModel, state, homeListState, homeBottomInset, homeRefreshing, homePullState, onPullRefresh, composedRequest, homeContext.speedDialPins)
+        } else if (LevyraIsMono) {
+            MonoHomeEntry(skinHomeData, skinHomeActions, homeContext.viewModel, state, homeListState, homeBottomInset, homeRefreshing, homePullState, onPullRefresh, composedRequest, homeContext.speedDialPins)
+        } else if (LevyraIsQobuz) {
+            QobuzHomeEntry(skinHomeData, skinHomeActions, homeContext.viewModel, state, homeListState, homeBottomInset, homeRefreshing, homePullState, onPullRefresh, composedRequest, homeContext.speedDialPins)
+        } else if (LevyraIsYouTubeMusic) {
             YouTubeMusicHomeContent(
                 data = skinHomeData,
                 actions = YouTubeMusicHomeActions(
                     home = skinHomeActions,
                     openPlaylist = homeContext.viewModel::openPlaylistHit,
-                    openSearch = homeContext.viewModel::openSearch
+                    openSearch = homeContext.viewModel::openSearch,
+                    openInsights = homeContext.viewModel::openListeningInsights
                 ),
                 homeListState = homeListState,
                 homeBottomInset = homeBottomInset,
                 homeRefreshing = homeRefreshing,
                 homePullState = homePullState,
-                onPullRefresh = onPullRefresh
+                onPullRefresh = onPullRefresh,
+                composition = composedRequest,
+                pins = skinPinnedCards
             )
         } else {
             AppleMusicHomeContent(
@@ -10275,7 +9753,9 @@ private fun StudioHomeScreen(
                 homeBottomInset = homeBottomInset,
                 homeRefreshing = homeRefreshing,
                 homePullState = homePullState,
-                onPullRefresh = onPullRefresh
+                onPullRefresh = onPullRefresh,
+                composition = composedRequest,
+                pins = skinPinnedCards
             )
         }
         StudioHomeOverlays(homeContext, homeBottomInset)
@@ -10299,15 +9779,68 @@ private fun StudioHomeScreen(
     StudioHomeOverlays(homeContext, homeBottomInset)
 }
 
+private fun composedStudioSettings(
+    skin: com.luc4n3x.levyra.domain.LevyraSkin,
+    blocks: List<com.luc4n3x.levyra.domain.HomeBlock>?,
+    mode: com.luc4n3x.levyra.domain.HomeCompositionMode,
+    studio: LevyraHomeStudioSettings
+): LevyraHomeStudioSettings {
+    if (blocks == null || com.luc4n3x.levyra.domain.LevyraHomeCatalog.hasOwnFeed(skin)) return studio
+    if (skin == com.luc4n3x.levyra.domain.LevyraSkin.Default && mode == com.luc4n3x.levyra.domain.HomeCompositionMode.Levyra) return LevyraHomeStudioSettings()
+    val shown = blocks.filterIsInstance<com.luc4n3x.levyra.domain.HomeBlock.Section>().map { it.id }
+    val rest = HomeSectionId.entries.filterNot { it in shown }
+    return studio.updateLayout(studio.style) { layout ->
+        layout.copy(order = shown + rest, hidden = rest.toSet(), featured = emptyList())
+    }
+}
+
+private fun composedHomeContent(
+    c: StudioHomeContext,
+    data: AppleMusicHomeData,
+    actions: AppleMusicHomeActions,
+    radio: HomeRadioState,
+    discovery: DiscoveryHomeHandle?,
+    genreZones: List<ExploreZone>
+): ComposedHomeContent = with(c) {
+    ComposedHomeContent(
+        data = data,
+        actions = actions,
+        deferredReady = showDeferredHomeSections,
+        genreZones = genreZones,
+        onOpenZone = viewModel::openExploreZone,
+        speedDialPins = speedDialPins,
+        onOpenPin = viewModel::openSpeedDialPin,
+        newReleases = if (state.interfaceSettings.showNewReleases) newReleases?.tracks.orEmpty() else emptyList(),
+        newReleasesTitle = strings.newReleases,
+        videos = homeVideoTracks,
+        onPlayVideo = { list, track -> viewModel.playVideoFrom(list, track) },
+        releaseRadar = if (state.interfaceSettings.showNewReleases) state.releaseRadar else emptyList(),
+        onOpenRelease = viewModel::openReleaseRadarEntry,
+        similarArtists = if (state.interfaceSettings.showTrendingArtists) state.similarArtists else emptyList(),
+        moreSections = otherSections.map { it.value },
+        resonanceTracks = if (state.interfaceSettings.showResonance) resonanceTracks else emptyList(),
+        resonanceComments = state.homeResonanceComments,
+        onOpenComments = viewModel::openYoutubeCommentsFor,
+        discovery = discovery,
+        radio = radio,
+        albumsLoading = showHomeAlbumShimmer,
+        artistsLoading = state.homeArtistsLoading,
+        chartsLoading = state.isLoadingCharts && state.interfaceSettings.showCharts,
+        offlineMessage = if (offlineHomeVisible) strings.offlineHomeMessage else null,
+        offlineRetryLabel = strings.offlineHomeRetry,
+        onOfflineRetry = viewModel::retryHomeContent,
+        onOfflineOpen = viewModel::openDownloadsFolder
+    )
+}
+
 @Composable
 private fun rememberStudioHomeVideo(
     state: LevyraUiState,
     rawOtherSections: List<com.luc4n3x.levyra.domain.HomeSection>,
     strings: LevyraStrings
 ): Pair<List<Track>, List<IndexedValue<com.luc4n3x.levyra.domain.HomeSection>>> {
-    val freshHomeVideoTracks = remember(state.exploreVideos, rawOtherSections, state.charts, strings.exploreNewVideos) {
-        buildStudioHomeVideoTracks(state, rawOtherSections, strings)
-    }
+    val officialHomeVideos = rememberNewMusicVideos(strings.code)
+    val freshHomeVideoTracks = rememberHomeVideoTracks(strings.code, state.selectedChartId, officialHomeVideos)
     val lastHomeVideoTracks = remember { mutableStateOf<List<Track>>(emptyList()) }
     val homeVideoTracks = if (freshHomeVideoTracks.isEmpty() && state.isLoadingCharts) {
         lastHomeVideoTracks.value
@@ -10338,7 +9871,8 @@ private fun rememberStudioSpotlight(
     state: LevyraUiState,
     homeDerivedState: com.luc4n3x.levyra.viewmodel.HomeDerivedState,
     spotlightDayKey: Int,
-    stableSpotlightIdState: MutableState<String?>
+    stableSpotlightIdState: MutableState<String?>,
+    searchSongs: suspend (String, Int) -> List<Track>
 ): StudioSpotlightState {
     val spotlightCandidates = homeDerivedState.spotlightCandidates
     val editorialCollections = homeDerivedState.editorialCollections
@@ -10392,7 +9926,7 @@ private fun rememberStudioSpotlight(
     ) {
         buildStudioSpotlightHero(spotlightCandidate, spotlightTracks, soundtrackArtistPool, spotlightDayKey, state.languageCode)
     }
-    val spotlightHeroData = rememberHomeHeroPortrait(spotlightHeroBase)
+    val spotlightHeroData = rememberHomeHeroPortrait(spotlightHeroBase, searchSongs)
     return StudioSpotlightState(spotlightCandidate, spotlightTracks, spotlightHeroData, visibleEditorialCollections, homeCollectionAccents)
 }
 
@@ -10525,11 +10059,13 @@ private class StudioHomeContext(
     val newReleases: com.luc4n3x.levyra.domain.HomeSection?,
     val forgottenFavorites: List<Track>,
     val homeAlbums: List<AlbumHit>,
+    val homeAlbumsTitle: String,
     val showHomeAlbumShimmer: Boolean,
     val homeVideoTracks: List<Track>,
     val otherSections: List<IndexedValue<com.luc4n3x.levyra.domain.HomeSection>>,
     val visiblePersonalTracks: List<Track>,
     val visibleEditorialCollections: List<HomeEditorialCollection>,
+    val curatedShelves: List<com.luc4n3x.levyra.domain.YoutubeMusicHomeShelf>,
     val homeCollectionAccents: Map<String, Pair<Color, Color>>,
     val spotlightHeroData: HomeSpotlightHero?,
     private val homeRenderOrder: List<HomeSectionId>,
@@ -10593,7 +10129,7 @@ private class StudioHomeContext(
                         viewModel.startMyWave(heroTrack)
                     } else {
                         when {
-                            heroTrack.id != state.currentTrack?.id -> viewModel.playFrom(spotlightTracks, heroTrack)
+                            heroTrack.id != state.currentTrack?.id -> viewModel.playFrom(homeSoundtrackQueue(spotlightTracks, heroTrack), heroTrack)
                             state.isResolving -> Unit
                             else -> viewModel.togglePlay()
                         }
@@ -10606,14 +10142,20 @@ private class StudioHomeContext(
     fun SpotlightHeroSlot(header: (@Composable () -> Unit)?, bleed: Dp) {
         spotlightHeroData?.let { (candidate, heroArtistArtworkUrl, soundtrackArtists, companions) ->
             val heroTrack = candidate.track
+            val currentTrack = state.currentTrack
+            val mixCurrent = remember(spotlightTracks, currentTrack) {
+                currentTrack?.takeIf { current -> spotlightTracks.any { it.id == current.id } }
+            }
+            val mixNowPlaying = mixCurrent?.takeIf { state.isPlaying }
             HomeEditorialSpotlight(
                 candidate = candidate,
                 artistArtworkUrl = heroArtistArtworkUrl,
                 soundtrackArtists = soundtrackArtists,
                 companionArtworkUrls = companions,
-                isCurrent = heroTrack.id == state.currentTrack?.id,
-                isPlaying = state.isPlaying && heroTrack.id == state.currentTrack?.id,
-                isResolving = state.isResolving && heroTrack.id == state.currentTrack?.id,
+                nowPlayingTrack = mixNowPlaying,
+                isCurrent = mixCurrent != null,
+                isPlaying = state.isPlaying && mixCurrent != null,
+                isResolving = state.isResolving && mixCurrent != null,
                 onPaletteChanged = { _, _ -> },
                 onOpen = {
                     stableSpotlightId = heroTrack.id
@@ -10623,8 +10165,8 @@ private class StudioHomeContext(
                         viewModel.startMyWave(heroTrack)
                     } else {
                         when {
-                            heroTrack.id != state.currentTrack?.id ->
-                                viewModel.playFrom(spotlightTracks, heroTrack)
+                            spotlightTracks.none { it.id == state.currentTrack?.id } ->
+                                viewModel.playFrom(homeSoundtrackQueue(spotlightTracks, heroTrack), heroTrack)
                             state.isResolving -> Unit
                             else -> viewModel.togglePlay()
                         }
@@ -10670,14 +10212,12 @@ private fun selectStudioSpotlightCandidate(
     } else {
         spotlightCandidates
     }
+    val portraitArtists = HomeSoundtrackArtistKeys.fromPortraitPool(soundtrackArtistPool)
     fun hasArtwork(candidate: HomeSpotlightCandidate): Boolean {
         if (candidate.track.id.startsWith("yandex:") || candidate.track.source == "yandex_music") {
             return candidate.track.thumbnailUrl.isNotBlank() || candidate.track.largeThumbnailUrl.isNotBlank()
         }
-        return soundtrackArtistPool.any { artist ->
-            homeSoundtrackMatchesArtist(candidate.track, artist.first, artist.second) &&
-                homeArtistPortraitUrlEligible(artist.third)
-        }
+        return portraitArtists.containsTrackArtist(candidate.track)
     }
     return pool.firstOrNull { it.track.id == stableSpotlightId && hasArtwork(it) }
         ?: pool.firstOrNull { it.track.id != currentTrackId && hasArtwork(it) }
@@ -10751,26 +10291,6 @@ private fun buildStudioSpotlightHero(
     return HomeSpotlightHero(candidate, heroArtistArtworkUrl, soundtrackArtists, companions)
 }
 
-private fun buildStudioHomeVideoTracks(
-    state: LevyraUiState,
-    rawOtherSections: List<com.luc4n3x.levyra.domain.HomeSection>,
-    strings: LevyraStrings
-): List<Track> {
-    val sectionVideos = rawOtherSections
-        .filter { section -> isMusicVideoSectionTitle(section.title, strings) }
-        .flatMap { section -> section.tracks }
-    val chartVideos = state.charts.filter { track ->
-        track.counterpartVideoId.isNotBlank() || track.videoUrl.isNotBlank()
-    }
-    return LevyraPersonalOrbit.distinctRecordings(state.exploreVideos + sectionVideos + chartVideos)
-        .filter { track ->
-            track.counterpartVideoId.isNotBlank() ||
-                track.videoType.contains("video", ignoreCase = true) ||
-                track.videoUrl.isNotBlank()
-        }
-        .take(12)
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StudioHomeContent(
@@ -10802,6 +10322,7 @@ private fun StudioHomeContent(
         val shownOrder = if (LevyraIsSpotify) homeRenderOrder.filter(spotifyFilter::accepts) else homeRenderOrder
         val homeLocalAnimations = LocalAnimationsEnabled.current && studioLayout.motion != HomeMotion.Reduced
         val portrait = rememberStudioHomePortraitScroll(homeListState, homeStyle)
+        val homeGlass = rememberTopBlurGlass()
         CompositionLocalProvider(
             LocalHomeCompactDensity provides compactHome,
             LocalAnimationsEnabled provides homeLocalAnimations
@@ -10824,15 +10345,17 @@ private fun StudioHomeContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(portrait.connection)
-                        .pullToRefresh(isRefreshing = homeRefreshing, state = homePullState, onRefresh = onPullRefresh),
+                        .pullToRefresh(isRefreshing = homeRefreshing, state = homePullState, onRefresh = onPullRefresh)
+                        .glassBackdropSource(homeGlass),
                     contentPadding = PaddingValues(
                         top = statusBarTop + homeTopPadding,
                         bottom = homeBottomInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(homeSectionGap)
                 ) {
-                    studioHomeFilteredSections(c, flowShortcutTracks, statusBarTop, homeTopPadding, spotifyFilter, shownOrder, youtubeMusicHome, homeRadio, homeDiscovery, LevyraIsSpotify)
+                    homeEntrance(this, homeListState).studioHomeFilteredSections(c, flowShortcutTracks, statusBarTop, homeTopPadding, spotifyFilter, shownOrder, youtubeMusicHome, homeRadio, homeDiscovery, LevyraIsSpotify)
                 }
+                ProgressiveTopBlur(homeGlass, homeListState, Modifier.fillMaxWidth().height(statusBarTop + TopBlurBandHeight), followFirstItem = true)
                 if (LevyraIsSpotify) {
                     SpotifyHomeFilterBar(
                         name = state.userName,
@@ -10851,14 +10374,10 @@ private fun StudioHomeContent(
                     isRefreshing = homeRefreshing,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = statusBarTop + LevyraHomeDesign.HorizontalInset),
+                        .zIndex(1f)
+                        .padding(top = statusBarTop),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                HomeStatusBarScrim(
-                    listState = homeListState,
-                    height = statusBarTop,
-                    canvas = homeCanvasColor(LevyraIsLight)
                 )
             }
         }
@@ -10923,6 +10442,7 @@ private fun LazyListScope.studioHomeHeaderItems(
     }
 }
 
+@Suppress("ComplexMethod", "CognitiveComplexMethod")
 private fun LazyListScope.studioHomeSections(
     c: StudioHomeContext,
     homeRenderOrder: List<HomeSectionId>,
@@ -10947,21 +10467,39 @@ private fun LazyListScope.studioHomeSections(
                 HomeSectionId.GenreChips -> homeStudioSectionGenreChips(c)
                 HomeSectionId.SpeedDial -> homeStudioSectionSpeedDial(c)
                 HomeSectionId.Spotlight -> homeStudioSectionSpotlight(c)
-                HomeSectionId.Discovery -> if (stagedSpotlight == null) discoverySection(homeDiscovery, homeStyle, styleSpec, homeAnimationsEnabled)
-                HomeSectionId.PersonalOrbit -> homeStudioSectionPersonalOrbit(c)
+                HomeSectionId.Discovery -> if (stagedSpotlight == null && !prismHomeOnly()) {
+                    if (!skinOwnsDiscoveryEntry()) discoverySection(homeDiscovery, homeStyle, styleSpec, homeAnimationsEnabled)
+                    else if (studioLayout.isHidden(HomeSectionId.PersonalOrbit)) skinDiscoveryItems(c)
+                }
+                HomeSectionId.PersonalOrbit -> {
+                    homeStudioSectionPersonalOrbit(c)
+                    if (prismHomeOnly()) item(key = "prism-discover", contentType = "prism-discover") {
+                        PrismDiscoverTeaser(Modifier.padding(horizontal = styleSpec.inset, vertical = 12.dp))
+                    }
+                    skinDiscoveryAfterOrbit(c, stagedSpotlight != null)
+                }
                 HomeSectionId.FavoriteRadio -> favoriteRadioSection(homeRadio)
-                HomeSectionId.EditorialCollections -> homeStudioSectionEditorialCollections(c)
+                HomeSectionId.EditorialCollections -> {
+                    homeStudioSectionEditorialCollections(c)
+                    if (showDeferredHomeSections && !prismHomeOnly()) dailyDiscoverySection(homeStyle, styleSpec)
+                }
                 HomeSectionId.QuickPicks -> homeStudioSectionQuickPicks(c)
                 HomeSectionId.ForgottenFavorites -> homeStudioSectionForgottenFavorites(c)
-                HomeSectionId.AlbumsForYou -> homeStudioSectionAlbumsForYou(c)
+                HomeSectionId.AlbumsForYou -> homeStudioSectionAlbums(c)
                 HomeSectionId.TrendingArtists -> homeStudioSectionTrendingArtists(c)
-                HomeSectionId.NewReleases -> homeStudioSectionNewReleases(c)
+                HomeSectionId.NewReleases -> {
+                    homeStudioSectionNewReleases(c)
+                    homeGenreChartsSection(c)
+                }
                 HomeSectionId.MusicVideos -> homeStudioSectionMusicVideos(c)
                 HomeSectionId.ReleaseRadar -> homeStudioSectionReleaseRadar(c)
                 HomeSectionId.SimilarArtists -> homeStudioSectionSimilarArtists(c)
                 HomeSectionId.MoreSections -> homeStudioSectionMoreSections(c)
                 HomeSectionId.Resonance -> homeStudioSectionResonance(c)
-                HomeSectionId.Charts -> homeStudioSectionCharts(c)
+                HomeSectionId.Charts -> {
+                    homeStudioSectionCharts(c)
+                    if (studioLayout.isHidden(HomeSectionId.NewReleases)) homeGenreChartsSection(c)
+                }
             }
         }
         if (!offlineEmitted) homeStudioOfflineSection(c)
@@ -10983,6 +10521,7 @@ private fun StudioHomeOverlays(c: StudioHomeContext, homeBottomInset: Dp) {
     with(c) {
         if (LevyraIsSpotify) SpotifyTopChartOverlay(state.currentTrack?.id, state.isPlaying, homeBottomInset, viewModel::playFrom, onTrackActions)
         if (LevyraIsSpotify) SpotifyRadioOverlay(viewModel, state.currentTrack?.id, state.isPlaying, homeBottomInset, onTrackActions)
+        if (LevyraIsSpotify) SpotifyYearChartOverlay(state, homeBottomInset, viewModel::playFrom, onTrackActions, viewModel::openExploreGenreChart)
         if (chartMarketSheetOpen) {
             ChartMarketSheet(
                 regions = state.chartRegions,
@@ -11043,14 +10582,14 @@ private fun LazyListScope.homeStudioSectionGenreChips(c: StudioHomeContext) {
     with(c) {
             if (LevyraIsSpotify && homeStyle != HomeStyle.Original) return
             item(key = "home-genre-chips", contentType = "home-genre-chips") {
-                val chipZones = remember(strings) { ExploreCatalog.getZones(strings) }
+                val chipZones = remember(strings) { homeChipZones(strings) }
                 if (homeStyle == HomeStyle.MaterialExpressive) {
-                    MxGenreCloud(zones = chipZones, onSelect = viewModel::openExploreZone)
+                    MxGenreCloud(zones = chipZones, onSelect = viewModel::openHomeChip)
                 } else HomeGenreChips(
                     zones = chipZones,
                     contentPadding = PaddingValues(horizontal = HomeHorizontalInset),
                     onSelect = { zone ->
-                        viewModel.openExploreZone(zone)
+                        viewModel.openHomeChip(zone)
                     }
                 )
             }
@@ -11106,7 +10645,7 @@ private fun LazyListScope.homeStudioSectionSpotlight(c: StudioHomeContext) {
                                     stableSpotlightId = heroTrack.id
                                     when {
                                         heroTrack.id != state.currentTrack?.id ->
-                                            viewModel.playFrom(spotlightTracks, heroTrack)
+                                            viewModel.playFrom(homeSoundtrackQueue(spotlightTracks, heroTrack), heroTrack)
                                         state.isResolving -> Unit
                                         else -> viewModel.togglePlay()
                                     }
@@ -11124,6 +10663,20 @@ private fun LazyListScope.homeStudioSectionSpotlight(c: StudioHomeContext) {
             }
     }
 }
+
+private fun LazyListScope.skinDiscoveryAfterOrbit(c: StudioHomeContext, spotlightStaged: Boolean) {
+    if (skinOwnsDiscoveryEntry() && !spotlightStaged && !c.studioLayout.isHidden(HomeSectionId.Discovery)) skinDiscoveryItems(c)
+}
+
+private fun LazyListScope.skinDiscoveryItems(c: StudioHomeContext) {
+    val torque = LevyraIsTorque
+    item(key = "skin-discover", contentType = "skin-discover") {
+        val modifier = Modifier.padding(horizontal = c.styleSpec.inset).padding(top = if (torque) 28.dp else 24.dp, bottom = 4.dp)
+        if (torque) TorqueDiscoverTeaser(modifier) else IvoryDiscoverTeaser(modifier)
+    }
+}
+
+private fun prismHomeOnly(): Boolean = com.luc4n3x.levyra.ui.theme.LevyraActivePalette.id == com.luc4n3x.levyra.ui.theme.PrismPaletteId
 
 private fun LazyListScope.homeStudioSectionPersonalOrbit(c: StudioHomeContext) {
     with(c) {
@@ -11165,7 +10718,19 @@ private fun LazyListScope.homeStudioSectionPersonalOrbit(c: StudioHomeContext) {
 
 private fun LazyListScope.homeStudioSectionEditorialCollections(c: StudioHomeContext) {
     with(c) {
-            if (showDeferredHomeSections && visibleEditorialCollections.isNotEmpty()) {
+            if (showDeferredHomeSections && prismHomeOnly()) {
+                item(key = "prism-curated-releases", contentType = "prism-curated-releases") {
+                    PrismCuratedAndReleases(viewModel, styleSpec.inset, state.interfaceSettings.showNewReleases)
+                }
+            } else if (showDeferredHomeSections && curatedShelves.isNotEmpty()) {
+                curatedShelves.forEachIndexed { index, shelf ->
+                    item(key = "default-curated-${shelf.key}", contentType = "default-curated") {
+                        HomeSectionLead(compactHome) {
+                            DefaultCuratedPlaylistShelf(index, shelf, viewModel::openPlaylistHit)
+                        }
+                    }
+                }
+            } else if (showDeferredHomeSections && (visibleEditorialCollections.isNotEmpty() || skinOwnsCuratedShelf())) {
                 item(key = "home-editorial-collections", contentType = "home-collections") {
                     HomeSectionLead(compactHome) {
                         if (homeStyle == HomeStyle.MaterialExpressive || LevyraIsPrism) {
@@ -11181,9 +10746,9 @@ private fun LazyListScope.homeStudioSectionEditorialCollections(c: StudioHomeCon
                                     )
                                 }
                             }
-                            if (LevyraIsPrism) SkinCollectionsShelf(strings.collectionsTitle, fans, styleSpec.inset) { id -> selectedHomeCollectionId = id }
+                            if (LevyraIsPrism) SkinCuratedShelf(viewModel, homeCollectionsTitle(strings), fans, styleSpec.inset) { id -> selectedHomeCollectionId = id }
                             else MxCollectionFan(
-                                title = strings.collectionsTitle,
+                                title = homeCollectionsTitle(strings),
                                 collections = fans,
                                 onOpen = { id -> selectedHomeCollectionId = id }
                             )
@@ -11226,6 +10791,8 @@ private fun LazyListScope.homeStudioSectionQuickPicks(c: StudioHomeContext) {
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = quickPicks.title.ifBlank { strings.quickPicks },
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_QUICK_PICKS, ""),
+                                medallionKey = HOME_SUBTITLE_QUICK_PICKS,
                                 tracks = quickPicks.tracks,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -11269,6 +10836,8 @@ private fun LazyListScope.homeStudioSectionForgottenFavorites(c: StudioHomeConte
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.forgottenFavorites,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_FORGOTTEN_FAVORITES, ""),
+                                medallionKey = HOME_SUBTITLE_FORGOTTEN_FAVORITES,
                                 tracks = forgottenFavorites,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -11303,13 +10872,20 @@ private fun LazyListScope.homeStudioSectionYourMusic(
                         onOpen = yourMusic.onOpen
                     )
                 } else {
-                    StudioSectionHeader(homeStyle, styleSpec, title, false, null)
+                    StudioSectionHeader(homeStyle, styleSpec, title, false, null, subtitle = defaultHomeSubtitle(HOME_SUBTITLE_YOUR_MUSIC, ""), medallionKey = HOME_SUBTITLE_YOUR_MUSIC)
                     if (yourMusic.loading) HomeAlbumLoadingRow()
                 }
                 com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeNotice(yourMusic, styleSpec.inset)
                 com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeFooter(yourMusic, styleSpec.inset)
             }
         }
+    }
+}
+
+private fun LazyListScope.homeStudioSectionAlbums(c: StudioHomeContext) {
+    with(c) {
+        val settings = state.interfaceSettings
+        if (!skinNewReleasesShelf(showDeferredHomeSections, settings.showNewReleases, settings.showAlbumsForYou, viewModel, styleSpec.inset, homeAlbums, strings.albumsForYou)) homeStudioSectionAlbumsForYou(c)
     }
 }
 
@@ -11322,7 +10898,7 @@ private fun LazyListScope.homeStudioSectionAlbumsForYou(c: StudioHomeContext) {
                             style = homeStyle,
                             spec = styleSpec,
                             layout = studioLayoutOf(HomeSectionId.AlbumsForYou),
-                            title = strings.albumsForYou,
+                            title = homeAlbumsTitle,
                             featured = HomeSectionId.AlbumsForYou in studioLayout.featured,
                             albums = homeAlbums,
                             onOpen = viewModel::openAlbum,
@@ -11342,7 +10918,7 @@ private fun LazyListScope.homeStudioSectionAlbumsForYou(c: StudioHomeContext) {
                     item(key = "sec-home-albums-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                         HomeSectionLead(compactHome) {
                             HomeSectionInset {
-                                HomeSectionHeader(strings.albumsForYou)
+                                HomeSectionHeader(homeAlbumsTitle, defaultHomeSubtitle(HOME_SUBTITLE_ALBUMS, homeAlbumsTitle), medallionKey = HOME_SUBTITLE_ALBUMS)
                             }
                         }
                     }
@@ -11432,7 +11008,7 @@ private fun LazyListScope.homeStudioSectionNewReleases(c: StudioHomeContext) {
                     item(key = "sec-new-releases-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                         HomeSectionLead(compactHome) {
                             HomeSectionInset {
-                                HomeSectionHeader(strings.newReleases)
+                                HomeSectionHeader(strings.newReleases, defaultHomeSubtitle(HOME_SUBTITLE_NEW_RELEASES, ""), medallionKey = HOME_SUBTITLE_NEW_RELEASES)
                             }
                         }
                     }
@@ -11455,7 +11031,7 @@ private fun LazyListScope.homeStudioSectionMusicVideos(c: StudioHomeContext) {
                 item(key = "home-music-videos", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
                         HomeMusicVideoShelf(
-                            title = strings.homeVideoShelfTitle,
+                            title = rememberHomeVideoShelfTitle(strings, homeVideoTracks),
                             tracks = homeVideoTracks,
                             playback = HomeVideoShelfPlayback(
                                 currentId = state.currentTrack?.id?.takeIf { state.isVideoMode },
@@ -11481,7 +11057,7 @@ private fun LazyListScope.homeStudioSectionReleaseRadar(c: StudioHomeContext) {
             ) {
                 item(key = "sec-release-radar-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                     HomeSectionLead(compactHome) {
-                        HomeSectionInset { HomeSectionHeader(strings.releaseRadar) }
+                        HomeSectionInset { HomeSectionHeader(strings.releaseRadar, defaultHomeSubtitle(HOME_SUBTITLE_RELEASE_RADAR, ""), medallionKey = HOME_SUBTITLE_RELEASE_RADAR) }
                     }
                 }
                 item(key = "sec-release-radar-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
@@ -11519,7 +11095,7 @@ private fun LazyListScope.homeStudioSectionSimilarArtists(c: StudioHomeContext) 
                 ) {
                     item(key = "sec-similar-artists-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                         HomeSectionLead(compactHome) {
-                            HomeSectionInset { HomeSectionHeader(strings.similarToFollowed) }
+                            HomeSectionInset { HomeSectionHeader(strings.similarToFollowed, defaultHomeSubtitle(HOME_SUBTITLE_SIMILAR_ARTISTS, ""), medallionKey = HOME_SUBTITLE_SIMILAR_ARTISTS) }
                         }
                     }
                     item(key = "sec-similar-artists-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
@@ -11589,6 +11165,8 @@ private fun LazyListScope.homeStudioSectionMoreSections(c: StudioHomeContext) {
                                     HomeSectionLead(compactHome) {
                                         HomeQuickPicksShelf(
                                             title = section.title,
+                                            subtitle = defaultHomeSubtitle(HOME_SUBTITLE_MORE_MUSIC, ""),
+                                            medallionKey = HOME_SUBTITLE_MORE_MUSIC,
                                             tracks = section.tracks,
                                             currentId = state.currentTrack?.id,
                                             isPlaying = state.isPlaying,
@@ -11719,6 +11297,40 @@ private fun LazyListScope.homeStudioSectionResonance(c: StudioHomeContext) {
                     }
                 }
             }
+    }
+}
+
+private fun LazyListScope.homeGenreChartsSection(c: StudioHomeContext) {
+    with(c) {
+        homeGenreChartsSection(strings, compactHome, showDeferredHomeSections && state.interfaceSettings.showCharts, viewModel::openExploreGenreChart)
+        skinGenreChartsSection(styleSpec, state.interfaceSettings.showCharts, showDeferredHomeSections, viewModel::openExploreGenreChart, viewModel::openPlaylistHit)
+        if (LevyraIsSpotify && showDeferredHomeSections && state.interfaceSettings.showCharts) {
+            item(key = "spotify-home-genre-hits", contentType = "spotify-genre-hits") { SpotifyGenreHitsShelf(viewModel::openExploreGenreChart) }
+        }
+    }
+}
+
+private fun LazyListScope.homeGenreChartsSection(
+    strings: LevyraStrings,
+    compactHome: Boolean,
+    visible: Boolean,
+    onOpen: (ExploreZone) -> Unit
+) {
+    if (!LevyraIsDefaultSkin || !visible) return
+    val copy = com.luc4n3x.levyra.ui.i18n.genreChartCopy(strings.code)
+    item(key = "home-genre-charts-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
+        HomeSectionLead(compactHome) {
+            HomeSectionInset { HomeSectionHeader(title = copy.shelfTitle, subtitle = copy.shelfSubtitle, medallionKey = HOME_MEDALLION_GENRE_HITS) }
+        }
+    }
+    item(key = "home-genre-charts-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
+        val zones = remember(strings) { exploreGenreChartZones(ExploreCatalog.getZones(strings), strings.code) }
+        HomeGenreChartCarousel(
+            zones = zones,
+            kicker = copy.title,
+            contentPadding = PaddingValues(horizontal = HomeHorizontalInset),
+            onOpen = onOpen
+        )
     }
 }
 
@@ -11860,9 +11472,7 @@ private fun LazyListScope.homeStudioSectionCharts(c: StudioHomeContext) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(levyraGroupedListShape(itemIndex, chunk.size))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-                                                .padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+                                                .homeGroupedRowSurface(itemIndex, chunk.size, PaddingValues(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp))
                                         ) {
                                         ChartRow(
                                             rank = rank,
@@ -11898,7 +11508,8 @@ private fun LazyListScope.homeStudioOfflineSection(c: StudioHomeContext) {
                                 title = strings.offlineHomeTitle,
                                 message = strings.offlineHomeMessage,
                                 retryLabel = strings.offlineHomeRetry,
-                                onRetry = viewModel::retryHomeContent
+                                onRetry = viewModel::retryHomeContent,
+                                onOpen = viewModel::openDownloadsFolder
                             )
                         }
                     }
@@ -11908,6 +11519,8 @@ private fun LazyListScope.homeStudioOfflineSection(c: StudioHomeContext) {
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.offlineHomeDownloads,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_DOWNLOADS, ""),
+                                medallionKey = HOME_SUBTITLE_OFFLINE_DOWNLOADS,
                                 tracks = offlineContent.downloads,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -11921,7 +11534,7 @@ private fun LazyListScope.homeStudioOfflineSection(c: StudioHomeContext) {
                 if (offlineContent.playlists.isNotEmpty()) {
                     item(key = "home-offline-playlists-header", contentType = HOME_SECTION_HEADER_CONTENT_TYPE) {
                         HomeSectionLead(compactHome) {
-                            HomeSectionInset { HomeSectionHeader(strings.offlineHomePlaylists) }
+                            HomeSectionInset { HomeSectionHeader(strings.offlineHomePlaylists, defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_PLAYLISTS, ""), medallionKey = HOME_SUBTITLE_OFFLINE_PLAYLISTS) }
                         }
                     }
                     item(key = "home-offline-playlists-row", contentType = HOME_HORIZONTAL_ROW_CONTENT_TYPE) {
@@ -11937,6 +11550,8 @@ private fun LazyListScope.homeStudioOfflineSection(c: StudioHomeContext) {
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.offlineHomeFavorites,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_FAVORITES, ""),
+                                medallionKey = HOME_SUBTITLE_OFFLINE_FAVORITES,
                                 tracks = offlineContent.favorites,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -11952,6 +11567,8 @@ private fun LazyListScope.homeStudioOfflineSection(c: StudioHomeContext) {
                         HomeSectionLead(compactHome) {
                             HomeQuickPicksShelf(
                                 title = strings.offlineHomeRecent,
+                                subtitle = defaultHomeSubtitle(HOME_SUBTITLE_OFFLINE_RECENT, ""),
+                                medallionKey = HOME_SUBTITLE_OFFLINE_RECENT,
                                 tracks = offlineContent.recentlyPlayed,
                                 currentId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
@@ -11975,14 +11592,24 @@ private fun HomeStudioHost(
     accountAvatarUrl: String,
     youtubeMusicHome: com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeShelfUi?,
     homeStudio: LevyraHomeStudioSettings,
+    homeComposition: com.luc4n3x.levyra.domain.LevyraHomeCompositionSettings,
     onPullRefresh: () -> Unit,
     onTrackActions: (Track) -> Unit
 ) {
     val radioStations by viewModel.favoriteRadioStations.collectAsStateWithLifecycle(initialValue = emptyList())
+    val skin = renderSnapshot.state.interfaceSettings.skin
+    val composition = homeComposition
+    val composedBlocks = remember(composition, skin, homeStudio) { composition.resolvedBlocks(skin, homeStudio) }
+    val radioVisible = composedBlocks?.contains(com.luc4n3x.levyra.domain.HomeBlock.Section(HomeSectionId.FavoriteRadio))
+        ?: !homeStudio.activeLayout().isHidden(HomeSectionId.FavoriteRadio)
     val homeRadio = HomeRadioState(radioStations, renderSnapshot.state.liveRadioStation?.uuid, renderSnapshot.state.isPlaying,
-        !homeStudio.activeLayout().isHidden(HomeSectionId.FavoriteRadio), viewModel::playLiveRadio)
+        radioVisible, viewModel::playLiveRadio)
+    val homePullRefresh = rememberDefaultHomePullRefresh(viewModel, renderSnapshot.state.interfaceSettings.showAlbumsForYou, onPullRefresh)
     CompositionLocalProvider(LocalHomeRadio provides homeRadio) {
-        if (homeStudio.usesClassicOriginalHome() && !LevyraSkinManagesLayout) {
+        val effectiveStudio = remember(composedBlocks, composition, skin, homeStudio) {
+            composedStudioSettings(skin, composedBlocks, composition.modeFor(skin), homeStudio)
+        }
+        if (effectiveStudio.usesClassicOriginalHome() && !LevyraSkinManagesLayout) {
             HomeScreen(
                 viewModel = viewModel,
                 renderSnapshot = renderSnapshot,
@@ -11990,7 +11617,7 @@ private fun HomeStudioHost(
                 deferredSectionsRevealed = deferredSectionsRevealed,
                 accountAvatarUrl = accountAvatarUrl,
                 youtubeMusicHome = youtubeMusicHome,
-                onPullRefresh = onPullRefresh,
+                onPullRefresh = homePullRefresh,
                 onTrackActions = onTrackActions
             )
         } else {
@@ -12001,8 +11628,9 @@ private fun HomeStudioHost(
                 deferredSectionsRevealed = deferredSectionsRevealed,
                 accountAvatarUrl = accountAvatarUrl,
                 youtubeMusicHome = youtubeMusicHome,
-                homeStudio = homeStudio,
-                onPullRefresh = onPullRefresh,
+                homeStudio = effectiveStudio,
+                composedBlocks = composedBlocks,
+                onPullRefresh = homePullRefresh,
                 onTrackActions = onTrackActions
             )
         }
@@ -12047,7 +11675,8 @@ private fun PersonalListeningShelf(
             ?.let { "orbit-page-$it" }
             ?: "orbit-page-index-$pageIndex"
     }
-    val orbitPage: @Composable (Int, Modifier) -> Unit = { pageIndex, pageModifier ->
+    val orbitMotion = defaultRailMotionEnabled()
+    val orbitPage: @Composable (Int, Boolean, Modifier) -> Unit = { pageIndex, paged, pageModifier ->
         Column(
             modifier = pageModifier.padding(
                 start = LevyraHomeDesign.HorizontalInset,
@@ -12076,7 +11705,8 @@ private fun PersonalListeningShelf(
                                 isResolving = isResolving && track.id == currentId,
                                 onPlay = { onPlay(track) },
                                 onActions = { onTrackActions(track) },
-                                modifier = Modifier.weight(1f)
+                                nucleus = LevyraIsDefaultSkin && pageRows.size == DEFAULT_ORBIT_NUCLEUS_ROWS && rowIndex == 1 && columnIndex == 1,
+                                modifier = Modifier.weight(1f).defaultOrbitTileMotion(orbitMotion && paged, pagerState, pageIndex, rowIndex * HOME_PERSONAL_ORBIT_GRID_COLUMNS + columnIndex)
                             )
                         }
                     }
@@ -12108,7 +11738,7 @@ private fun PersonalListeningShelf(
                 ) {
                     pages.indices.forEach { pageIndex ->
                         key(pageKey(pageIndex)) {
-                            orbitPage(pageIndex, Modifier.width(LevyraHomeDesign.OrbitWallPageWidth))
+                            orbitPage(pageIndex, false, Modifier.width(LevyraHomeDesign.OrbitWallPageWidth))
                         }
                     }
                 }
@@ -12119,33 +11749,9 @@ private fun PersonalListeningShelf(
                         modifier = Modifier.fillMaxWidth(),
                         key = pageKey
                     ) { pageIndex ->
-                        orbitPage(pageIndex, Modifier.fillMaxWidth())
+                        orbitPage(pageIndex, true, Modifier.fillMaxWidth().defaultPagerPageMotion(defaultRailMotionEnabled(), pagerState, pageIndex))
                     }
-                    if (pages.size > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(
-                                LevyraHomeDesign.OrbitDotGap,
-                                Alignment.CenterHorizontally
-                            ),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            pages.indices.forEach { index ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(LevyraHomeDesign.OrbitDotSize)
-                                        .background(
-                                            if (pagerState.currentPage == index) {
-                                                LevyraText
-                                            } else {
-                                                LevyraText.copy(alpha = 0.30f)
-                                            },
-                                            CircleShape
-                                        )
-                                )
-                            }
-                        }
-                    }
+                    HomePersonalOrbitDots(pageCount = pages.size, currentPage = pagerState.currentPage)
                 }
             }
         }
@@ -12215,52 +11821,62 @@ private fun HomeOrbitHeader(
 ) {
     val strings = LocalLevyraStrings.current
     val displayName = userName.trim()
-    val initial = remember(displayName) { homePersonalOrbitInitial(displayName) }
+    val initial = remember(displayName) { homePersonalOrbitInitial(displayName) }.takeUnless { LevyraIsDefaultSkin }
 
-    Row(
+    LevyraAdaptiveSectionHeader(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (initial != null) {
-            HomeOrbitAvatar(
-                initial = initial,
-                photoPath = profilePhotoPath,
-                photoVersion = profilePhotoVersion,
-                accountAvatarUrl = accountAvatarUrl
-            )
-            Spacer(modifier = Modifier.width(LevyraHomeDesign.OrbitAvatarGap))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            if (initial != null) {
-                Text(
-                    text = displayName.uppercase(),
-                    color = LevyraMuted,
-                    fontSize = LevyraHomeDesign.OrbitHeaderNameSize,
-                    lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderNameSize),
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        gap = 6.dp,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (initial != null) {
+                    HomeOrbitAvatar(
+                        initial = initial,
+                        photoPath = profilePhotoPath,
+                        photoVersion = profilePhotoVersion,
+                        accountAvatarUrl = accountAvatarUrl
+                    )
+                    Spacer(modifier = Modifier.width(LevyraHomeDesign.OrbitAvatarGap))
+                } else {
+                    homeSectionMedallion(HOME_SUBTITLE_ORBIT)?.let { medallion ->
+                        HomeSectionMedallionBadge(medallion)
+                        Spacer(modifier = Modifier.width(14.dp))
+                    }
+                }
+                Column {
+                    if (initial == null) defaultHomeSubtitle(HOME_SUBTITLE_ORBIT, "")?.let { com.luc4n3x.levyra.ui.components.LevyraSectionOverline(it) }
+                    if (initial != null) {
+                        Text(
+                            text = displayName.uppercase(),
+                            color = LevyraMuted,
+                            fontSize = LevyraHomeDesign.OrbitHeaderNameSize,
+                            lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderNameSize),
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = strings.personalOrbitTitle,
+                        color = LevyraText,
+                        fontSize = if (initial == null) LevyraType.sectionTitle.fontSize else LevyraHomeDesign.OrbitHeaderTitleSize,
+                        lineHeight = if (initial == null) LevyraType.sectionTitle.lineHeight else LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderTitleSize),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
             }
-            Text(
-                text = strings.personalOrbitTitle,
-                color = LevyraText,
-                fontSize = LevyraHomeDesign.OrbitHeaderTitleSize,
-                lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderTitleSize),
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() }
-            )
-        }
-        if (onPlayAll != null) {
-            Spacer(modifier = Modifier.width(6.dp))
-            LevyraSectionPlayAll(onClick = onPlayAll)
-        }
-    }
+        },
+        action = if (onPlayAll != null && !LevyraIsDefaultSkin) {
+            { LevyraSectionPlayAll(onClick = onPlayAll) }
+        } else null
+    )
 }
+
+private const val DEFAULT_ORBIT_NUCLEUS_ROWS = 3
 
 @Composable
 private fun PersonalOrbitTile(
@@ -12271,9 +11887,14 @@ private fun PersonalOrbitTile(
     isResolving: Boolean,
     onPlay: () -> Unit,
     onActions: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    nucleus: Boolean = false
 ) {
     val strings = LocalLevyraStrings.current
+    if (nucleus) {
+        DefaultOrbitNucleusTile(shape, track, isCurrent, isPlaying, isResolving, onPlay, onActions, modifier)
+        return
+    }
 
     Box(
         modifier = modifier
@@ -12307,8 +11928,9 @@ private fun PersonalOrbitTile(
                     )
                 )
         )
-        Text(
-            text = track.title,
+        LevyraMediaTitle(
+            text = track.title, explicit = track.explicit,
+            marqueeEnabled = false,
             color = if (isCurrent && !(LevyraIsPrism && LevyraIsLight)) LevyraCyan else Color.White,
             fontSize = LevyraHomeDesign.OrbitTileTitleSize,
             lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitTileTitleSize),
@@ -12335,516 +11957,13 @@ private fun PersonalOrbitTile(
     }
 }
 
-private fun homeSoundtrackPrimaryArtist(rawArtist: String): String {
-    var value = rawArtist.trim()
-    if (value.isBlank()) return value
-    val separators = listOf(",", " & ", " feat. ", " feat ", " featuring ", " x ")
-    separators.forEach { separator ->
-        val index = value.indexOf(separator, ignoreCase = true)
-        if (index > 0) value = value.substring(0, index).trim()
-    }
-    return value
-}
-
-private data class HomeSpotlightHero(
-    val candidate: HomeSpotlightCandidate,
-    val artistArtworkUrl: String,
-    val artists: List<String>,
-    val companionArtworkUrls: List<String>
-)
-
-private fun homeSoundtrackCompanions(
-    tracks: List<Track>,
-    artistPool: List<Triple<String, String, String>>,
-    heroArtistName: String
-): List<String> {
-    val heroKey = heroArtistName.trim().lowercase(Locale.ROOT)
-    return artistPool.asSequence()
-        .filter { artist -> homeArtistPortraitUrlEligible(artist.third) }
-        .filter { artist -> homeSoundtrackPrimaryArtist(artist.first).lowercase(Locale.ROOT) != heroKey }
-        .filter { artist -> tracks.any { track -> homeSoundtrackMatchesArtist(track, artist.first, artist.second) } }
-        .distinctBy { artist -> homeSoundtrackPrimaryArtist(artist.first).lowercase(Locale.ROOT) }
-        .map { artist -> artist.third.trim() }
-        .take(HOME_HERO_COMPANION_LIMIT)
-        .toList()
-}
-
-private fun homeSoundtrackArtists(tracks: List<Track>, heroTrack: Track): List<String> {
-    return sequenceOf(heroTrack)
-        .plus(tracks.asSequence())
-        .map { homeSoundtrackPrimaryArtist(it.artist) }
-        .filter(String::isNotBlank)
-        .distinctBy { it.lowercase(Locale.ROOT) }
-        .take(3)
-        .toList()
-}
-
-private fun homeArtistPortraitUrlEligible(url: String): Boolean {
-    val clean = url.trim()
-    if (!clean.startsWith("https://", ignoreCase = true)) return false
-    if (LevyraPersonalOrbit.isVideoFrameArtworkUrl(clean)) return false
-    val lower = clean.lowercase(Locale.ROOT)
-    if (lower.contains("i.scdn.co/")) {
-        return lower.contains("ab676161")
-    }
-    return true
-}
-
-private fun homeArtistPortraitSourceRank(url: String): Int {
-    val lower = url.trim().lowercase(Locale.ROOT)
-    return when {
-        lower.contains("i.scdn.co/") && lower.contains("ab676161") -> 0
-        lower.contains("mzstatic.com/") -> 1
-        lower.contains("googleusercontent.com/") || lower.contains("ggpht.com/") -> 2
-        else -> 3
-    }
-}
-
-private fun highResolutionHomeArtistArtworkUrl(url: String): String {
-    val upgraded = highResolutionPlayerArtworkUrl(url)
-    if (upgraded.contains("avatars.yandex.net/", ignoreCase = true)) {
-        return upgraded.replace("200x200", "800x800")
-            .replace("400x400", "800x800")
-            .replace("%%", "800x800")
-    }
-    if (!upgraded.contains("i.scdn.co/", ignoreCase = true)) return upgraded
-    return upgraded
-        .replace("ab67616100005174", "ab6761610000e5eb", ignoreCase = true)
-        .replace("ab6761610000f178", "ab6761610000e5eb", ignoreCase = true)
-}
-
-@Composable
-private fun rememberHomeHeroPortrait(hero: HomeSpotlightHero?): HomeSpotlightHero? {
-    val heroTrack = hero?.candidate?.track
-    if (heroTrack != null && (heroTrack.id.startsWith("yandex:") || heroTrack.source == "yandex_music")) {
-        return hero
-    }
-    val context = LocalContext.current
-    val spotifyRepository = remember(context) { SpotifyArtistArtworkRepository.get(context) }
-    val appleRepository = remember(context) { AppleArtistArtworkRepository.get(context) }
-    val artistName = hero?.artists?.firstOrNull().orEmpty().trim()
-    val fallbackUrl = hero?.artistArtworkUrl.orEmpty()
-    var externalPortraitUrl by rememberSaveable(artistName) {
-        mutableStateOf(
-            spotifyRepository.cachedArtistPortrait(artistName)
-                .takeIf(String::isNotBlank)
-                ?.let(::highResolutionHomeArtistArtworkUrl)
-                .orEmpty()
-        )
-    }
-    var portraitLookupComplete by rememberSaveable(artistName) {
-        mutableStateOf(artistName.isBlank() || externalPortraitUrl.isNotBlank())
-    }
-    var lockedFallbackUrl by rememberSaveable(artistName) { mutableStateOf("") }
-    LaunchedEffect(artistName, spotifyRepository, appleRepository) {
-        if (portraitLookupComplete) return@LaunchedEffect
-        val portrait = spotifyRepository.resolveArtistPortrait(artistName)
-            .ifBlank { appleRepository.resolveArtistPortrait(artistName) }
-        externalPortraitUrl = portrait.takeIf(String::isNotBlank)
-            ?.let(::highResolutionHomeArtistArtworkUrl)
-            .orEmpty()
-        portraitLookupComplete = true
-    }
-    LaunchedEffect(portraitLookupComplete, externalPortraitUrl, fallbackUrl) {
-        if (portraitLookupComplete && externalPortraitUrl.isBlank() && lockedFallbackUrl.isBlank()) {
-            lockedFallbackUrl = fallbackUrl
-        }
-    }
-    val portraitUrl = when {
-        !portraitLookupComplete -> ""
-        externalPortraitUrl.isNotBlank() -> externalPortraitUrl
-        else -> lockedFallbackUrl.ifBlank { fallbackUrl }
-    }
-    return remember(hero, portraitUrl) { hero?.copy(artistArtworkUrl = portraitUrl) }
-}
-
-private fun homeSoundtrackMatchesArtist(track: Track, artistName: String, browseId: String): Boolean {
-    if (artistName.isBlank()) return false
-    if (browseId.isNotBlank() && track.artistBrowseIds.any { it.equals(browseId, ignoreCase = true) }) return true
-    val primary = homeSoundtrackPrimaryArtist(track.artist)
-    return primary.equals(artistName.trim(), ignoreCase = true)
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun HomeEditorialSpotlight(
-    candidate: HomeSpotlightCandidate,
-    artistArtworkUrl: String,
-    soundtrackArtists: List<String>,
-    companionArtworkUrls: List<String>,
-    isCurrent: Boolean,
-    isPlaying: Boolean,
-    isResolving: Boolean,
-    onPaletteChanged: (Color, Color) -> Unit,
-    onOpen: () -> Unit,
-    header: (@Composable () -> Unit)? = null,
-    backdropBleed: Dp = 0.dp
-) {
-    val track = candidate.track
-    val strings = LocalLevyraStrings.current
-    val interaction = remember { MutableInteractionSource() }
-    val context = LocalContext.current
-    val resolvedArtistArtworkUrl = artistArtworkUrl
-    val fallbackPalette = remember(track.accentStart, track.accentEnd) {
-        ArtworkPalette(track.accentStart, track.accentEnd)
-    }
-    val paletteKey = remember(track.id, track.thumbnailUrl, track.largeThumbnailUrl) {
-        ArtworkPaletteCache.key(
-            trackId = track.id,
-            thumbnailUrl = track.thumbnailUrl,
-            largeThumbnailUrl = track.largeThumbnailUrl
-        )
-    }
-    val memoryPalette = remember(paletteKey) {
-        ArtworkPaletteCache.peek(paletteKey)
-    }
-    val artworkPaletteState = remember(paletteKey) {
-        mutableStateOf(memoryPalette ?: fallbackPalette)
-    }
-    var cacheLookupComplete by remember(paletteKey) {
-        mutableStateOf(memoryPalette != null)
-    }
-    var paletteExtractionStarted by remember(paletteKey) {
-        mutableStateOf(memoryPalette != null)
-    }
-    var loadedArtworkBitmap by remember(paletteKey) {
-        mutableStateOf<android.graphics.Bitmap?>(null)
-    }
-    LaunchedEffect(paletteKey) {
-        if (memoryPalette == null) {
-            val persistedPalette = ArtworkPaletteCache.load(context, paletteKey)
-            if (persistedPalette != null) {
-                artworkPaletteState.value = persistedPalette
-                paletteExtractionStarted = true
-                loadedArtworkBitmap = null
-            }
-            cacheLookupComplete = true
-        }
-    }
-    LaunchedEffect(paletteKey, cacheLookupComplete, loadedArtworkBitmap) {
-        val sourceBitmap = loadedArtworkBitmap ?: return@LaunchedEffect
-        if (!cacheLookupComplete || paletteExtractionStarted) return@LaunchedEffect
-        paletteExtractionStarted = true
-        val extracted = withContext(Dispatchers.Default) {
-            runCatching<ArtworkPalette> {
-                val resizedBitmap = if (sourceBitmap.width == 96 && sourceBitmap.height == 96) {
-                    sourceBitmap
-                } else {
-                    android.graphics.Bitmap.createScaledBitmap(sourceBitmap, 96, 96, true)
-                }
-                val paletteBitmap = if (resizedBitmap.config == android.graphics.Bitmap.Config.ARGB_8888) {
-                    resizedBitmap
-                } else {
-                    resizedBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: resizedBitmap
-                }
-                try {
-                    ArtworkPaletteCache.extract(
-                        bitmap = paletteBitmap,
-                        fallbackStart = fallbackPalette.start,
-                        fallbackEnd = fallbackPalette.end
-                    )
-                } finally {
-                    if (paletteBitmap !== resizedBitmap) paletteBitmap.recycle()
-                    if (resizedBitmap !== sourceBitmap) resizedBitmap.recycle()
-                }
-            }.getOrNull()
-        }
-        if (extracted != null) {
-            artworkPaletteState.value = extracted
-            ArtworkPaletteCache.store(context, paletteKey, extracted)
-        }
-        loadedArtworkBitmap = null
-    }
-    val accentStart by animateColorAsState(
-        targetValue = Color(artworkPaletteState.value.start),
-        animationSpec = if (LocalAnimationsEnabled.current) tween(durationMillis = 420, easing = FastOutSlowInEasing) else snap(),
-        label = "homeSpotlightAccentStart"
-    )
-    val accentEnd by animateColorAsState(
-        targetValue = Color(artworkPaletteState.value.end),
-        animationSpec = if (LocalAnimationsEnabled.current) tween(durationMillis = 420, easing = FastOutSlowInEasing) else snap(),
-        label = "homeSpotlightAccentEnd"
-    )
-    LaunchedEffect(accentStart, accentEnd) {
-        onPaletteChanged(accentStart, accentEnd)
-    }
-    val portraitPalette by rememberArtworkPalette(
-        paletteKey = remember(resolvedArtistArtworkUrl) {
-            if (resolvedArtistArtworkUrl.isBlank()) {
-                ""
-            } else {
-                ArtworkPaletteCache.key(
-                    trackId = "home-hero-portrait",
-                    thumbnailUrl = resolvedArtistArtworkUrl,
-                    largeThumbnailUrl = resolvedArtistArtworkUrl
-                )
-            }
-        },
-        artworkUrl = resolvedArtistArtworkUrl,
-        fallback = artworkPaletteState.value
-    )
-    val heroSeed by animateColorAsState(
-        targetValue = homeSoundtrackHeroSeed(
-            portrait = if (resolvedArtistArtworkUrl.isBlank()) accentStart else Color(portraitPalette.start),
-            fallback = MaterialTheme.colorScheme.primary
-        ),
-        animationSpec = if (LocalAnimationsEnabled.current) tween(durationMillis = 420, easing = FastOutSlowInEasing) else snap(),
-        label = "homeSpotlightHeroSeed"
-    )
-    val isYandexTrack = track.id.startsWith("yandex:") || track.source == "yandex_music"
-    val soundtrackTitle = if (isYandexTrack) "Моя волна" else strings.homeSoundtrackTitle
-    val soundtrackLead = if (isYandexTrack) {
-        if (soundtrackArtists.isNotEmpty()) "Бесконечный поток под ваш вкус · ${soundtrackArtists.joinToString(", ")}"
-        else "Бесконечный поток музыки под ваш вкус"
-    } else {
-        remember(strings, soundtrackArtists) { strings.homeSoundtrackLead(soundtrackArtists) }
-    }
-    val visibleCompanionArtworkUrls = companionArtworkUrls.ifEmpty {
-        resolvedArtistArtworkUrl.takeIf(String::isNotBlank)?.let { listOf(it) }.orEmpty()
-    }
-    val isLight = LevyraIsLight
-    val canvasColor = homeCanvasColor(isLight)
-    val heroInk = if (isLight) LevyraText else Color.White
-    val heroInkSoft = if (isLight) LevyraText.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.90f)
-    val staged = header != null
-    val heroBodyHeight = levyraCompactLandscapeHeight(
-        preferred = if (staged) HOME_HERO_STAGE_BODY_HEIGHT else LevyraHomeDesign.HeroHeight,
-        viewportShare = HOME_HERO_LANDSCAPE_VIEWPORT_SHARE,
-        minimum = HOME_HERO_LANDSCAPE_MIN_HEIGHT
-    )
-
-    val heroBlur = LocalLevyraVisualCapabilities.current.heavyBlur &&
-        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-    val heroTones = remember(heroSeed, isLight) { homeSoundtrackHeroTones(heroSeed, isLight) }
-    val chipFill = heroTones.chip
-    val playFill = heroTones.action
-    val playInk = heroTones.onAction
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .homeHeroBleed(backdropBleed)
-                .homeHeroBottomDissolve()
-                .drawBehind {
-                    drawRect(
-                        Brush.radialGradient(
-                            colors = listOf(accentStart.copy(alpha = if (isLight) 0.10f else 0.14f), Color.Transparent),
-                            center = Offset(size.width * 0.86f, size.height * 0.42f),
-                            radius = size.width
-                        )
-                    )
-                }
-        ) {
-            if (resolvedArtistArtworkUrl.isNotBlank()) {
-                if (heroBlur) {
-                    StableRemoteArtwork(
-                        url = resolvedArtistArtworkUrl,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = if (isLight) 0.56f else 0.58f }
-                            .blur(64.dp, BlurredEdgeTreatment.Rectangle),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-                StableRemoteArtwork(
-                    url = resolvedArtistArtworkUrl,
-                    contentDescription = soundtrackTitle,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .fillMaxHeight()
-                        .fillMaxWidth(HOME_HERO_PORTRAIT_SHARE)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    0f to Color.Transparent,
-                                    0.30f to Color.Black.copy(alpha = 0.62f),
-                                    0.56f to Color.Black
-                                ),
-                                blendMode = BlendMode.DstIn
-                            )
-                        },
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0f, -0.3f),
-                    highRes = true
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .homeHeroBlend(
-                        canvas = canvasColor,
-                        accent = { accentStart },
-                        isLight = isLight,
-                        fadeTop = !staged
-                    )
-            )
-        }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (header != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .homeHeroHeaderScrim(canvasColor, isLight, backdropBleed)
-                ) {
-                    header()
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(heroBodyHeight)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onOpen
-                    )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(0.66f)
-                        .padding(start = 20.dp, end = 8.dp, bottom = 30.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(chipFill)
-                                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(homeHeroChipBadgeShape())
-                                    .background(heroTones.badge)
-                            )
-                            Text(
-                                text = if (isYandexTrack) "МОЯ ВОЛНА" else strings.homeSoundtrackRadio,
-                                color = heroTones.onChip,
-                                style = LevyraType.overline,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Text(
-                        text = soundtrackTitle,
-                        color = heroInk,
-                        style = LevyraType.heroTitle,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (visibleCompanionArtworkUrls.isNotEmpty()) {
-                            HomeSoundtrackCompanionStack(
-                                artworkUrls = visibleCompanionArtworkUrls,
-                                ring = canvasColor,
-                                accent = heroTones.badge
-                            )
-                        }
-                        Text(
-                            text = soundtrackLead,
-                            color = heroInkSoft,
-                            fontSize = 15.sp,
-                            lineHeight = 20.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                }
-
-                Surface(
-                    color = playFill,
-                    shape = rememberLevyraPlayMorphShape(
-                        playing = isCurrent && isPlaying,
-                        animated = LocalAnimationsEnabled.current,
-                        spinWhilePlaying = !isResolving
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 20.dp, bottom = 32.dp)
-                        .size(68.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        when {
-                            isResolving -> DiscoveryLoadingIndicator(
-                                modifier = Modifier.size(24.dp),
-                                color = playInk
-                            )
-                            isCurrent && isPlaying -> Icon(
-                                imageVector = Icons.Rounded.Pause,
-                                contentDescription = strings.pause,
-                                tint = playInk,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            else -> Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = strings.playNow,
-                                tint = playInk,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (isCurrent && isPlaying) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.48f),
-                        shape = CircleShape,
-                        border = BorderStroke(Dp.Hairline, Color.White.copy(alpha = 0.14f)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ActiveTrackEqualizer(
-                                color = accentStart,
-                                isPlaying = true,
-                                width = 13.dp,
-                                height = 9.dp
-                            )
-                            Text(
-                                text = strings.playing,
-                                color = Color.White.copy(alpha = 0.90f),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private const val HOME_HERO_PORTRAIT_SHARE = 0.84f
-private const val HOME_HERO_COMPANION_LIMIT = 3
+internal const val HOME_HERO_PORTRAIT_SHARE = 0.84f
+internal const val HOME_HERO_COMPANION_LIMIT = 3
 private val HOME_HERO_COMPANION_SIZE = 30.dp
 private val HOME_HERO_COMPANION_OVERLAP = 10.dp
 
 @Composable
-private fun HomeSoundtrackCompanionStack(
+internal fun HomeSoundtrackCompanionStack(
     artworkUrls: List<String>,
     ring: Color,
     accent: Color
@@ -12899,33 +12018,7 @@ private const val HOME_HERO_COMPANION_STAGGER_MS = 70L
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun homeHeroChipBadgeShape(): Shape = MaterialShapes.Cookie6Sided.toShape()
-
-@Composable
-private fun HomeStatusBarScrim(listState: LazyListState, height: Dp, canvas: Color) {
-    if (height <= 0.dp) return
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(height + 12.dp)
-            .graphicsLayer {
-                alpha = if (listState.firstVisibleItemIndex > 0) {
-                    1f
-                } else {
-                    (listState.firstVisibleItemScrollOffset / HOME_STATUS_SCRIM_FADE_DISTANCE.toPx()).coerceIn(0f, 1f)
-                }
-            }
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to canvas.copy(alpha = 0.94f),
-                        0.72f to canvas.copy(alpha = 0.86f),
-                        1f to canvas.copy(alpha = 0f)
-                    )
-                )
-            )
-    )
-}
+internal fun homeHeroChipBadgeShape(): Shape = MaterialShapes.Cookie6Sided.toShape()
 
 private const val HomeChartPodiumSize = 10
 
@@ -12935,16 +12028,15 @@ internal fun chartRowsPerColumn(trackCount: Int): Int = when {
     trackCount % 5 == 0 -> 5
     else -> 4
 }
-private val HOME_HERO_STAGE_BODY_HEIGHT = LevyraHomeDesign.HeroHeight - 48.dp
-private const val HOME_HERO_LANDSCAPE_VIEWPORT_SHARE = 0.62f
-private val HOME_HERO_LANDSCAPE_MIN_HEIGHT = 236.dp
+internal val HOME_HERO_STAGE_BODY_HEIGHT = LevyraHomeDesign.HeroHeight - 48.dp
+internal const val HOME_HERO_LANDSCAPE_VIEWPORT_SHARE = 0.62f
+internal val HOME_HERO_LANDSCAPE_MIN_HEIGHT = 236.dp
 private val HOME_HERO_FADE_LENGTH = 360.dp
 private val HOME_HERO_DISSOLVE_LENGTH = 140.dp
 private val HOME_HERO_TOP_FADE = 72.dp
 private val HOME_HERO_HEADER_SCRIM_TAIL = 72.dp
-private val HOME_STATUS_SCRIM_FADE_DISTANCE = 96.dp
 
-private fun Modifier.homeHeroBleed(bleed: Dp): Modifier = layout { measurable, constraints ->
+internal fun Modifier.homeHeroBleed(bleed: Dp): Modifier = layout { measurable, constraints ->
     val bleedPx = bleed.roundToPx().coerceAtLeast(0)
     if (bleedPx == 0 || !constraints.hasBoundedHeight) {
         val placeable = measurable.measure(constraints)
@@ -12956,7 +12048,7 @@ private fun Modifier.homeHeroBleed(bleed: Dp): Modifier = layout { measurable, c
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, -bleedPx) }
 }
 
-private fun Modifier.homeHeroBlend(
+internal fun Modifier.homeHeroBlend(
     canvas: Color,
     accent: () -> Color,
     isLight: Boolean,
@@ -13002,7 +12094,7 @@ private fun Modifier.homeHeroBlend(
     }
 }
 
-private fun Modifier.homeHeroBottomDissolve(): Modifier = graphicsLayer {
+internal fun Modifier.homeHeroBottomDissolve(): Modifier = graphicsLayer {
     compositingStrategy = CompositingStrategy.Offscreen
 }.drawWithCache {
     val dissolveLength = minOf(size.height * 0.42f, HOME_HERO_DISSOLVE_LENGTH.toPx())
@@ -13024,7 +12116,7 @@ private fun Modifier.homeHeroBottomDissolve(): Modifier = graphicsLayer {
     }
 }
 
-private fun Modifier.homeHeroHeaderScrim(canvas: Color, isLight: Boolean, bleed: Dp): Modifier = drawWithCache {
+internal fun Modifier.homeHeroHeaderScrim(canvas: Color, isLight: Boolean, bleed: Dp): Modifier = drawWithCache {
     val top = -bleed.toPx()
     val bottom = size.height + HOME_HERO_HEADER_SCRIM_TAIL.toPx()
     val scrim = if (isLight) canvas else Color.Black
@@ -13097,7 +12189,9 @@ private fun HomeEditorialCollectionsShelf(
     val strings = LocalLevyraStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(homeHeaderContentGap())) {
         HomeSectionHeader(
-            title = strings.collectionsTitle,
+            title = homeCollectionsTitle(strings),
+            subtitle = defaultHomeSubtitle(HOME_SUBTITLE_COLLECTIONS, ""),
+            medallionKey = HOME_SUBTITLE_COLLECTIONS,
             modifier = Modifier.padding(horizontal = HomeHorizontalInset)
         )
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -13228,7 +12322,9 @@ private fun HomeQuickPicksShelf(
     isResolving: Boolean,
     onPlay: (Track) -> Unit,
     onPlayAll: (() -> Unit)? = null,
-    onTrackActions: ((Track) -> Unit)? = null
+    onTrackActions: ((Track) -> Unit)? = null,
+    subtitle: String? = null,
+    medallionKey: Int = HOME_MEDALLION_NONE
 ) {
     HomeTrackColumnsShelf(
         title = title,
@@ -13238,7 +12334,9 @@ private fun HomeQuickPicksShelf(
         isResolving = isResolving,
         onPlay = onPlay,
         onPlayAll = onPlayAll,
-        onTrackActions = onTrackActions
+        onTrackActions = onTrackActions,
+        subtitle = subtitle,
+        medallionKey = medallionKey
     )
 }
 
@@ -13304,8 +12402,8 @@ private fun HomeQuickPickRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.CaptionLineGap)
         ) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = if (isCurrent) LevyraCyan else LevyraText,
                 style = LevyraType.cardTitle,
                 maxLines = 1,
@@ -13337,7 +12435,7 @@ private fun HomeQuickPickRow(
     }
 }
 
-private data class HomeHeroUpdate(
+internal data class HomeHeroUpdate(
     val track: Track,
     val sourceTitle: String,
     val verifiedRelease: Boolean
@@ -13418,12 +12516,18 @@ private fun TrendingArtistsShelf(
     onArtistClick: (ArtistHit) -> Unit
 ) {
     val strings = LocalLevyraStrings.current
+    val plainDefault = defaultHomeOwnsCuratedPlaylists()
     Column(verticalArrangement = Arrangement.spacedBy(homeHeaderContentGap())) {
         HomeSectionHeader(
-            title = strings.artists,
+            title = if (plainDefault) strings.trendingArtists else strings.artists,
+            subtitle = defaultHomeSubtitle(HOME_SUBTITLE_TRENDING_ARTISTS, ""),
+            medallionKey = HOME_SUBTITLE_TRENDING_ARTISTS,
             modifier = Modifier.padding(horizontal = HomeHorizontalInset)
         )
+        val artistRowState = rememberLazyListState()
+        val railMotion = defaultRailMotionEnabled()
         LazyRow(
+            state = artistRowState,
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(LevyraArtistShelfSpacing),
             contentPadding = PaddingValues(start = HomeHorizontalInset, end = HomeHorizontalShelfEndPadding)
@@ -13432,11 +12536,17 @@ private fun TrendingArtistsShelf(
                 items = artists,
                 key = { index, artist -> "trending-artist-$index-${artist.browseId.ifBlank { artist.name.trim().lowercase(Locale.ROOT) }}" },
                 contentType = { _, _ -> "trending-artist" }
-            ) { _, artist ->
-                ArtistHitShelfItem(
-                    artist = artist,
-                    onClick = { onArtistClick(artist) }
-                )
+            ) { index, artist ->
+                val motionKey = "trending-artist-$index-${artist.browseId.ifBlank { artist.name.trim().lowercase(Locale.ROOT) }}"
+                Box(Modifier.defaultRailItemMotion(railMotion, artistRowState, motionKey)) {
+                    ArtistHitShelfItem(
+                        artist = artist,
+                        onClick = { onArtistClick(artist) },
+                        audience = if (plainDefault) artistAudienceLabel(artist, strings.code, strings.monthlyListeners) else "",
+                        reserveAudience = plainDefault,
+                        artworkMotion = Modifier.defaultRailParallax(railMotion, artistRowState, motionKey)
+                    )
+                }
             }
             items(
                 count = loadingSlots,
@@ -13446,65 +12556,6 @@ private fun TrendingArtistsShelf(
                 TrendingArtistLoadingItem()
             }
         }
-    }
-}
-
-@Composable
-private fun ArtistHitShelfItem(
-    artist: ArtistHit,
-    onClick: () -> Unit
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val avatarShape = rememberLevyraAvatarPressShape(pressed = pressed, animated = LocalAnimationsEnabled.current)
-    Column(
-        modifier = Modifier
-            .width(HOME_ARTIST_CARD_WIDTH)
-            .pressable(onClick = onClick, interactionSource = interaction),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        StableRemoteArtwork(
-            url = artist.thumbnailUrl,
-            contentDescription = artist.name,
-            modifier = Modifier.size(HOME_ARTIST_ARTWORK_SIZE).clip(avatarShape),
-            contentScale = ContentScale.Crop,
-            highRes = true
-        )
-        Text(
-            text = artist.name,
-            color = LevyraText,
-            style = LevyraType.cardTitle,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun TrendingArtistLoadingItem() {
-    Column(
-        modifier = Modifier.width(HOME_ARTIST_CARD_WIDTH),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(HOME_ARTIST_ARTWORK_SIZE)
-                .clip(CircleShape)
-                .levyraShimmer()
-                .background(CinematicGlassDeep)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.68f)
-                .height(14.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .levyraShimmer()
-                .background(CinematicGlassDeep)
-        )
     }
 }
 
@@ -13526,6 +12577,7 @@ private fun ResonanceShelf(
         HomeSectionHeader(
             title = strings.mostCommentedTracks,
             subtitle = strings.tapToOpenComments,
+            medallionKey = HOME_MEDALLION_MOST_DISCUSSED,
             modifier = Modifier.padding(horizontal = HomeHorizontalInset)
         )
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -13533,6 +12585,7 @@ private fun ResonanceShelf(
                 .coerceIn(292.dp, 330.dp)
             val resonanceState = rememberLazyListState()
             val resonanceDepth = carouselDepthEnabled()
+            val resonanceRailMotion = defaultRailMotionEnabled()
             LazyRow(
                 state = resonanceState,
                 modifier = Modifier.fillMaxWidth(),
@@ -13547,13 +12600,14 @@ private fun ResonanceShelf(
                     key = { index, track -> "resonance-featured-$index-${LevyraPersonalOrbit.identityKey(track)}" },
                     contentType = { _, _ -> "resonance-featured-card" }
                 ) { index, track ->
+                    val resonanceKey = "resonance-featured-$index-${LevyraPersonalOrbit.identityKey(track)}"
                     ResonanceFeaturedCard(
                         toneIndex = index,
-                        modifier = Modifier.levyraCarouselDepth(
-                            state = resonanceState,
-                            key = "resonance-featured-$index-${LevyraPersonalOrbit.identityKey(track)}",
-                            enabled = resonanceDepth
-                        ),
+                        modifier = if (resonanceRailMotion) {
+                            Modifier.defaultRailItemMotion(true, resonanceState, resonanceKey)
+                        } else {
+                            Modifier.levyraCarouselDepth(state = resonanceState, key = resonanceKey, enabled = resonanceDepth)
+                        },
                         track = track,
                         snippet = comments[track.id],
                         active = track.id == currentId,
@@ -13569,283 +12623,6 @@ private fun ResonanceShelf(
     }
 }
 
-private val ResonanceCardShape = RoundedCornerShape(28.dp)
-private val ResonanceBubbleShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp)
-private val ResonanceBubbleTones = listOf(
-    Color(0xFFE57399),
-    Color(0xFFE8A85C),
-    Color(0xFF5FB8A6),
-    Color(0xFFB98AE0)
-)
-
-@Composable
-private fun ResonanceFeaturedCard(
-    toneIndex: Int,
-    track: Track,
-    snippet: ResonanceCommentSnippet?,
-    active: Boolean,
-    isPlaying: Boolean,
-    isResolving: Boolean,
-    cardWidth: Dp,
-    onPlay: () -> Unit,
-    onOpenComments: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalLevyraStrings.current
-    val appearance = rememberResonanceAppearance(toneIndex)
-    val shape = appearance.shape
-    val quoteShape = appearance.quoteShape
-    val colors = MaterialTheme.colorScheme
-    val bubbleTint = appearance.bubbleTint
-    val commentCount = snippet?.countText
-        ?.let(::youtubeCommentCountBadge)
-        ?.takeIf(String::isNotBlank)
-    val author = snippet?.author?.trim().orEmpty()
-
-    Column(
-        modifier = modifier
-            .width(cardWidth)
-            .clip(shape)
-            .background(colors.surfaceContainerHigh)
-            .then(appearance.outline)
-            .then(if (active) Modifier.background(LevyraText.copy(alpha = 0.05f)) else Modifier)
-            .padding(8.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ResonanceQuoteHeight)
-                .clip(quoteShape)
-                .background(bubbleTint)
-                .semantics(mergeDescendants = true) {}
-                .pressable(onClick = onOpenComments)
-                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ResonanceQuoteHeader(
-                author = author,
-                avatarUrl = snippet?.authorAvatarUrl.orEmpty(),
-                commentCount = commentCount,
-                loading = snippet?.isLoading == true
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                when {
-                    snippet?.isLoading == true -> ResonanceCommentShimmer()
-                    snippet?.disabled == true -> ResonanceQuoteText(strings.commentsDisabled, muted = true)
-                    snippet?.hasComment == true -> ResonanceQuoteText(snippet.text, muted = false)
-                    else -> ResonanceQuoteText(strings.tapToOpenComments, muted = true)
-                }
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
-                .pressable(onClick = onPlay)
-                .padding(start = 6.dp, end = 4.dp, top = 10.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CoverImage(
-                track = track,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(LevyraCardDesign.ArtworkShape),
-                highRes = false
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.CaptionLineGap)
-            ) {
-                Text(
-                    text = track.title,
-                    color = if (active) LevyraCyan else LevyraText,
-                    style = LevyraType.contentTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
-                    color = LevyraMuted,
-                    style = LevyraType.metadata,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(resonancePlayShape(active && isPlaying))
-                    .background(if (active) colors.primaryContainer else LevyraText.copy(alpha = 0.10f)),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    active && isResolving -> LevyraLoadingIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = LevyraCyan
-                    )
-                    active -> ActiveTrackEqualizer(
-                        color = LevyraCyan,
-                        isPlaying = isPlaying,
-                        width = 16.dp,
-                        height = 12.dp
-                    )
-                    else -> Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = strings.play,
-                        tint = LevyraText,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-private data class ResonanceAppearance(val shape: Shape, val quoteShape: Shape, val bubbleTint: Color, val outline: Modifier)
-
-@Composable
-private fun rememberResonanceAppearance(toneIndex: Int): ResonanceAppearance {
-    val nocturne = LevyraIsNocturne
-    val colors = MaterialTheme.colorScheme
-    val tone = ResonanceBubbleTones[toneIndex.coerceAtLeast(0) % ResonanceBubbleTones.size]
-    return remember(nocturne, colors, tone) {
-        if (nocturne) {
-            val shape = RoundedCornerShape(Nocturne78Design.cardCorner)
-            ResonanceAppearance(shape, RoundedCornerShape(Nocturne78Design.artworkCorner), colors.surfaceContainer, Modifier.border(1.dp, colors.outline, shape))
-        } else ResonanceAppearance(ResonanceCardShape, ResonanceBubbleShape, lerp(colors.surfaceContainerHighest, tone, 0.30f), Modifier)
-    }
-}
-
-@Composable
-private fun resonancePlayShape(playing: Boolean): Shape =
-    if (LevyraIsNocturne) RoundedCornerShape(Nocturne78Design.controlCorner)
-    else rememberLevyraPlayMorphShape(playing = playing, animated = LocalAnimationsEnabled.current)
-
-@Composable
-private fun ResonanceQuoteHeader(
-    author: String,
-    avatarUrl: String,
-    commentCount: String?,
-    loading: Boolean
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (avatarUrl.isNotBlank()) {
-            StableRemoteArtwork(
-                url = avatarUrl,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop,
-                highRes = false
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .background(LevyraText.copy(alpha = 0.10f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChatBubbleOutline,
-                    contentDescription = null,
-                    tint = LevyraMuted,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
-        Text(
-            text = author,
-            color = LevyraText.copy(alpha = 0.86f),
-            style = LevyraType.caption,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (loading) {
-            LevyraLoadingIndicator(modifier = Modifier.size(12.dp), color = LevyraMuted)
-        } else if (commentCount != null) {
-            Icon(
-                imageVector = Icons.Rounded.ChatBubbleOutline,
-                contentDescription = null,
-                tint = LevyraMuted,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = commentCount,
-                color = LevyraMuted,
-                style = LevyraType.caption,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun ResonanceQuoteText(text: String, muted: Boolean) {
-    val nocturne = LevyraIsNocturne
-    val size = if (muted) 13.sp else 16.sp
-    Text(
-        text = text,
-        color = if (muted) LevyraMuted else LevyraText,
-        fontSize = size,
-        lineHeight = LevyraTypeRhythm.lineHeight(size),
-        fontFamily = if (nocturne && !muted) FontFamily.Serif else null,
-        fontWeight = if (nocturne || muted) FontWeight.Medium else FontWeight.SemiBold,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis
-    )
-}
-
-private val ResonanceQuoteHeight = 128.dp
-
-@Composable
-private fun ResonanceCommentShimmer() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(LevyraAdaptiveTrack.copy(alpha = 0.35f))
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.45f)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(LevyraAdaptiveTrack.copy(alpha = 0.35f))
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(LevyraAdaptiveTrack.copy(alpha = 0.22f))
-            )
-        }
-    }
-}
-
 @Composable
 private fun HomeMusicVideoShelf(
     title: String,
@@ -13856,17 +12633,19 @@ private fun HomeMusicVideoShelf(
     val currentId = playback.currentId
     val videos = remember(tracks) {
         LevyraPersonalOrbit.distinctRecordings(tracks)
-            .take(10)
+            .take(20)
             .map(::homeMusicVideoCardItem)
     }
     if (videos.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(homeHeaderContentGap())) {
-        HomeSectionInset { HomeSectionHeader(title) }
+        HomeSectionInset { HomeSectionHeader(title, defaultHomeSubtitle(HOME_SUBTITLE_VIDEOS, title), medallionKey = HOME_SUBTITLE_VIDEOS) }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val videoCardWidth = remember(maxWidth) {
-                (maxWidth * HOME_VIDEO_CARD_WIDTH_FRACTION).coerceAtMost(HOME_VIDEO_CARD_MAX_WIDTH)
+                (maxWidth * HOME_VIDEO_CARD_WIDTH_FRACTION).coerceAtMost(if (LevyraIsDefaultSkin) DEFAULT_HOME_VIDEO_CARD_MAX_WIDTH else HOME_VIDEO_CARD_MAX_WIDTH)
             }
             val rowState = rememberLazyListState()
+            val railMotion = defaultRailMotionEnabled()
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             LazyRow(
                 state = rowState,
                 modifier = Modifier.fillMaxWidth(),
@@ -13878,22 +12657,26 @@ private fun HomeMusicVideoShelf(
                     items = videos,
                     key = { index, item -> "home-video-$index-${LevyraPersonalOrbit.identityKey(item.track)}" },
                     contentType = { _, _ -> "home-video-card" }
-                ) { _, item ->
+                ) { index, item ->
+                    val motionKey = "home-video-$index-${LevyraPersonalOrbit.identityKey(item.track)}"
                     val track = item.track
                     val active = currentId != null && track.id == currentId
                     val activeResolving = active && playback.isResolving
-                    HomeMusicVideoCard(
-                        item = item,
-                        width = videoCardWidth,
-                        playback = HomeVideoCardPlayback(
-                            active = active,
-                            isPlaying = active && playback.isPlaying,
-                            isResolving = activeResolving
-                        ),
-                        onClick = {
-                            if (active && !activeResolving) actions.onToggleCurrent() else actions.onPlay(track)
-                        }
-                    )
+                    Box(Modifier.defaultVideoRailMotion(railMotion, rowState, motionKey, rtl)) {
+                        HomeMusicVideoCard(
+                            item = item,
+                            width = videoCardWidth,
+                            playback = HomeVideoCardPlayback(
+                                active = active,
+                                isPlaying = active && playback.isPlaying,
+                                isResolving = activeResolving
+                            ),
+                            onClick = {
+                                if (active && !activeResolving) actions.onToggleCurrent() else actions.onPlay(track)
+                            },
+                            artworkMotion = Modifier.defaultVideoArtworkMotion(railMotion, rowState, motionKey, rtl)
+                        )
+                    }
                 }
             }
         }
@@ -13922,7 +12705,8 @@ private fun HomeMusicVideoCard(
     item: HomeVideoCardItem,
     width: Dp,
     playback: HomeVideoCardPlayback,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    artworkMotion: Modifier = Modifier
 ) {
     Column(
         modifier = Modifier
@@ -13945,7 +12729,7 @@ private fun HomeMusicVideoCard(
                     }
                 )
         ) {
-            HomeMusicVideoArtwork(item)
+            Box(Modifier.fillMaxSize().then(artworkMotion)) { HomeMusicVideoArtwork(item) }
             HomeMusicVideoBadge(
                 durationMs = item.track.durationMs,
                 playback = playback,
@@ -13972,7 +12756,7 @@ private fun HomeMusicVideoArtwork(item: HomeVideoCardItem) {
     }
     val frameFit = fit
     if (frameFit == null) {
-        InstantArtworkPlaceholder(track = item.track, modifier = Modifier.fillMaxSize())
+        InstantArtworkPlaceholder(modifier = Modifier.fillMaxSize())
         return
     }
     val squareArtwork = item.squareArtwork
@@ -14041,9 +12825,11 @@ private fun HomeMusicVideoCaption(track: Track, active: Boolean) {
             .filter(String::isNotBlank)
             .joinToString(" • ")
     }
+    val titleHeight = with(LocalDensity.current) { LevyraTypeRhythm.lineHeight(16.sp).toDp() }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = track.title,
+        LevyraMediaTitle(
+            text = track.title, explicit = track.explicit,
+            modifier = Modifier.heightIn(min = titleHeight),
             color = if (active) LevyraCyan else LevyraText,
             fontSize = 16.sp,
             lineHeight = LevyraTypeRhythm.lineHeight(16.sp),
@@ -14053,7 +12839,7 @@ private fun HomeMusicVideoCaption(track: Track, active: Boolean) {
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = metadata,
+            text = metadata.ifBlank { " " },
             color = LevyraMuted,
             fontSize = 13.5.sp,
             lineHeight = LevyraTypeRhythm.lineHeight(13.5.sp),
@@ -14155,10 +12941,10 @@ private fun StudioHomeOrbitHeader(
     }
     val strings = LocalLevyraStrings.current
     val displayName = userName.trim()
-    val initial = remember(displayName) { homePersonalOrbitInitial(displayName) }
+    val initial = remember(displayName) { homePersonalOrbitInitial(displayName) }.takeUnless { LevyraIsDefaultSkin }
     val compactPlayAll = style != HomeStyle.Original && style != HomeStyle.MaterialExpressive
 
-    Row(
+    LevyraAdaptiveSectionHeader(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget)
@@ -14181,59 +12967,70 @@ private fun StudioHomeOrbitHeader(
                     else -> Modifier
                 }
             ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (initial != null) {
-            HomeOrbitAvatar(
-                initial = initial,
-                photoPath = profilePhotoPath,
-                photoVersion = profilePhotoVersion,
-                accountAvatarUrl = accountAvatarUrl
-            )
-            Spacer(modifier = Modifier.width(LevyraHomeDesign.OrbitAvatarGap))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            if (initial != null) {
-                Text(
-                    text = displayName.uppercase(),
-                    color = LevyraMuted,
-                    fontSize = LevyraHomeDesign.OrbitHeaderNameSize,
-                    lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderNameSize),
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = if (LevyraIsTorque) strings.personalOrbitTitle.uppercase() else strings.personalOrbitTitle,
-                color = LevyraText,
-                style = if (LevyraIsTorque) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp) else when (style) {
-                    HomeStyle.Editorial -> MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif)
-                    HomeStyle.Minimal -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
-                    HomeStyle.Immersive -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
-                    HomeStyle.ExpressiveMax, HomeStyle.Flow -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-                    HomeStyle.Original, HomeStyle.MaterialExpressive -> TextStyle(
-                        fontSize = LevyraHomeDesign.OrbitHeaderTitleSize,
-                        lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderTitleSize),
-                        fontWeight = FontWeight.Bold
+        gap = 6.dp,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (initial != null) {
+                    HomeOrbitAvatar(
+                        initial = initial,
+                        photoPath = profilePhotoPath,
+                        photoVersion = profilePhotoVersion,
+                        accountAvatarUrl = accountAvatarUrl
                     )
-                },
-                maxLines = if (compactPlayAll) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() }
-            )
-        }
-        if (onPlayAll != null) {
-            Spacer(modifier = Modifier.width(6.dp))
-            if (compactPlayAll) {
-                FilledIconButton(onClick = onPlayAll, modifier = Modifier.size(LevyraPlayerDesign.MinimumTouchTarget)) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = strings.playAll)
+                    Spacer(modifier = Modifier.width(LevyraHomeDesign.OrbitAvatarGap))
+                } else {
+                    homeSectionMedallion(HOME_SUBTITLE_ORBIT)?.let { medallion ->
+                        HomeSectionMedallionBadge(medallion)
+                        Spacer(modifier = Modifier.width(14.dp))
+                    }
                 }
-            } else {
-                LevyraSectionPlayAll(onClick = onPlayAll)
+                Column {
+                    if (initial != null) {
+                        Text(
+                            text = displayName.uppercase(),
+                            color = LevyraMuted,
+                            fontSize = LevyraHomeDesign.OrbitHeaderNameSize,
+                            lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderNameSize),
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = if (LevyraIsTorque) strings.personalOrbitTitle.uppercase() else strings.personalOrbitTitle,
+                        color = LevyraText,
+                        style = if (LevyraIsTorque) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp) else when (style) {
+                            HomeStyle.Editorial -> MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif)
+                            HomeStyle.Minimal -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                            HomeStyle.Immersive -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black)
+                            HomeStyle.ExpressiveMax, HomeStyle.Flow -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            HomeStyle.Original, HomeStyle.MaterialExpressive -> TextStyle(
+                                fontSize = LevyraHomeDesign.OrbitHeaderTitleSize,
+                                lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitHeaderTitleSize),
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
             }
+        },
+        action = if (onPlayAll != null) {
+            {
+                if (compactPlayAll) {
+                    FilledIconButton(onClick = onPlayAll, modifier = Modifier.size(LevyraPlayerDesign.MinimumTouchTarget)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = strings.playAll)
+                    }
+                } else {
+                    LevyraSectionPlayAll(onClick = onPlayAll)
+                }
+            }
+        } else {
+            null
         }
-    }
+    )
 }
 
 @Composable
@@ -14463,7 +13260,7 @@ private fun StudioPersonalListeningShelf(
                         modifier = Modifier.fillMaxWidth(),
                         key = pageKey
                     ) { pageIndex ->
-                        orbitPage(pageIndex, Modifier.fillMaxWidth())
+                        orbitPage(pageIndex, Modifier.fillMaxWidth().defaultPagerPageMotion(defaultRailMotionEnabled(), pagerState, pageIndex))
                     }
                     if (pages.size > 1) {
                         Row(
@@ -14534,8 +13331,9 @@ private fun StudioPersonalOrbitTile(
                 titleInside = false,
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
+            initialDelayMillis = 1_600 + (track.id.hashCode() and 3) * 700,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else LevyraText,
                 fontSize = LevyraHomeDesign.OrbitTileTitleSize,
                 lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitTileTitleSize),
@@ -14543,7 +13341,7 @@ private fun StudioPersonalOrbitTile(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).levyraMarquee()
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
             )
         }
     } else {
@@ -14627,8 +13425,8 @@ private fun BoxScope.StudioPersonalOrbitOverlayTitle(track: Track, isCurrent: Bo
                 )
             )
     )
-    Text(
-        text = track.title,
+    LevyraMediaTitle(
+        text = track.title, explicit = track.explicit, marqueeEnabled = !LevyraIsDefaultSkin,
         color = if (isCurrent && !(LevyraIsPrism && LevyraIsLight)) LevyraCyan else Color.White,
         fontSize = LevyraHomeDesign.OrbitTileTitleSize,
         lineHeight = LevyraTypeRhythm.lineHeight(LevyraHomeDesign.OrbitTileTitleSize),
@@ -14778,7 +13576,7 @@ private fun isLikelyPlaylistOrCompilation(track: Track): Boolean {
     return markers.any { combined.contains(it) }
 }
 
-private data class HomeUpdateCopy(
+internal data class HomeUpdateCopy(
     val badge: String,
     val headline: String,
     val detail: String,
@@ -14788,7 +13586,7 @@ private data class HomeUpdateCopy(
     val icon: ImageVector
 )
 
-private fun buildHomeUpdateCopy(update: HomeHeroUpdate, strings: LevyraStrings): HomeUpdateCopy {
+internal fun buildHomeUpdateCopy(update: HomeHeroUpdate, strings: LevyraStrings): HomeUpdateCopy {
     val track = update.track
     val artist = track.artist.ifBlank { strings.artistLabel }
     val title = track.title.ifBlank { strings.song }
@@ -14860,245 +13658,6 @@ private fun isChartDrivenSource(source: String): Boolean {
         normalized.contains("classifica") ||
         normalized.contains("trend") ||
         normalized.contains("top")
-}
-
-@Composable
-private fun HomeDiscoveryHero(
-    update: HomeHeroUpdate,
-    isFavorite: Boolean,
-    isDownloading: Boolean,
-    isDownloaded: Boolean,
-    onPlay: () -> Unit,
-    onSave: () -> Unit
-) {
-    val strings = LocalLevyraStrings.current
-    val track = update.track
-    val accentStart = Color(track.accentStart)
-    val accentEnd = Color(track.accentEnd)
-    val copy = remember(track.id, track.title, track.artist, track.album, update.sourceTitle, update.verifiedRelease, strings.code) {
-        buildHomeUpdateCopy(update, strings)
-    }
-    val availabilityLabel = when {
-        isDownloaded -> strings.downloaded
-        isDownloading -> strings.localizeDownloadState("DOWNLOADING")
-        else -> null
-    }
-    Surface(
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-        shape = RoundedCornerShape(18.dp),
-        shadowElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            accentStart.copy(alpha = 0.30f),
-                            Color(0xFF07111F),
-                            accentEnd.copy(alpha = 0.26f)
-                        )
-                    )
-                )
-                .padding(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(13.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Icon(
-                                    imageVector = copy.icon,
-                                    contentDescription = null,
-                                    tint = LevyraCyan,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = copy.badge,
-                                    color = LevyraText,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Text(
-                            text = copy.headline,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Black,
-                            lineHeight = LevyraTypeRhythm.lineHeight(17.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(brush = Brush.horizontalGradient(listOf(LevyraCyan, LevyraViolet)))
-                        )
-                        Text(
-                            text = copy.detail,
-                            color = LevyraText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = LevyraTypeRhythm.lineHeight(15.sp)
-                        )
-                        Text(
-                            text = copy.caption,
-                            color = LevyraMuted,
-                            fontSize = 11.sp,
-                            lineHeight = LevyraTypeRhythm.lineHeight(11.sp),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = copy.sourceLabel,
-                            color = LevyraCyan.copy(alpha = 0.88f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (availabilityLabel != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    tint = LevyraMuted,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = availabilityLabel,
-                                    color = LevyraMuted,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        CoverImage(
-                            track = track,
-                            modifier = Modifier
-                                .size(86.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.08f),
-                                    shape = RoundedCornerShape(16.dp)
-                                ),
-                            highRes = true
-                        )
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.42f),
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                            modifier = Modifier
-                                .padding(6.dp)
-                                .size(30.dp)
-                                .pressable(onClick = onPlay)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = LevyraText,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .pressable(onClick = onPlay)
-                    ) {
-                        Box(
-                            modifier = Modifier.background(Brush.horizontalGradient(listOf(LevyraCyan, LevyraViolet))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = copy.primaryAction,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                    Surface(
-                        color = Color.White.copy(alpha = 0.045f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)),
-                        modifier = Modifier
-                            .weight(0.68f)
-                            .height(40.dp)
-                            .pressable(onClick = onSave)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = null,
-                                    tint = if (isFavorite) LevyraPink else LevyraText,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = if (isFavorite) LocalLevyraStrings.current.saved else LocalLevyraStrings.current.save,
-                                    color = LevyraText,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -15273,8 +13832,8 @@ private fun QuickSongRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = if (isCurrent) LevyraCyan else LevyraText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Black,
@@ -15404,6 +13963,18 @@ private fun SearchScreen(
     backEnabled: Boolean = false,
     onTrackActions: (Track) -> Unit = {}
 ) {
+    if (LevyraIsAtelier) {
+        AtelierSearchEntry(viewModel, state, backEnabled, onTrackActions)
+        return
+    }
+    if (LevyraIsMono) {
+        MonoSearchEntry(viewModel, state, onTrackActions)
+        return
+    }
+    if (LevyraIsQobuz) {
+        QobuzSearchEntry(viewModel, state, onTrackActions)
+        return
+    }
     val strings = LocalLevyraStrings.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -15479,6 +14050,8 @@ private fun SearchScreen(
     val spotifySearchFocus = remember { mutableStateOf(false) }
     val appleCatalog = appleExploreViewModel?.let { rememberAppleMusicSearchCatalog(state, viewModel::ensureExplore) }
     var appleDestination by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchPodcastsOpen by rememberSaveable { mutableStateOf(false) }
+    val searchPodcastsArtwork = if (LevyraRadioReplacesSearch) rememberSearchPodcastsArtwork(state.languageCode) else ""
     val appleLanding = appleCatalog != null && queryClean.isEmpty() && !spotifySearchFocus.value
     val appleColumns = appleMusicSearchColumns()
 
@@ -15489,35 +14062,53 @@ private fun SearchScreen(
             .padding(horizontal = if (LevyraIsSpotify) SpotifyDesign.gutter else if (appleCatalog != null) AppleMusicDesign.gutter else 18.dp),
         verticalArrangement = Arrangement.spacedBy(if (appleCatalog != null) 0.dp else 8.dp)
     ) {
-        SearchHeader(
-            query = state.query,
-            placeholder = activePlaceholder,
-            animatePlaceholder = state.animationsEnabled,
-            isSearching = state.isSearching,
-            recognitionAvailable = state.recognitionAvailable,
-            recognitionBusy = state.recognitionState is RecognitionState.Listening ||
-                state.recognitionState is RecognitionState.Identifying,
-            onRecognize = viewModel::startMusicRecognition,
-            onCancelRecognition = viewModel::cancelMusicRecognition,
-            onQuery = viewModel::setQuery,
-            onSearch = { query ->
-                focusManager.clearFocus()
-                keyboardController?.hide()
-                viewModel.searchNow(query)
-            },
-            onClear = {
-                viewModel.setQuery("")
-            },
-            onBack = { viewModel.navigateBack() },
-            userName = state.userName,
-            onSettings = viewModel::openSettings,
-            spotifyFocus = spotifySearchFocus
-        )
+        val glassSearchHeader = LevyraIsDefaultSkin && appleCatalog == null
+        val searchGlass = rememberGlassBackdropState(glassSearchHeader && rememberGlassBlurAllowed())
+        val searchListState = rememberLazyListState()
+        var searchHeaderHeight by remember { mutableIntStateOf(0) }
+        val recognitionBusy = state.recognitionState is RecognitionState.Listening ||
+            state.recognitionState is RecognitionState.Identifying
+        val searchHeader: @Composable () -> Unit = {
+            SearchHeader(
+                query = state.query,
+                placeholder = if (LevyraRadioReplacesSearch && !LevyraIsDefaultSkin) strings.search else activePlaceholder,
+                animatePlaceholder = state.animationsEnabled && (!LevyraRadioReplacesSearch || LevyraIsDefaultSkin),
+                isSearching = state.isSearching,
+                recognitionAvailable = state.recognitionAvailable && !glassSearchHeader,
+                recognitionBusy = recognitionBusy,
+                onRecognize = viewModel::startMusicRecognition,
+                onCancelRecognition = viewModel::cancelMusicRecognition,
+                onQuery = viewModel::setQuery,
+                onSearch = { query ->
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    viewModel.searchNow(query)
+                },
+                onClear = {
+                    viewModel.setQuery("")
+                },
+                onBack = { viewModel.navigateBack() },
+                userName = state.userName,
+                onSettings = viewModel::openSettings,
+                spotifyFocus = spotifySearchFocus,
+                onLyrics = viewModel::openLyricsPhraseSearch.takeIf { LevyraRadioReplacesSearch && !LevyraIsDefaultSkin }
+            )
+        }
+        if (!glassSearchHeader) searchHeader()
+        if (queryClean.isEmpty() && !spotifySearchFocus.value && !LevyraIsDefaultSkin && !LevyraRadioReplacesSearch) {
+            LyricsSearchEntry(onOpen = viewModel::openLyricsPhraseSearch)
+        }
 
         val data = state.searchData
         val filter = state.searchFilter
-        val topResultTracks = remember(data.topTrack, data.songs, filter) {
-            if (filter == SearchFilter.All) selectSearchTopResultTracks(data.topTrack, data.songs) else emptyList()
+        val topResultTracks = remember(data.topTrack, data.songs, data.artists, data.discography, filter, queryClean) {
+            if (filter == SearchFilter.All) {
+                val verifiedArtist = findVerifiedTopResultArtist(data.artists, data.topTrack, queryClean)
+                selectSearchTopResultTracks(data.topTrack, data.songs, artistBrowseId = verifiedArtist?.browseId.orEmpty())
+                    .withPlayCountsFrom(data.discography?.topSongs.orEmpty())
+            } else {
+                emptyList()
+            }
         }
         val topResultArtist = remember(data.artists, topResultTracks, queryClean) {
             findVerifiedTopResultArtist(data.artists, topResultTracks.firstOrNull(), queryClean)
@@ -15572,7 +14163,7 @@ private fun SearchScreen(
             buildList {
                 if (filter == SearchFilter.All) addAll(topResultTracks.take(3))
                 if (filter == SearchFilter.All || filter == SearchFilter.Songs) addAll(visibleSongs)
-                if (filter == SearchFilter.All || filter == SearchFilter.Videos) addAll(data.videos)
+                if ((filter == SearchFilter.All && !LevyraIsDefaultSkin) || filter == SearchFilter.Videos) addAll(data.videos)
             }.distinctBy(::trackSelectionKey)
         }
         val selectableIds = remember(selectableTracks) { selectableTracks.map(::trackSelectionKey) }
@@ -15623,23 +14214,34 @@ private fun SearchScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+        val levyraBrowse = if (queryClean.isEmpty() && levyraSearchOwnsBrowse(LevyraIsSpotify, LevyraIsAppleMusic, LevyraIsAtelier || LevyraIsQobuz || LevyraIsYouTubeMusic)) {
+            rememberLevyraSearchBrowse(state, viewModel)
+        } else null
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = searchListState,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (glassSearchHeader) Modifier.glassBackdropSource(searchGlass) else Modifier),
             contentPadding = PaddingValues(
+                top = if (glassSearchHeader) with(LocalDensity.current) { searchHeaderHeight.toDp() } else 0.dp,
                 bottom = selection.listBottomPadding(levyraTabContentBottomPadding(state.currentTrack != null))
             ),
             verticalArrangement = Arrangement.spacedBy(if (appleLanding) AppleSearchGridGap else if (appleCatalog != null && !data.isEmpty) 0.dp else 3.dp)
         ) {
+            with(listEntrance(this, searchListState)) {
             if (queryClean.isEmpty() && LevyraIsSpotify && !spotifySearchFocus.value) {
                 spotifySearchBrowseItem(state, viewModel)
-            } else if (appleLanding && appleCatalog != null) {
+            } else if (appleLanding) {
                 appleMusicSearchLanding(
                     appleCatalog, appleColumns,
                     onOpen = { tile -> appleDestination = tile.destination },
-                    onRequestArtwork = { params -> appleExploreViewModel?.ensureExploreCategoryArtwork(params, false) }
+                    onRequestArtwork = { params -> appleExploreViewModel.ensureExploreCategoryArtwork(params, false) }
                 )
             } else if (queryClean.isEmpty()) {
-                item(key = "search-taste-hints", contentType = "search-taste-hints") {
+                if (levyraBrowse != null && LevyraIsDefaultSkin) item(key = "search-browse-top", contentType = "search-browse-top") {
+                    Spacer(Modifier.height(2.dp))
+                }
+                if (levyraBrowse == null || LevyraIsDefaultSkin) item(key = "search-taste-hints", contentType = "search-taste-hints") {
                     SearchTasteHints(
                         suggestions = tasteHintQueries,
                         onClick = { suggestion ->
@@ -15671,12 +14273,47 @@ private fun SearchScreen(
                             onPlayNext = viewModel::playNext,
                             onAddToQueue = viewModel::addToQueue,
                             onDownload = viewModel::exportTrack,
-                            onArtist = viewModel::openArtist
+                            onArtist = viewModel::openArtist,
+                            refined = LevyraIsDefaultSkin || levyraBrowse != null
                         )
                     }
                 }
 
-                item(key = "search-artist-suggestions", contentType = "search-artist-suggestions") {
+                val searchSamples = exploreSampleTracks(state.exploreSamples, ExploreImmersiveSampleLimit)
+                if (levyraBrowse != null && searchSamples.isNotEmpty() && !LevyraIsDefaultSkin) {
+                        item(key = "search-samples", contentType = "search-samples") {
+                            LevyraSearchSamplesRail(
+                                title = strings.exploreSamples,
+                                samples = searchSamples,
+                                previewEnabled = !state.isVideoMode && !state.isResolving
+                            ) { index ->
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                viewModel.openExploreSamples(index)
+                            }
+                        }
+                }
+
+                if (levyraBrowse != null) levyraSearchBrowseItems(
+                    browse = levyraBrowse,
+                    onOpenZone = { zone ->
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        viewModel.openExploreZone(zone)
+                    },
+                    onOpenCategory = { category ->
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        viewModel.openExploreCategory(category)
+                    },
+                    podcastsTitle = com.luc4n3x.levyra.ui.i18n.podcastCopy(strings.code).title,
+                    podcastsArtwork = searchPodcastsArtwork,
+                    onOpenPodcasts = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        searchPodcastsOpen = true
+                    }
+                ) else item(key = "search-artist-suggestions", contentType = "search-artist-suggestions") {
                     SearchSectionGap()
                     val fallbackSuggestions = LevyraContentLocales.artistSuggestions(state.languageCode)
                     SearchArtistSuggestions(
@@ -15814,7 +14451,8 @@ private fun SearchScreen(
                                     onAddToQueue = viewModel::addToQueue,
                                     onArtist = openTopResult,
                                     onShuffle = shuffleTopResult,
-                                    onMix = mixTopResult
+                                    onMix = mixTopResult,
+                                    onTogglePlay = viewModel::togglePlay
                                 )
                             }
                         }
@@ -15848,7 +14486,8 @@ private fun SearchScreen(
                                 SearchSectionHeader(
                                     title = strings.artists,
                                     showAll = filter == SearchFilter.All,
-                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Artists) }
+                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Artists) },
+                                    section = SearchFilter.Artists
                                 )
                             }
                             val openArtistHit: (ArtistHit) -> Unit = { hit ->
@@ -15869,7 +14508,13 @@ private fun SearchScreen(
                             } else {
                                 item(key = "search-artists", contentType = "search-artists") {
                                     SearchSectionGap()
-                                    ArtistHitRow(artists = data.artists, onClick = openArtistHit)
+                                    Box(Modifier.recentSearchesBleed(RecentSearchGutter)) {
+                                        ArtistHitRow(
+                                            artists = data.artists,
+                                            contentPadding = PaddingValues(horizontal = RecentSearchGutter),
+                                            onClick = openArtistHit
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -15877,7 +14522,7 @@ private fun SearchScreen(
                             item(key = "search-albums-grid-header", contentType = "search-section-header") {
                                 Column {
                                     SearchSectionGap()
-                                    SearchSectionHeader(title = strings.albumsPlain, showAll = false, onShowAll = {})
+                                    SearchSectionHeader(title = strings.albumsPlain, showAll = false, onShowAll = {}, section = SearchFilter.Albums)
                                     if (albumKinds.isNotEmpty()) {
                                         Spacer(Modifier.height(4.dp))
                                         SearchAlbumKindChips(kinds = albumKinds, selected = effectiveAlbumKind, onSelect = { albumKind = it })
@@ -15918,7 +14563,7 @@ private fun SearchScreen(
                             item(key = "search-playlists-grid-header", contentType = "search-section-header") {
                                 Column {
                                     SearchSectionGap()
-                                    SearchSectionHeader(title = strings.playlistsPlain, showAll = false, onShowAll = {})
+                                    SearchSectionHeader(title = strings.playlistsPlain, showAll = false, onShowAll = {}, section = SearchFilter.Playlists)
                                 }
                             }
                             val playlistRows = data.playlists.map { it.searchCardModel() }.chunked(searchGridColumnCount)
@@ -15963,7 +14608,8 @@ private fun SearchScreen(
                                 SearchSectionHeader(
                                     title = strings.albumsPlain,
                                     showAll = true,
-                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Albums) }
+                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Albums) },
+                                    section = SearchFilter.Albums
                                 )
                             }
                             item(key = "search-albums", contentType = "search-albums") {
@@ -15985,7 +14631,8 @@ private fun SearchScreen(
                                 SearchSectionHeader(
                                     title = strings.playlistsPlain,
                                     showAll = true,
-                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Playlists) }
+                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Playlists) },
+                                    section = SearchFilter.Playlists
                                 )
                             }
                             item(key = "search-playlists", contentType = "search-playlists") {
@@ -16006,13 +14653,14 @@ private fun SearchScreen(
                                 )
                             }
                         }
-                        if ((filter == SearchFilter.All || filter == SearchFilter.Videos) && data.videos.isNotEmpty()) {
+                        if (((filter == SearchFilter.All && !LevyraIsDefaultSkin) || filter == SearchFilter.Videos) && data.videos.isNotEmpty()) {
                             item(key = "search-videos-header", contentType = "search-section-header") {
                                 SearchSectionGap()
                                 SearchSectionHeader(
                                     title = strings.video,
                                     showAll = filter == SearchFilter.All,
-                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Videos) }
+                                    onShowAll = { viewModel.setSearchFilter(SearchFilter.Videos) },
+                                    section = SearchFilter.Videos
                                 )
                             }
                             itemsIndexed(data.videos, key = { _, track -> "search-video-${track.id}" }, contentType = { _, _ -> "search-track" }) { rowIndex, track ->
@@ -16053,7 +14701,8 @@ private fun SearchScreen(
                                     SearchSectionHeader(
                                         title = strings.songs,
                                         showAll = filter == SearchFilter.All,
-                                        onShowAll = { viewModel.setSearchFilter(SearchFilter.Songs) }
+                                        onShowAll = { viewModel.setSearchFilter(SearchFilter.Songs) },
+                                        section = SearchFilter.Songs
                                     )
                                 }
                                 itemsIndexed(songs, key = { _, track -> "search-song-${track.id}" }, contentType = { _, _ -> "search-track" }) { rowIndex, track ->
@@ -16125,6 +14774,7 @@ private fun SearchScreen(
                     }
                 }
             }
+            }
         }
 
             TrackSelectionBar(
@@ -16138,17 +14788,51 @@ private fun SearchScreen(
                     onAddToQueue = viewModel::addTracksToQueue,
                     onAddToPlaylist = { batchAddTargets = it },
                     onFavorite = viewModel::toggleFavorites,
-                    onDownload = { tracks -> viewModel.exportTracks(tracks, strings.offline) }
+                    onDownload = { tracks -> viewModel.exportTracks(tracks, strings.offline) },
+                    onDislike = viewModel::dislikeTracks
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 12.dp)
             )
+        if (glassSearchHeader) {
+            DefaultSearchToolsFlight(
+                show = queryClean.isEmpty() && !selection.isActive,
+                collapsed = { searchListState.canScrollBackward },
+                recognitionAvailable = state.recognitionAvailable,
+                recognitionBusy = recognitionBusy,
+                onRecognize = viewModel::startMusicRecognition,
+                onCancelRecognition = viewModel::cancelMusicRecognition,
+                onQuery = viewModel::setQuery,
+                onSearch = viewModel::searchNow,
+                onLyrics = viewModel::openLyricsPhraseSearch.takeIf { LevyraRadioReplacesSearch },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = levyraTabContentBottomPadding(state.currentTrack != null))
+            )
+            SearchGlassHeader(
+                glass = searchGlass,
+                listState = searchListState,
+                gutter = 18.dp,
+                onHeight = { searchHeaderHeight = it },
+                content = searchHeader
+            )
+        }
         }
     }
 
     appleExploreViewModel?.let { exploreViewModel ->
         AppleMusicSearchDestination(appleDestination, exploreViewModel, backEnabled, onTrackActions) { appleDestination = null }
+    }
+    if (searchPodcastsOpen) {
+        PodcastLibraryScreen(
+            languageCode = state.languageCode,
+            playback = PodcastPlayback(state.currentTrack?.id, state.isPlaying),
+            bottomInset = exploreDestinationBottomInset(state),
+            backEnabled = backEnabled,
+            onBack = { searchPodcastsOpen = false },
+            onPlay = { list, track, position -> viewModel.playAudioFrom(list, track, position) }
+        )
     }
 
     addTarget?.let { track ->
@@ -16199,8 +14883,29 @@ private fun RecentSearchesRow(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onDownload: (Track) -> Unit,
-    onArtist: (Track) -> Unit
+    onArtist: (Track) -> Unit,
+    refined: Boolean = false
 ) {
+    if (refined) {
+        LevyraRecentSearchesRail(title, tracks, onTrackClick) { track, expanded, onDismiss ->
+            SearchTrackActionsMenu(
+                track = track,
+                expanded = expanded,
+                isFavorite = track.id in favoriteIds,
+                isDownloaded = track.id in downloadedTrackIds,
+                allowRemove = allowRemove,
+                onDismiss = onDismiss,
+                onRemove = onRemove,
+                onFavorite = onFavorite,
+                onAddToPlaylist = onAddToPlaylist,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onDownload = onDownload,
+                onArtist = onArtist
+            )
+        }
+        return
+    }
     val strings = LocalLevyraStrings.current
     val scheme = MaterialTheme.colorScheme
     val artworkShapes = recentSearchArtworkShapes()
@@ -16215,7 +14920,7 @@ private fun RecentSearchesRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = RecentSearchGutter)
         ) {
-            itemsIndexed(tracks, key = { _, track -> "recent-${track.id}" }) { index, track ->
+            itemsIndexed(tracks, key = { _, track -> "recent-${track.id}" }, contentType = { _, _ -> "LevyraApp-tracks" }) { index, track ->
                 var menuExpanded by remember(track.id) { mutableStateOf(false) }
                 val isFavorite = track.id in favoriteIds
                 val isDownloaded = track.id in downloadedTrackIds
@@ -16268,8 +14973,8 @@ private fun RecentSearchesRow(
                             modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = track.title,
+                            LevyraMediaTitle(
+                                text = track.title, explicit = track.explicit,
                                 color = LevyraText,
                                 fontSize = 14.sp,
                                 lineHeight = LevyraTypeRhythm.lineHeight(14.sp),
@@ -16454,7 +15159,8 @@ private fun SearchQueryChips(
     ) {
         items(
             items = suggestions,
-            key = { suggestion -> suggestion }
+            key = { suggestion -> suggestion },
+            contentType = { "LevyraApp-suggestions" }
         ) { suggestion ->
             SearchQuerySuggestionChip(
                 query = query,
@@ -16507,20 +15213,25 @@ private fun SearchQuerySuggestionChip(
             ),
         contentAlignment = Alignment.Center
     ) {
+        val ghost = LevyraIsDefaultSkin
+        val chipShape = RoundedCornerShape(corner)
         Row(
             modifier = Modifier
                 .widthIn(max = 280.dp)
-                .clip(RoundedCornerShape(corner))
-                .background(scheme.surfaceContainerHigh)
-                .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .clip(chipShape)
+                .then(
+                    if (ghost) Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), chipShape)
+                    else Modifier.background(scheme.surfaceContainerHigh)
+                )
+                .padding(start = 12.dp, end = 16.dp, top = if (ghost) 7.dp else 9.dp, bottom = if (ghost) 7.dp else 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ghost) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(18.dp)
+                tint = if (ghost) scheme.onSurfaceVariant else scheme.primary,
+                modifier = Modifier.size(if (ghost) 16.dp else 18.dp)
             )
             Text(
                 text = label,
@@ -16546,7 +15257,8 @@ private fun SearchTasteHints(
     ) {
         items(
             items = suggestions,
-            key = { suggestion -> suggestion }
+            key = { suggestion -> suggestion },
+            contentType = { "LevyraApp-suggestions" }
         ) { suggestion ->
             QuickSearchChip(label = suggestion, onClick = { onClick(suggestion) })
         }
@@ -16587,7 +15299,7 @@ private fun DownloadsFolderCard(count: Int, onClick: () -> Unit) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = LocalLevyraStrings.current.downloadsFolder,
+                    text = LocalLevyraStrings.current.offlineDownloadsPlain,
                     color = LevyraText,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -16634,6 +15346,7 @@ private fun LibraryScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = levyraTabContentBottomPadding(state.currentTrack != null)),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            with(listEntrance(this, listState)) {
             item(key = "lib-header", contentType = "lib-header") {
                 LibraryHeader(
                     title = strings.libraryTitle,
@@ -16838,6 +15551,7 @@ private fun LibraryScreen(
                     }
                 }
             }
+            }
         }
 
         if (showCreate) {
@@ -16869,226 +15583,7 @@ private fun LibraryScreen(
 }
 
 @Composable
-private fun ListeningHistoryRecapCard(
-    tracks: List<Track>,
-    currentTrackId: String?,
-    isPlaying: Boolean,
-    isResolving: Boolean,
-    onPlay: (Track) -> Unit
-) {
-    val strings = LocalLevyraStrings.current
-    val recentTracks = remember(tracks) {
-        tracks
-            .distinctBy { track ->
-                track.id.ifBlank { "${track.title.lowercase()}|${track.artist.lowercase()}" }
-            }
-            .take(6)
-    }
-    val latest = recentTracks.first()
-    val visibleArtwork = recentTracks.take(5)
-    val uniqueArtists = remember(tracks) {
-        tracks.map { it.artist.trim().lowercase() }.filter { it.isNotBlank() }.distinct().size
-    }
-    val uniqueTracks = remember(tracks) {
-        tracks.distinctBy { it.id.ifBlank { "${it.title.lowercase()}|${it.artist.lowercase()}" } }.size
-    }
-    val primary = remember(latest.accentStart) { Color(latest.accentStart) }
-    val secondary = remember(latest.accentEnd) { Color(latest.accentEnd) }
-    val stackWidth = ((visibleArtwork.size - 1).coerceAtLeast(0) * 34 + 62).dp
-    val latestIsCurrent = latest.id == currentTrackId
-    val playingLatest = latestIsCurrent && isPlaying
-    val resolvingLatest = latestIsCurrent && isResolving
-
-    Surface(
-        color = LevyraPanel.copy(alpha = 0.84f),
-        shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressable(pressedScale = 0.985f) { onPlay(latest) }
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            primary.copy(alpha = 0.18f),
-                            LevyraPanel.copy(alpha = 0.90f),
-                            secondary.copy(alpha = 0.12f)
-                        )
-                    )
-                )
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
-                verticalArrangement = Arrangement.spacedBy(15.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = strings.trailTitle,
-                            color = primary.playerMix(Color.White, 0.62f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.15.sp
-                        )
-                        Text(
-                            text = "${tracks.size} ${strings.trailPlays} · $uniqueArtists ${strings.statArtists}",
-                            color = Color.White.copy(alpha = 0.60f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.24f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
-                    ) {
-                        Text(
-                            text = "$uniqueTracks ${strings.trailUnique}",
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(stackWidth)
-                            .height(66.dp)
-                    ) {
-                        visibleArtwork.forEachIndexed { index, track ->
-                            val selected = track.id == currentTrackId
-                            AsyncImage(
-                                model = track.thumbnailUrl.ifBlank { track.largeThumbnailUrl },
-                                contentDescription = track.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .offset(x = (index * 34).dp)
-                                    .zIndex(index.toFloat())
-                                    .size(62.dp)
-                                    .shadow(8.dp, RoundedCornerShape(17.dp))
-                                    .clip(RoundedCornerShape(17.dp))
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) {
-                                            primary.playerMix(Color.White, 0.34f)
-                                        } else {
-                                            Color.White.copy(alpha = 0.16f)
-                                        },
-                                        shape = RoundedCornerShape(17.dp)
-                                    )
-                                    .pressable(pressedScale = 0.94f) { onPlay(track) }
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = strings.trailLastPlayed,
-                            color = Color.White.copy(alpha = 0.48f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = latest.title,
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            lineHeight = LevyraTypeRhythm.lineHeight(17.sp),
-                            fontWeight = FontWeight.Black,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = latest.artist,
-                            color = Color.White.copy(alpha = 0.58f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(43.dp)
-                            .background(
-                                brush = Brush.linearGradient(listOf(primary, secondary)),
-                                shape = CircleShape
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            resolvingLatest -> CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.4.dp,
-                                color = Color.White
-                            )
-                            playingLatest -> Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(23.dp)
-                            )
-                            else -> Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(25.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ListeningHistoryMetric(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.Headphones,
-                        value = tracks.size.toString(),
-                        label = strings.statPlays,
-                        accent = primary
-                    )
-                    ListeningHistoryMetric(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.Person,
-                        value = uniqueArtists.toString(),
-                        label = strings.statArtists,
-                        accent = secondary
-                    )
-                    ListeningHistoryMetric(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.MusicNote,
-                        value = uniqueTracks.toString(),
-                        label = strings.statTracks,
-                        accent = primary.playerMix(secondary, 0.5f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ListeningHistoryMetric(
+internal fun ListeningHistoryMetric(
     modifier: Modifier,
     icon: ImageVector,
     value: String,
@@ -17477,7 +15972,7 @@ private fun PulseArtistsRow(artists: List<PulseArtist>, label: String, minuteSho
 @Composable
 private fun FollowedArtistsRow(artists: List<FollowedArtist>, onOpen: (FollowedArtist) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(LevyraArtistShelfSpacing)) {
-        items(artists, key = { "followed-${it.key}" }) { artist ->
+        items(artists, key = { "followed-${it.key}" }, contentType = { "LevyraApp-artists" }) { artist ->
             val accent = levyraArtistAccent(artist.key)
             LevyraArtistShelfItem(
                 name = artist.name,
@@ -17671,7 +16166,7 @@ private fun PlaylistRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(playlist.name, color = LevyraText, fontSize = 17.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                LocalLevyraStrings.current.formatTrackCount(playlist.size),
+                LocalLevyraStrings.current.formatTrackCount(playlist.playableTrackCount),
                 color = LevyraMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium
             )
         }
@@ -17749,30 +16244,34 @@ private fun AddToPlaylistDialog(
                         )
                     )
                 } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { creating = true }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, null, tint = LevyraCyan)
-                        Text(LocalLevyraStrings.current.createNewPlaylist, color = LevyraCyan, fontWeight = FontWeight.Bold)
-                    }
-                    playlists.forEach { pl ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onAddTo(pl.id) }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = LevyraMuted)
-                            Text(pl.name, color = LevyraText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        item(key = "create") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { creating = true }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Add, null, tint = LevyraCyan)
+                                Text(LocalLevyraStrings.current.createNewPlaylist, color = LevyraCyan, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        items(playlists, key = { "playlist-${it.id}" }, contentType = { "LevyraApp-playlists" }) { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onAddTo(pl.id) }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = LevyraMuted)
+                                Text(pl.name, color = LevyraText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -17794,25 +16293,28 @@ private fun AddToPlaylistDialog(
 @Composable
 private fun PlaylistDetailOverlay(viewModel: LevyraViewModel, state: LevyraUiState) {
     val playlist = state.openPlaylist ?: return
+    val playlistDetailListState = rememberLazyListState()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LevyraInk)
     ) {
         LazyColumn(
+            state = playlistDetailListState,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = levyraTabContentBottomPadding(state.currentTrack != null)),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            with(listEntrance(this, playlistDetailListState)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LevyraBackButton(onClick = { viewModel.closePlaylist() }, contentDescription = LocalLevyraStrings.current.back)
                     Spacer(Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(playlist.name, color = LevyraText, fontSize = 26.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(LocalLevyraStrings.current.formatTrackCount(playlist.size), color = LevyraMuted, fontSize = 14.sp)
+                        Text(LocalLevyraStrings.current.formatTrackCount(playlist.playableTrackCount), color = LevyraMuted, fontSize = 14.sp)
                     }
                     if (playlist.tracks.isNotEmpty()) {
                         val shareContext = LocalContext.current
@@ -17847,7 +16349,7 @@ private fun PlaylistDetailOverlay(viewModel: LevyraViewModel, state: LevyraUiSta
             if (playlist.tracks.isEmpty()) {
                 item { EmptyState(LocalLevyraStrings.current.playlistEmpty) }
             } else {
-                itemsIndexed(playlist.tracks, key = { _, track -> "pldetail-${track.id}" }) { index, track ->
+                itemsIndexed(playlist.tracks, key = { _, track -> "pldetail-${track.id}" }, contentType = { _, _ -> "LevyraApp-tracks" }) { index, track ->
                     val current = track.id == state.currentTrack?.id
                     Box(
                         modifier = Modifier
@@ -17872,6 +16374,7 @@ private fun PlaylistDetailOverlay(viewModel: LevyraViewModel, state: LevyraUiSta
                         )
                     }
                 }
+            }
             }
         }
         state.currentTrack?.let { current ->
@@ -18055,7 +16558,7 @@ private fun PlayerArtworkCanvas(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    InstantArtworkPlaceholder(track = track, modifier = Modifier.fillMaxSize())
+                    InstantArtworkPlaceholder(modifier = Modifier.fillMaxSize())
                 }
             }
             Box(
@@ -18108,7 +16611,7 @@ private fun PlayerImmersiveMotionCanvas(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                InstantArtworkPlaceholder(track = track, modifier = Modifier.fillMaxSize())
+                InstantArtworkPlaceholder(modifier = Modifier.fillMaxSize())
             }
         }
         PlayerCanvasFusionScrim(
@@ -18165,6 +16668,7 @@ private fun PlayerModeSwitch(
     onVideo: () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
+    if (LevyraIsQobuz) return com.luc4n3x.levyra.ui.player.QobuzModeSwitch(isVideoMode, strings.song, strings.video, onSong, onVideo)
     val animationsEnabled = LocalAnimationsEnabled.current
     val springSpec = if (animationsEnabled) LevyraPlayerDesign.expressiveSpring<Dp>() else snap()
     val indicatorOffset by animateDpAsState(
@@ -18635,174 +17139,6 @@ private fun compactYoutubeCount(value: Long): String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PlayerYoutubeEngagementRow(
-    track: Track,
-    engagement: YoutubeEngagementState,
-    compact: Boolean,
-    onComments: () -> Unit
-) {
-    val strings = LocalLevyraStrings.current
-    val hasLikes = track.youtubeLikeCount >= 0L
-    val hasDislikeEstimate = engagement.dislikeEstimateAvailable && engagement.estimatedDislikeCount >= 0L
-    val comments = engagement.comments
-    val commentBadge = youtubeCommentCountBadge(comments.countText)
-    val canOpenComments = engagement.videoId.isNotBlank()
-    val visible = hasLikes || hasDislikeEstimate || engagement.dislikeEstimateLoading || canOpenComments
-    val appleMusic = LevyraIsAppleMusic
-    val baseContent = if (LevyraIsLight && !appleMusic) Color(0xFF1A1B20) else Color.White
-    val accent = if (appleMusic) Color.White else if (LevyraSkinManagesLayout) LevyraCyan else Color(track.accentStart).playerMix(baseContent, if (LevyraIsLight) 0.34f else 0.26f)
-    val quietContent = baseContent.copy(alpha = if (appleMusic) 0.6f else 0.66f)
-    val strongContent = baseContent.copy(alpha = 0.90f)
-    val surface = if (appleMusic) {
-        AppleMusicVibrant.quaternary
-    } else if (LevyraIsLight) {
-        LevyraAdaptiveChip
-    } else {
-        Color.White.copy(alpha = 0.10f)
-    }
-    val rowHeight = if (appleMusic) 32.dp else if (compact) 36.dp else 40.dp
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(animationSpec = tween(220)) + slideInVertically(initialOffsetY = { it / 3 }),
-        exit = fadeOut(animationSpec = tween(140))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget)
-                .pointerInput(Unit) { detectTapGestures { } },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(EngagementSegmentGap, Alignment.Start)
-        ) {
-            EngagementSegment(index = 0, count = 3, height = rowHeight, fill = surface) {
-                Icon(
-                    imageVector = Icons.Rounded.ThumbUp,
-                    contentDescription = null,
-                    tint = if (hasLikes) accent else quietContent,
-                    modifier = Modifier.size(16.dp)
-                )
-                if (hasLikes) {
-                    Text(
-                        text = compactYoutubeCount(track.youtubeLikeCount),
-                        color = strongContent,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            }
-            EngagementSegment(index = 1, count = 3, height = rowHeight, fill = surface) {
-                Icon(
-                    imageVector = Icons.Rounded.ThumbDown,
-                    contentDescription = null,
-                    tint = if (hasDislikeEstimate) quietContent else quietContent.copy(alpha = 0.68f),
-                    modifier = Modifier.size(16.dp)
-                )
-                when {
-                    engagement.dislikeEstimateLoading -> CircularProgressIndicator(
-                        modifier = Modifier.size(11.dp),
-                        strokeWidth = 1.4.dp,
-                        color = quietContent
-                    )
-                    hasDislikeEstimate -> Text(
-                        text = "~${compactYoutubeCount(engagement.estimatedDislikeCount)}",
-                        color = quietContent.copy(alpha = 0.92f),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            }
-            EngagementSegment(
-                index = 2,
-                count = 3,
-                height = rowHeight,
-                fill = if (comments.visible) accent.copy(alpha = 0.26f) else surface,
-                onClick = onComments.takeIf { canOpenComments },
-                clickLabel = strings.tapToOpenComments
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChatBubbleOutline,
-                    contentDescription = null,
-                    tint = when {
-                        comments.visible -> accent
-                        canOpenComments -> strongContent.copy(alpha = 0.82f)
-                        else -> quietContent.copy(alpha = 0.62f)
-                    },
-                    modifier = Modifier.size(16.dp)
-                )
-                when {
-                    comments.loading && !comments.loaded -> CircularProgressIndicator(
-                        modifier = Modifier.size(11.dp),
-                        strokeWidth = 1.4.dp,
-                        color = quietContent
-                    )
-                    commentBadge.isNotBlank() -> Text(
-                        text = commentBadge,
-                        color = if (comments.visible) accent else strongContent,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val EngagementSegmentGap = 3.dp
-
-@Composable
-private fun EngagementSegment(
-    index: Int,
-    count: Int,
-    height: Dp,
-    fill: Color,
-    onClick: (() -> Unit)? = null,
-    clickLabel: String? = null,
-    content: @Composable RowScope.() -> Unit
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val inner by animateDpAsState(
-        targetValue = if (pressed) height / 2 else 6.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "engagement-segment-corner"
-    )
-    val outer = height / 2
-    val shape = RoundedCornerShape(
-        topStart = if (index == 0) outer else inner,
-        bottomStart = if (index == 0) outer else inner,
-        topEnd = if (index == count - 1) outer else inner,
-        bottomEnd = if (index == count - 1) outer else inner
-    )
-    Row(
-        modifier = Modifier
-            .height(height)
-            .clip(shape)
-            .background(fill)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interaction,
-                        indication = LocalIndication.current,
-                        onClickLabel = clickLabel,
-                        role = Role.Button,
-                        onClick = onClick
-                    )
-                } else {
-                    Modifier.pointerInput(Unit) { detectTapGestures { } }
-                }
-            )
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        content = content
-    )
-}
-
 internal fun youtubeCommentCountBadge(value: String): String {
     val normalized = value.replace('\u00A0', ' ').trim()
     if (normalized.isBlank()) return ""
@@ -18885,6 +17221,12 @@ private fun PlayerAdvancedControlsPanel(
     }
 }
 
+private val similarSongsInk: Color
+    get() = if (LevyraIsIvory) LevyraActivePalette.text else LevyraPlayerDesign.TextPrimary
+
+private val similarSongsMuted: Color
+    get() = if (LevyraIsIvory) LevyraActivePalette.muted else LevyraPlayerDesign.TextTertiary
+
 @Composable
 private fun PlayerSimilarSongsSection(
     similarSongs: List<Track>,
@@ -18939,7 +17281,7 @@ private fun PlayerSimilarSongsSection(
             ) {
                 Text(
                     text = strings.youMightAlsoLike,
-                    color = LevyraPlayerDesign.TextPrimary,
+                    color = similarSongsInk,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-0.2).sp,
@@ -18973,7 +17315,7 @@ private fun PlayerSimilarSongsSection(
             Icon(
                 Icons.Rounded.KeyboardArrowDown,
                 null,
-                tint = LevyraPlayerDesign.TextTertiary,
+                tint = similarSongsMuted,
                 modifier = Modifier
                     .size(20.dp)
                     .graphicsLayer { rotationZ = chevronRotation }
@@ -19006,7 +17348,7 @@ private fun PlayerSimilarSongsSection(
                         onClick = onStartRadio
                     )
                 }
-                items(similarSongs, key = { "similar-${it.id}" }) { candidate ->
+                items(similarSongs, key = { "similar-${it.id}" }, contentType = { "LevyraApp-similarSongs" }) { candidate ->
                     PlayerSimilarSongCard(
                         track = candidate,
                         queued = candidate.id in queuedTrackIds,
@@ -19042,7 +17384,7 @@ private fun PlayerSimilarSongsPeek(similarSongs: List<Track>) {
                     .background(LevyraPanelSoft)
                     .border(
                         LevyraPlayerDesign.Hairline,
-                        Color.White.copy(alpha = 0.22f),
+                        similarSongsInk.copy(alpha = 0.22f),
                         LevyraPlayerDesign.ShapeXxs
                     )
             ) {
@@ -19080,7 +17422,7 @@ private fun PlayerSimilarSongsRadioTile(
                     Brush.linearGradient(
                         listOf(
                             accent.copy(alpha = if (active) 0.42f else 0.24f),
-                            Color.White.copy(alpha = 0.06f)
+                            similarSongsInk.copy(alpha = 0.06f)
                         )
                     )
                 )
@@ -19094,13 +17436,13 @@ private fun PlayerSimilarSongsRadioTile(
             Icon(
                 Icons.Rounded.Radio,
                 null,
-                tint = LevyraPlayerDesign.TextPrimary,
+                tint = similarSongsInk,
                 modifier = Modifier.size(28.dp)
             )
         }
         Text(
             text = label,
-            color = LevyraPlayerDesign.TextPrimary,
+            color = similarSongsInk,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 2,
@@ -19177,9 +17519,9 @@ private fun PlayerSimilarSongCard(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = track.title,
-                color = LevyraPlayerDesign.TextPrimary,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
+                color = similarSongsInk,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -19187,7 +17529,7 @@ private fun PlayerSimilarSongCard(
             )
             Text(
                 text = track.artist,
-                color = LevyraPlayerDesign.TextTertiary,
+                color = similarSongsMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -19313,7 +17655,8 @@ private fun PlayerInlineLyricsSection(
                 ) {
                     itemsIndexed(
                         items = lyrics,
-                        key = { index, line -> "${line.startMs}-${line.role.name}-$index" }
+                        key = { index, line -> "${line.startMs}-${line.role.name}-$index" },
+                        contentType = { _, _ -> "LevyraApp-lyrics" }
                     ) { index, line ->
                         val isActive = index == visualActiveIndex
                         val lineColor by animateColorAsState(
@@ -19419,6 +17762,19 @@ private fun PlayerScreen(
     motionSuspended: Boolean
 ) {
     val track = state.currentTrack
+    if (track != null && track.isStoryPost()) {
+        val posts by viewModel.storyPosts.collectAsStateWithLifecycle()
+        StoryPostPlayer(
+            post = posts.firstOrNull { it.trackId == track.id }, track = track,
+            isPlaying = state.isPlaying, isVideoMode = state.isVideoMode,
+            positionMs = state.positionMs, durationMs = state.durationMs,
+            onTogglePlay = viewModel::togglePlay, onSeek = viewModel::seekTo,
+            onPrevious = viewModel::previous, onNext = viewModel::next,
+            onCollapse = collapseActions.collapse, onShowVideo = viewModel::showStoryPostVideo,
+            videoSurface = { m -> LevyraVideoSurface(state = state, modifier = m) }
+        )
+        return
+    }
     val strings = LocalLevyraStrings.current
     var playlistTarget by remember(track?.id) { mutableStateOf<Track?>(null) }
     val queuedTrackIds = remember(state.queue) {
@@ -19459,14 +17815,7 @@ private fun PlayerScreen(
                 modifier = modifier
             )
         },
-        engagementContent = { activeTrack ->
-            PlayerYoutubeEngagementRow(
-                track = activeTrack,
-                engagement = state.youtubeEngagement,
-                compact = true,
-                onComments = viewModel::openYoutubeComments
-            )
-        },
+        commentsEnabled = true,
         similarSongsContent = { activeTrack ->
             PlayerSimilarSongsSection(
                 similarSongs = visibleSimilarSongs,
@@ -20021,98 +18370,6 @@ private fun trimSpeed(speed: Float): String {
     return if (speed % 1f == 0f) speed.toInt().toString() else speed.toString().trimEnd('0').trimEnd('.')
 }
 
-@Composable
-private fun LanguageSelector(selectedCode: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        LevyraLanguageCatalog.languages.forEach { language ->
-            val selected = language.code == LevyraLanguageCatalog.normalize(selectedCode)
-            val scale by animateFloatAsState(
-                targetValue = if (selected) 1.02f else 1f,
-                animationSpec = spring(dampingRatio = 0.6f, stiffness = 300f),
-                label = "scale"
-            )
-            val rowColor by animateColorAsState(
-                targetValue = if (selected) LevyraCyan else LevyraAdaptiveCardDeep,
-                animationSpec = tween(200),
-                label = "language-row"
-            )
-
-            Surface(
-                color = rowColor,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (selected) LevyraCyan else LevyraAdaptiveHairline
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .scale(scale)
-                    .pressable(onClick = { onSelect(language.code) })
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Surface(
-                        color = if (selected) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f),
-                        shape = CircleShape,
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = language.flag,
-                                fontSize = 18.sp
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = language.nativeName,
-                            color = if (selected) LevyraBlack else LevyraText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!language.englishName.equals(language.nativeName, ignoreCase = true)) {
-                            Text(
-                                text = language.englishName,
-                                color = if (selected) LevyraBlack.copy(alpha = 0.6f) else LevyraMuted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = selected,
-                        enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = 400f)) + fadeIn(),
-                        exit = scaleOut() + fadeOut()
-                    ) {
-                        Surface(
-                            color = LevyraBlack,
-                            shape = CircleShape,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = LevyraCyan, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsOverlay(
@@ -20122,8 +18379,6 @@ private fun SettingsOverlay(
     animationsEnabled: Boolean,
     motionArtworkEnabled: Boolean,
     dynamicColor: Boolean,
-    sponsorBlock: Boolean,
-    skipSilence: Boolean,
     updateInfo: AppUpdateInfo?,
     isCheckingUpdates: Boolean,
     currentLanguageCode: String,
@@ -20131,6 +18386,8 @@ private fun SettingsOverlay(
     interfaceSettings: LevyraInterfaceSettings,
     ambientSettings: LevyraAmbientSettings,
     excludedArtists: List<ExcludedArtist>,
+    contentFilterState: ContentFilterState,
+    aiMusicFilterActions: AiMusicFilterActions,
     downloadSettings: LevyraDownloadSettings,
     smartOfflineSettings: LevyraSmartOfflineSettings,
     advancedQueuePrefetchTracks: Int,
@@ -20140,9 +18397,10 @@ private fun SettingsOverlay(
     vaultStatus: LevyraVaultStatus,
     lastBackupAtMs: Long,
     backupLocationUri: String?,
+    vaultSyncFile: VaultSyncFileState,
     downloadQueue: List<OfflineDownloadTask>,
     playbackDiagnostics: String,
-    lastFmConfigured: Boolean,
+    lastFmAccount: String?,
     lastFmAuthorizationPending: Boolean,
     listenBrainzConfigured: Boolean,
     audDConfigured: Boolean,
@@ -20162,6 +18420,8 @@ private fun SettingsOverlay(
     onOpenLyricsStudio: () -> Unit = {},
     homeStudioStyle: HomeStyle = HomeStyle.Original,
     onOpenHomeStudio: () -> Unit = {},
+    userName: String = "",
+    onUserName: (String) -> Unit = {},
     miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.Original,
     onOpenMiniPlayerStudio: () -> Unit = {},
     navigationStyle: NavStyle = NavStyle.Original,
@@ -20183,8 +18443,10 @@ private fun SettingsOverlay(
     onAnimations: (Boolean) -> Unit,
     onMotionArtwork: (Boolean) -> Unit,
     onDynamicColor: (Boolean) -> Unit,
-    onSponsorBlock: (Boolean) -> Unit,
-    onSkipSilence: (Boolean) -> Unit,
+    onMusicRegion: (String) -> Unit,
+    musicRegionId: String,
+    preferredAudioLanguage: String,
+    onPreferredAudioLanguage: (String) -> Unit,
     onLanguage: (String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
@@ -20194,6 +18456,7 @@ private fun SettingsOverlay(
     onManageBackups: () -> Unit,
     onSelectBackupLocation: () -> Unit,
     onClearBackupLocation: () -> Unit,
+    onVaultSyncFileAction: (VaultSyncFileAction) -> Unit,
     onPauseDownload: (String) -> Unit,
     onResumeDownload: (String) -> Unit,
     onCancelDownload: (String) -> Unit,
@@ -20203,6 +18466,8 @@ private fun SettingsOverlay(
     onCompleteLastFm: () -> Unit,
     onClearLastFm: () -> Unit,
     onSaveListenBrainz: (String) -> Unit,
+    listenBrainzPlaylists: @Composable () -> Unit,
+    lastFmPlaylists: @Composable () -> Unit,
     onClearListenBrainz: () -> Unit,
     onSaveAudD: (String) -> Unit,
     onClearAudD: () -> Unit,
@@ -20217,7 +18482,6 @@ private fun SettingsOverlay(
 ) {
     val strings = LocalLevyraStrings.current
     val automationCopy = strings.automationCopy()
-    var languageExpanded by remember { mutableStateOf(false) }
     var activeCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     val batteryContext = LocalContext.current
@@ -20244,28 +18508,40 @@ private fun SettingsOverlay(
         batteryLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { batteryLifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    BackHandler(enabled = backEnabled && activeCategory != null) { activeCategory = null }
+    var downloadsAdvancedOpen by rememberSaveable { mutableStateOf(false) }
+    val hubEntrance = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    LaunchedEffect(Unit) { hubEntrance.animateTo(1f, tween(durationMillis = 720, easing = LinearEasing)) }
+    val hubEntranceEnabled = !SkinChrome.active && !LevyraIsAtelier && !LevyraIsQobuz && !com.luc4n3x.levyra.ui.theme.LevyraIsMono
+    fun hubEntranceModifier(order: Int): Modifier =
+        if (hubEntranceEnabled) Modifier.settingsEntrance({ hubEntrance.value }, order) else Modifier
+    val settingsListStates = remember { mutableMapOf<String?, LazyListState>() }
+    fun leaveCategory() {
+        activeCategory = settingsCategoryParent(activeCategory)
+    }
+    BackHandler(enabled = backEnabled && activeCategory != null) { leaveCategory() }
     val categoryLocale = remember(strings.code) { Locale.forLanguageTag(strings.code.replace('_', '-')) }
     fun categoryTitle(value: String): String = settingsCategoryTitle(value, categoryLocale)
-    val categories = remember(strings.code, LevyraActivePalette) {
+    val categories = remember(strings.code, LevyraActivePalette, interfaceSettings.skin) {
         listOf(
-            SettingsCategoryMeta("skins", com.luc4n3x.levyra.ui.i18n.LevyraSkinStrings.forCode(strings.code).title, "Levyra Default · Nocturne 78 · Prism · Torque · Ivory · Spotify Style · Apple Music Style · YouTube Music Style", Icons.Rounded.Style, LevyraViolet, SettingsHubGroup.Appearance),
-            SettingsCategoryMeta("design", categoryTitle(strings.design), "${strings.theme} · ${strings.animations} · ${strings.dynamicColor}", Icons.Rounded.Palette, LevyraViolet, SettingsHubGroup.Appearance),
-            SettingsCategoryMeta("home", categoryTitle(strings.homeInterfaceSection), "${strings.compactHome} · ${strings.newReleases} · ${strings.top50Charts}", Icons.Rounded.Home, LevyraViolet, SettingsHubGroup.Appearance),
-            SettingsCategoryMeta("player", categoryTitle(strings.player), "${strings.advancedGestures} · ${strings.sponsorBlock} · ${strings.skipSilence}", Icons.Rounded.PlayArrow, LevyraPink, SettingsHubGroup.Listening),
+            SettingsCategoryMeta("skins", com.luc4n3x.levyra.ui.i18n.LevyraSkinStrings.forCode(strings.code).title, interfaceSettings.skin.title(), Icons.Rounded.Style, LevyraViolet, SettingsHubGroup.Appearance),
+            SettingsCategoryMeta("design", categoryTitle(strings.design), "${strings.theme} · ${strings.animations}", Icons.Rounded.Palette, LevyraViolet, SettingsHubGroup.Appearance),
+            SettingsCategoryMeta("home", categoryTitle(strings.homeInterfaceSection), "${strings.compactHome} · ${strings.top50Charts}", Icons.Rounded.Home, LevyraViolet, SettingsHubGroup.Appearance),
+            SettingsCategoryMeta("player", categoryTitle(strings.player), "${strings.advancedGestures} · ${strings.ambientSettingsTitle}", Icons.Rounded.PlayArrow, LevyraPink, SettingsHubGroup.Listening),
             SettingsCategoryMeta("audio", strings.audioEngine, strings.audioEngineSubtitle, Icons.Rounded.GraphicEq, LevyraPink, SettingsHubGroup.Listening),
-            SettingsCategoryMeta("lyrics", categoryTitle(strings.lyricsAnalysisSection), strings.lyricsAnalysisCompact, Icons.Rounded.Insights, LevyraPink, SettingsHubGroup.Listening),
-            SettingsCategoryMeta("jam", categoryTitle(strings.jamTitle), strings.jamSubtitle, Icons.Rounded.Groups, LevyraPink, SettingsHubGroup.Listening),
+            SettingsCategoryMeta("smart_listening", strings.smartListeningCopy().hubTitle, "${strings.smartListeningCopy().motionSectionTitle} · ${strings.smartListeningCopy().gentleWakeTitle}", Icons.Rounded.AutoAwesome, LevyraPink, SettingsHubGroup.Listening),
+            SettingsCategoryMeta("content", strings.settingsHubCopy[SettingsHubText.Content], "${com.luc4n3x.levyra.ui.i18n.LevyraRegionalStrings.forCode(strings.code).contentCountryTitle} · ${strings.excludedArtists}", Icons.Rounded.Interests, LevyraBlue, SettingsHubGroup.Library),
             SettingsCategoryMeta("downloads", categoryTitle(strings.downloads), "${strings.wifiOnly} · ${strings.simultaneousDownloads}", Icons.Rounded.Download, LevyraBlue, SettingsHubGroup.Library),
             SettingsCategoryMeta("backup", strings.vaultTitle, "${strings.backupNow} · ${strings.restoreBackup}", Icons.Rounded.History, LevyraBlue, SettingsHubGroup.Library),
             SettingsCategoryMeta("music_source", "Источник музыки", "YouTube Music · Яндекс Музыка", Icons.Rounded.LibraryMusic, LevyraViolet, SettingsHubGroup.Accounts),
             SettingsCategoryMeta("youtube_music", "YouTube Music", com.luc4n3x.levyra.ui.i18n.youtubeMusicCopy(strings.code).introduction, Icons.Rounded.AccountCircle, LevyraCyan, SettingsHubGroup.Accounts),
             SettingsCategoryMeta("yandex_music", "Яндекс Музыка", "Подключение аккаунта · Моя волна · 320 kbps", Icons.Rounded.GraphicEq, LevyraCyan, SettingsHubGroup.Accounts),
             SettingsCategoryMeta("soundcloud", "SoundCloud", "Публичный доступ · Ремиксы и стриминг", Icons.Rounded.GraphicEq, LevyraPink, SettingsHubGroup.Accounts),
-            SettingsCategoryMeta("integrations", categoryTitle(strings.integrations), "Last.fm · ListenBrainz · AudD", Icons.Rounded.Link, LevyraCyan, SettingsHubGroup.Accounts),
-            SettingsCategoryMeta("system", categoryTitle(strings.preferences), "${strings.batteryUnrestricted} · ${strings.language}", Icons.Rounded.Settings, LevyraOrange, SettingsHubGroup.System),
-            SettingsCategoryMeta("network", categoryTitle(strings.networkTitle), strings.networkSubtitle, Icons.Rounded.Public, LevyraOrange, SettingsHubGroup.System),
-            SettingsCategoryMeta("app", categoryTitle(strings.app), "${strings.updates} · ${BuildConfig.VERSION_NAME}", Icons.Rounded.Info, LevyraOrange, SettingsHubGroup.System)
+            SettingsCategoryMeta("integrations", categoryTitle(strings.integrations), "Spotify · Last.fm · ListenBrainz · AudD", Icons.Rounded.Link, LevyraCyan, SettingsHubGroup.Accounts),
+            SettingsCategoryMeta("system", categoryTitle(strings.preferences), "${strings.language} · ${categoryTitle(strings.networkTitle)}", Icons.Rounded.Settings, LevyraOrange, SettingsHubGroup.System),
+            SettingsCategoryMeta("app", categoryTitle(strings.app), "${strings.updates} · ${BuildConfig.VERSION_NAME}", Icons.Rounded.Info, LevyraOrange, SettingsHubGroup.System),
+            SettingsCategoryMeta("ambient", categoryTitle(strings.ambientSettingsTitle), strings.ambientModeSubtitle, Icons.Rounded.Nightlight, LevyraPink, SettingsHubGroup.Listening),
+            SettingsCategoryMeta("lyrics", categoryTitle(strings.lyricsAnalysisSection), strings.lyricsAnalysisCompact, Icons.Rounded.Insights, LevyraPink, SettingsHubGroup.Listening),
+            SettingsCategoryMeta("network", categoryTitle(strings.networkTitle), strings.networkSubtitle, Icons.Rounded.Public, LevyraOrange, SettingsHubGroup.System)
         )
     }
     val settingsSearchIndex = remember(strings.code) {
@@ -20279,9 +18555,15 @@ private fun SettingsOverlay(
             locale = categoryLocale
         )
     }
-    val settingsSearchResults = remember(settingsQuery, settingsSearchIndex) {
-        settingsSearchIndex.search(settingsQuery)
+    val localMode = com.luc4n3x.levyra.ui.localmode.LocalLevyraLocalMode.current
+    val settingsSearchResults = remember(settingsQuery, settingsSearchIndex, localMode) {
+        val raw = settingsSearchIndex.search(settingsQuery)
+        if (localMode) raw.filter { com.luc4n3x.levyra.data.locallibrary.isLocalModeSettingsCategoryAllowed(it.categoryId) } else raw
     }
+    val settingsFrost = LevyraIsDefaultSkin && !SkinChrome.active
+    val settingsGlass = rememberGlassBackdropState(settingsFrost && rememberGlassBlurAllowed())
+    val settingsSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var settingsSearchFocusTitle by remember { mutableStateOf<String?>(null) }
     Box(
         modifier = Modifier
         .fillMaxSize()
@@ -20300,57 +18582,74 @@ private fun SettingsOverlay(
             }
         ) { current ->
             val meta = categories.firstOrNull { it.id == current }
-            val settingsListState = remember(current) { LazyListState() }
+            val pageEntrance = remember(current) { Animatable(if (animationsEnabled && current != null) 0f else 1f) }
+            LaunchedEffect(current) { pageEntrance.animateTo(1f, tween(durationMillis = 620, easing = LinearEasing)) }
+            val pageEntranceModifier: ((Int) -> Modifier)? =
+                if (hubEntranceEnabled) { order -> Modifier.settingsEntrance({ pageEntrance.value }, order + 1) } else null
+            val settingsListState = settingsListStates.getOrPut(current) { LazyListState() }
             val bottomContentInset = animatedBottomContentInset(
                 collapsed = LevyraBottomContentGap,
                 expanded = LevyraMiniPlayerHeight + LevyraBottomContentGap,
                 miniPlayerVisible = miniPlayerVisible,
                 animationsEnabled = animationsEnabled
             )
-            CompositionLocalProvider(LocalSettingsAccent provides meta?.accent) {
+            val pageAccent = meta?.let { if (LevyraUtilityStyleActive && !SkinChrome.active) levyraUtilityColors(settingsGroupSeed(it.group)).accent else if (hubEntranceEnabled) LevyraCyan else it.accent }
+            val focusTitle = settingsSearchFocusTitle.takeIf { current != null }
+            val searchFocus = remember(focusTitle) { focusTitle?.let { SettingsSearchFocus(it) { settingsSearchFocusTitle = null } } }
+            LaunchedEffect(searchFocus) {
+                val focus = searchFocus ?: return@LaunchedEffect
+                withFrameNanos { }
+                var index = 0
+                while (!focus.reached && index < settingsListState.layoutInfo.totalItemsCount) {
+                    settingsListState.scrollToItem(index)
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    index += maxOf(1, settingsListState.layoutInfo.visibleItemsInfo.size - 1)
+                }
+                if (!focus.reached) {
+                    settingsListState.scrollToItem(0)
+                    settingsSearchFocusTitle = null
+                }
+            }
+            CompositionLocalProvider(LocalSettingsAccent provides pageAccent, LocalSettingsSearchFocus provides searchFocus) {
+            if (LevyraUtilityStyleActive && !SkinChrome.active) {
+                if (LevyraIsDefaultSkin) {
+                    LevyraUtilityBackdrop(accent = pageAccent ?: MaterialTheme.colorScheme.primary, strength = 1.7f, listState = settingsListState)
+                } else {
+                    LevyraUtilityBackdrop(listState = settingsListState)
+                }
+            }
             LazyColumn(
                 state = settingsListState,
                 modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .then(if (settingsFrost) Modifier.glassBackdropSource(settingsGlass) else Modifier),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = maxOf(40.dp, bottomContentInset)),
                 verticalArrangement = Arrangement.spacedBy(if (current == null) 0.dp else SettingsGroupGap)
             ) {
                 if (current == null) {
                     item {
                         SettingsHubHeader(onClose)
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(if (LevyraIsDefaultSkin) 8.dp else 14.dp))
                     }
-                    item {
-                        BasicTextField(
-                            value = settingsQuery,
-                            onValueChange = { settingsQuery = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = LevyraText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            cursorBrush = SolidColor(LevyraCyan),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics { contentDescription = strings.settingsSearchPlaceholder }
-                                .padding(bottom = 16.dp)
-                                .background(LevyraAdaptiveCard, if (SkinChrome.active) SkinChrome.fieldShape else CircleShape)
-                                .padding(horizontal = 18.dp, vertical = 16.dp),
-                            decorationBox = { innerTextField ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Rounded.Search, null, tint = LevyraCyan, modifier = Modifier.size(20.dp))
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        if (settingsQuery.isBlank()) Text(strings.settingsSearchPlaceholder, color = LevyraMuted, fontSize = 15.sp)
-                                        innerTextField()
-                                    }
-                                    if (settingsQuery.isNotBlank()) {
-                                        IconButton(onClick = { settingsQuery = "" }, modifier = Modifier.size(48.dp)) {
-                                            Icon(Icons.Rounded.Close, strings.clear, tint = LevyraMuted)
-                                        }
-                                    }
-                                }
-                            }
+                    if (LevyraIsAtelier) item {
+                        AtelierSettingsSearchField(settingsQuery, strings.settingsSearchPlaceholder, strings.clear) { settingsQuery = it }
+                    } else item {
+                        SettingsHubSearchField(
+                            query = settingsQuery,
+                            placeholder = strings.settingsSearchPlaceholder,
+                            clearLabel = strings.clear,
+                            focusRequester = settingsSearchFocus,
+                            onQueryChange = { settingsQuery = it }
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        if (!LevyraIsDefaultSkin) Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    if (localMode) {
+                        item(key = "local_mode_active_banner") {
+                            com.luc4n3x.levyra.ui.settings.LocalModeActiveSettingsBanner()
+                        }
                     }
                     if (settingsQuery.isNotBlank()) {
                         if (settingsSearchResults.isEmpty()) {
@@ -20367,7 +18666,7 @@ private fun SettingsOverlay(
                                 )
                             }
                         }
-                        items(settingsSearchResults, key = SettingsSearchResult::id) { result ->
+                        items(settingsSearchResults, key = SettingsSearchResult::id, contentType = { "LevyraApp-settingsSearchResults" }) { result ->
                             SettingsSearchResultRow(result.title, result.description, result.categoryLabel) {
                                 if (result.categoryId == SETTINGS_CATEGORY_AUDIO) {
                                     onOpenAudioSettings()
@@ -20378,40 +18677,62 @@ private fun SettingsOverlay(
                                 } else if (result.categoryId == "soundcloud") {
                                     onOpenSoundCloud()
                                 } else {
+                                    if (result.id in DOWNLOADS_ADVANCED_SEARCH_IDS) downloadsAdvancedOpen = true
+                                    settingsSearchFocusTitle = result.title
                                     activeCategory = result.categoryId
                                 }
                             }
                         }
                     } else {
-                    item(key = "settings_studios") {
-                        val studioContext = LocalContext.current
-                        SettingsStudioShelf(
-                            title = strings.settingsHubCopy[SettingsHubText.Studios],
-                            subtitle = strings.settingsHubCopy[SettingsHubText.StudiosHint],
-                            entries = listOf(
-                                SettingsStudioEntry("skins", com.luc4n3x.levyra.ui.i18n.LevyraSkinStrings.forCode(strings.code).title, Icons.Rounded.Style, LevyraPink, MaterialShapes.Cookie7Sided) { activeCategory = "skins" },
-                                SettingsStudioEntry("theme", strings.themeStudio, Icons.Rounded.Palette, LevyraViolet, MaterialShapes.Cookie9Sided, onOpenThemeStudio),
-                                SettingsStudioEntry("home", strings.homeStudioCopy.title, Icons.Rounded.Home, LevyraCyan, MaterialShapes.Clover4Leaf, onOpenHomeStudio),
-                                SettingsStudioEntry("mini_player", strings.miniPlayerStudioCopy[MiniStudioText.Title], Icons.Rounded.SmartDisplay, LevyraPink, MaterialShapes.Sunny, onOpenMiniPlayerStudio),
-                                SettingsStudioEntry("navigation", strings.navigationStudioCopy[NavStudioText.Title], Icons.Rounded.Dashboard, LevyraBlue, MaterialShapes.Pill, onOpenNavigationStudio),
-                                SettingsStudioEntry("lyrics", strings.lyricsStudio, Icons.Rounded.AutoAwesome, LevyraOrange, MaterialShapes.SoftBurst, onOpenLyricsStudio),
-                                SettingsStudioEntry("widget", strings.widgetStudioCopy[WidgetStudioText.Title], Icons.Rounded.Widgets, LevyraCyan, MaterialShapes.Gem) {
-                                    studioContext.startActivity(WidgetStudioActivity.intent(studioContext))
-                                }
-                            ).filterNot { skinManagesStudio(it.id) }
-                        )
-                    }
-                    SettingsHubGroup.entries.forEach { group ->
-                        val groupCategories = categories.filter { it.group == group }
-                        if (groupCategories.isEmpty()) return@forEach
-                        item(key = "settings_group_${group.name}") {
-                            SettingsHubGroupLabel(settingsHubGroupTitle(group, strings))
+                    val studios: LazyListScope.(Int) -> Unit = { order ->
+                        item(key = "settings_studios") {
+                            Box(hubEntranceModifier(order)) {
+                                val studioContext = LocalContext.current
+                                SettingsStudioShelf(
+                                    title = strings.settingsHubCopy[SettingsHubText.Studios],
+                                    subtitle = strings.settingsHubCopy[SettingsHubText.StudiosHint],
+                                    accentSeed = settingsGroupSeed(SettingsHubGroup.Appearance),
+                                    entries = listOf(
+                                        SettingsStudioEntry("skins", com.luc4n3x.levyra.ui.i18n.LevyraSkinStrings.forCode(strings.code).title, Icons.Rounded.Style, LevyraPink, MaterialShapes.Cookie7Sided) { activeCategory = "skins" },
+                                        SettingsStudioEntry("theme", strings.themeStudio, Icons.Rounded.Palette, LevyraViolet, MaterialShapes.Cookie9Sided, onOpenThemeStudio),
+                                        SettingsStudioEntry("home", strings.homeStudioCopy.title, Icons.Rounded.Home, LevyraCyan, MaterialShapes.Clover4Leaf, onOpenHomeStudio),
+                                        SettingsStudioEntry("mini_player", strings.miniPlayerStudioCopy[MiniStudioText.Title], Icons.Rounded.SmartDisplay, LevyraPink, MaterialShapes.Sunny, onOpenMiniPlayerStudio),
+                                        SettingsStudioEntry("navigation", strings.navigationStudioCopy[NavStudioText.Title], Icons.Rounded.Dashboard, LevyraBlue, MaterialShapes.Pill, onOpenNavigationStudio),
+                                        SettingsStudioEntry("lyrics", strings.lyricsStudio, Icons.Rounded.AutoAwesome, LevyraOrange, MaterialShapes.SoftBurst, onOpenLyricsStudio),
+                                        SettingsStudioEntry("widget", strings.widgetStudioCopy[WidgetStudioText.Title], Icons.Rounded.Widgets, LevyraCyan, MaterialShapes.Gem) {
+                                            studioContext.startActivity(WidgetStudioActivity.intent(studioContext))
+                                        },
+                                        com.luc4n3x.levyra.ui.iconstudio.iconStudioEntry(studioContext, strings)
+                                    ).filterNot { skinManagesStudio(it.id) || (LevyraIsDefaultSkin && it.id == "skins") || (localMode && it.id == "home") }
+                                )
+                            }
                         }
-                        itemsIndexed(groupCategories, key = { _, item -> item.id }) { index, category ->
+                    }
+                    var entranceOrder = 0
+                    if (!LevyraIsDefaultSkin) studios(entranceOrder++)
+                    SettingsHubGroup.entries.forEach { group ->
+                        val groupCategories = categories.filter {
+                            it.group == group &&
+                                it.id !in SettingsSubpageParents &&
+                                (!localMode || com.luc4n3x.levyra.data.locallibrary.isLocalModeSettingsCategoryAllowed(it.id))
+                        }
+                        if (groupCategories.isEmpty()) return@forEach
+                        val labelOrder = entranceOrder++
+                        val firstCardOrder = entranceOrder
+                        entranceOrder += groupCategories.size
+                        item(key = "settings_group_${group.name}") {
+                            SettingsHubGroupLabel(
+                                text = settingsHubGroupTitle(group, strings),
+                                accent = if (LevyraUtilityStyleActive) settingsCategoryTone(settingsGroupSeed(group)).content else LevyraCyan,
+                                modifier = hubEntranceModifier(labelOrder)
+                            )
+                        }
+                        itemsIndexed(groupCategories, key = { _, item -> item.id }, contentType = { _, _ -> "LevyraApp-groupCategories" }) { index, category ->
                             SettingsCategoryCard(
                                 meta = category,
                                 index = index,
-                                count = groupCategories.size
+                                count = groupCategories.size,
+                                modifier = hubEntranceModifier(firstCardOrder + index)
                             ) {
                                 when (category.id) {
                                     "audio" -> onOpenAudioSettings()
@@ -20422,6 +18743,7 @@ private fun SettingsOverlay(
                                 }
                             }
                         }
+                        if (LevyraIsDefaultSkin && group == SettingsHubGroup.Appearance) studios(entranceOrder++)
                     }
                     item { SettingsHubFooter(onExitApplication) }
                     }
@@ -20431,11 +18753,39 @@ private fun SettingsOverlay(
                             title = meta?.title.orEmpty(),
                             summary = meta?.summary.orEmpty(),
                             icon = meta?.icon ?: Icons.Rounded.Settings,
-                            accent = meta?.accent ?: LevyraCyan,
-                            onBack = { activeCategory = null }
+                            accent = pageAccent ?: LevyraCyan,
+                            onBack = { leaveCategory() }
                         )
                     }
-                    settingsGroupedItems { when (current) {
+                    settingsGroupedItems(pageEntranceModifier) { when (current) {
+                        "smart_listening" -> {
+                            standaloneItem { SmartListeningSettingsHost(onClose = onClose) }
+                            standaloneItem { SettingsSectionLabel(automationCopy.automation) }
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.Bluetooth,
+                                    title = automationCopy.bluetoothResume,
+                                    subtitle = automationCopy.bluetoothResumeSubtitle,
+                                    checked = automationSettings.resumeOnBluetoothReconnect,
+                                    onCheckedChange = { value ->
+                                        onAutomationSettings(
+                                            automationSettings.copy(resumeOnBluetoothReconnect = value)
+                                        )
+                                    }
+                                )
+                            }
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.AutoMirrored.Rounded.VolumeOff,
+                                    title = automationCopy.pauseOnMute,
+                                    subtitle = automationCopy.pauseOnMuteSubtitle,
+                                    checked = automationSettings.pauseOnMute,
+                                    onCheckedChange = { value ->
+                                        onAutomationSettings(automationSettings.copy(pauseOnMute = value))
+                                    }
+                                )
+                            }
+                        }
                         "network" -> item {
                             NetworkSettingsPanel(
                                 settings = networkSettings,
@@ -20447,35 +18797,10 @@ private fun SettingsOverlay(
                                 onTest = onTestNetwork
                             )
                         }
-                        "jam" -> item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    strings.jamSubtitle,
-                                    color = LevyraMuted,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    strings.jamLocalNetworkOnly,
-                                    color = LevyraMuted,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                TextButton(onClick = onOpenJam, modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        strings.jamTitle,
-                                        color = LevyraCyan,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
                         "integrations" -> {
-                            item { DeviceIntegrationSettingsPanel() }
                             item {
                                 IntegrationSettingsPanel(
-                                    lastFmConfigured,
+                                    lastFmAccount,
                                     lastFmAuthorizationPending,
                                     listenBrainzConfigured,
                                     audDConfigured,
@@ -20485,7 +18810,9 @@ private fun SettingsOverlay(
                                     onSaveListenBrainz,
                                     onClearListenBrainz,
                                     onSaveAudD,
-                                    onClearAudD
+                                    onClearAudD,
+                                    listenBrainzPlaylists,
+                                    lastFmPlaylists
                                 )
                             }
                         }
@@ -20528,6 +18855,7 @@ private fun SettingsOverlay(
                             }
                         }
                         "design" -> {
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.Style]) }
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.Palette,
@@ -20537,22 +18865,107 @@ private fun SettingsOverlay(
                                     onClick = onOpenThemeStudio
                                 )
                             }
+                            item { com.luc4n3x.levyra.ui.iconstudio.IconStudioSettingsButton() }
+                            skinSettingsItems(interfaceSettings.skin, defaults = {
                             item {
-                                SettingsButton(
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    title = strings.lyricsStudio,
-                                    subtitle = strings.lyricsStudioSubtitle,
-                                    onClick = onOpenLyricsStudio
+                                SettingsChoiceRow(
+                                    icon = Icons.Rounded.TextFields,
+                                    title = strings.appFont,
+                                    subtitle = strings.appFontSubtitle,
+                                    options = LevyraFontPreset.entries.map { preset -> preset.name to preset.displayName },
+                                    selected = interfaceSettings.fontPreset.name,
+                                    onSelect = { value ->
+                                        onInterfaceSettings(
+                                            interfaceSettings.copy(fontPreset = LevyraFontPreset.from(value))
+                                        )
+                                    }
+                                )
+                            }
+                            })
+                            skinSettingsItems(interfaceSettings.skin, defaults = {
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.Album,
+                                    title = strings.dynamicColor,
+                                    subtitle = strings.dynamicColorSubtitle,
+                                    checked = dynamicColor,
+                                    onCheckedChange = onDynamicColor
+                                )
+                            }
+                            })
+                            skinSettingsItems(interfaceSettings.skin, defaults = {
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.DarkMode,
+                                    title = strings.pureBlack,
+                                    subtitle = strings.pureBlackSubtitle,
+                                    checked = interfaceSettings.pureBlack,
+                                    onCheckedChange = { onInterfaceSettings(interfaceSettings.copy(pureBlack = it)) }
+                                )
+                            }
+                            })
+                            skinSettingsItems(interfaceSettings.skin, defaults = {
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.BlurOn,
+                                    title = strings.liquidGlass,
+                                    subtitle = strings.liquidGlassSubtitle,
+                                    checked = interfaceSettings.liquidGlassEnabled,
+                                    onCheckedChange = { value ->
+                                        onInterfaceSettings(interfaceSettings.copy(liquidGlassEnabled = value))
+                                    }
+                                )
+                            }
+                            })
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.Bolt,
+                                    title = strings.animations,
+                                    subtitle = strings.animationsSubtitle,
+                                    checked = animationsEnabled,
+                                    onCheckedChange = onAnimations
+                                )
+                            }
+                            startupAnimationSettingItem(strings, interfaceSettings, onInterfaceSettings)
+                            listEntranceSettingItems(strings, interfaceSettings, onInterfaceSettings)
+                            item {
+                                SettingsChoiceRow(
+                                    icon = Icons.Rounded.Speed,
+                                    title = strings.visualPerformance,
+                                    subtitle = visualPerformanceSubtitle(interfaceSettings.visualPerformance, strings),
+                                    options = LevyraVisualPerformance.entries.map { mode ->
+                                        mode.name to visualPerformanceLabel(mode, strings)
+                                    },
+                                    selected = interfaceSettings.visualPerformance.name,
+                                    onSelect = { value ->
+                                        onInterfaceSettings(
+                                            interfaceSettings.copy(visualPerformance = LevyraVisualPerformance.from(value))
+                                        )
+                                    }
                                 )
                             }
                             item {
-                                SettingsButton(
-                                    icon = Icons.Rounded.Home,
-                                    title = strings.homeStudioCopy.title,
-                                    subtitle = skinHomeStyleLabel(homeStudioStyle) + " · " + strings.homeStudioCopy.subtitle,
-                                    onClick = onOpenHomeStudio
+                                val craft = strings.visualCraftCopy
+                                SettingsChoiceRow(
+                                    icon = Icons.Rounded.Crop,
+                                    title = craft[VisualCraftText.ArtworkCrop],
+                                    subtitle = craft[VisualCraftText.ArtworkCropSubtitle],
+                                    options = ArtworkCropMode.entries.map { mode ->
+                                        mode.storageId to craft[
+                                            when (mode) {
+                                                ArtworkCropMode.Center -> VisualCraftText.CropCenter
+                                                ArtworkCropMode.Smart -> VisualCraftText.CropSmart
+                                                ArtworkCropMode.SmartNoZoom -> VisualCraftText.CropSmartNoZoom
+                                            }
+                                        ]
+                                    },
+                                    selected = interfaceSettings.artworkCrop.storageId,
+                                    onSelect = { value ->
+                                        onInterfaceSettings(interfaceSettings.copy(artworkCrop = ArtworkCropMode.from(value)))
+                                    }
                                 )
                             }
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.Studios]) }
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.SmartDisplay,
@@ -20571,7 +18984,8 @@ private fun SettingsOverlay(
                                     onClick = onOpenNavigationStudio
                                 )
                             }
-                            if (interfaceSettings.skin.supportsDockMorph && interfaceSettings.skin != LevyraSkin.Default) {
+                            floatingNavSettingsItems(interfaceSettings, strings, onInterfaceSettings)
+                            if (interfaceSettings.skin.supportsDockMorph && interfaceSettings.skin != LevyraSkin.Default && interfaceSettings.skin != LevyraSkin.Mono) {
                                 item { DockScrollEffectSkinRow(interfaceSettings, onInterfaceSettings) }
                             }
                             item {
@@ -20583,60 +18997,7 @@ private fun SettingsOverlay(
                                     onClick = { widgetStudioContext.startActivity(WidgetStudioActivity.intent(widgetStudioContext)) }
                                 )
                             }
-                            skinSettingsItems(interfaceSettings.skin, defaults = {
-                            item {
-                                SettingsChoiceRow(
-                                    icon = Icons.Rounded.TextFields,
-                                    title = strings.appFont,
-                                    subtitle = strings.appFontSubtitle,
-                                    options = LevyraFontPreset.entries.map { preset -> preset.name to preset.displayName },
-                                    selected = interfaceSettings.fontPreset.name,
-                                    onSelect = { value ->
-                                        onInterfaceSettings(
-                                            interfaceSettings.copy(fontPreset = LevyraFontPreset.from(value))
-                                        )
-                                    }
-                                )
-                            }
-                            })
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Bolt,
-                                    title = strings.animations,
-                                    subtitle = strings.animationsSubtitle,
-                                    checked = animationsEnabled,
-                                    onCheckedChange = onAnimations
-                                )
-                            }
-                            item {
-                                SettingsChoiceRow(
-                                    icon = Icons.Rounded.Speed,
-                                    title = strings.visualPerformance,
-                                    subtitle = visualPerformanceSubtitle(interfaceSettings.visualPerformance, strings),
-                                    options = LevyraVisualPerformance.entries.map { mode ->
-                                        mode.name to visualPerformanceLabel(mode, strings)
-                                    },
-                                    selected = interfaceSettings.visualPerformance.name,
-                                    onSelect = { value ->
-                                        onInterfaceSettings(
-                                            interfaceSettings.copy(visualPerformance = LevyraVisualPerformance.from(value))
-                                        )
-                                    }
-                                )
-                            }
-                            skinSettingsItems(interfaceSettings.skin, defaults = {
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.BlurOn,
-                                    title = strings.liquidGlass,
-                                    subtitle = strings.liquidGlassSubtitle,
-                                    checked = interfaceSettings.liquidGlassEnabled,
-                                    onCheckedChange = { value ->
-                                        onInterfaceSettings(interfaceSettings.copy(liquidGlassEnabled = value))
-                                    }
-                                )
-                            }
-                            })
+                            standaloneItem { SettingsSectionLabel(strings.motionArtwork) }
                             item {
                                 SettingsToggle(
                                     icon = Icons.Rounded.AutoAwesome,
@@ -20698,19 +19059,17 @@ private fun SettingsOverlay(
                                     )
                                 }
                             }
-                            skinSettingsItems(interfaceSettings.skin, defaults = {
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Album,
-                                    title = strings.dynamicColor,
-                                    subtitle = strings.dynamicColorSubtitle,
-                                    checked = dynamicColor,
-                                    onCheckedChange = onDynamicColor
-                                )
-                            }
-                            })
                         }
                         "home" -> {
+                            item {
+                                SettingsUserNameField(
+                                    name = userName,
+                                    title = strings.nameQuestion,
+                                    placeholder = strings.namePlaceholder,
+                                    clearLabel = strings.clear,
+                                    onNameChange = onUserName
+                                )
+                            }
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.Dashboard,
@@ -20784,17 +19143,6 @@ private fun SettingsOverlay(
                                     onCheckedChange = { onInterfaceSettings(interfaceSettings.copy(showTrendingArtists = it)) }
                                 )
                             }
-                            skinSettingsItems(interfaceSettings.skin, defaults = {
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.DarkMode,
-                                    title = strings.pureBlack,
-                                    subtitle = strings.pureBlackSubtitle,
-                                    checked = interfaceSettings.pureBlack,
-                                    onCheckedChange = { onInterfaceSettings(interfaceSettings.copy(pureBlack = it)) }
-                                )
-                            }
-                            })
                             item {
                                 SettingsToggle(
                                     icon = Icons.Rounded.LocalFireDepartment,
@@ -20804,51 +19152,15 @@ private fun SettingsOverlay(
                                     onCheckedChange = { onInterfaceSettings(interfaceSettings.copy(showCharts = it)) }
                                 )
                             }
+                            standaloneItem {
+                                FreshDiscoverySettingsCard(
+                                    settings = automationSettings.freshDiscovery,
+                                    onSettings = { value -> onAutomationSettings(automationSettings.copy(freshDiscovery = value)) }
+                                )
+                            }
                         }
                         "player" -> {
                             standaloneItem { SettingsSectionLabel(strings.mobilePlayerSection) }
-                            item {
-                                SettingsChoiceRow(
-                                    icon = Icons.Rounded.HighQuality,
-                                    title = strings.videoQuality,
-                                    subtitle = if (videoQualityTarget == VideoQualityTarget.AUTO) {
-                                        strings.videoQualityAutoSubtitle
-                                    } else {
-                                        strings.videoQualitySubtitle
-                                    },
-                                    options = VideoQualityTarget.entries.map { target ->
-                                        target.storageValue to if (target == VideoQualityTarget.AUTO) {
-                                            strings.videoQualityAuto
-                                        } else {
-                                            target.storageValue
-                                        }
-                                    },
-                                    selected = videoQualityTarget.storageValue,
-                                    onSelect = { value -> onVideoQualityTarget(VideoQualityTarget.fromStorage(value)) }
-                                )
-                            }
-                            item {
-                                SettingsChoiceRow(
-                                    icon = Icons.Rounded.MusicVideo,
-                                    title = strings.musicVideoPreference,
-                                    subtitle = strings.musicVideoPreferenceSubtitle,
-                                    options = MusicVideoPlaybackPreference.entries.map { preference ->
-                                        preference.storageValue to when (preference) {
-                                            MusicVideoPlaybackPreference.Automatic -> strings.musicVideoAutomatic
-                                            MusicVideoPlaybackPreference.PreferAudio -> strings.musicVideoPreferAudio
-                                            MusicVideoPlaybackPreference.PreferVideo -> strings.musicVideoPreferVideo
-                                            MusicVideoPlaybackPreference.RememberLast -> strings.musicVideoRememberLast
-                                        }
-                                    },
-                                    selected = interfaceSettings.musicVideoPreference.storageValue,
-                                    onSelect = { value ->
-                                        onInterfaceSettings(
-                                            interfaceSettings.copy(musicVideoPreference = MusicVideoPlaybackPreference.fromStorage(value))
-                                        )
-                                    }
-                                )
-                            }
-                            immersiveModeSettingsItems(interfaceSettings, strings, onInterfaceSettings)
                             skinSettingsItems(interfaceSettings.skin, defaults = {
                             item {
                                 SettingsChoiceRow(
@@ -20857,13 +19169,14 @@ private fun SettingsOverlay(
                                     subtitle = strings.playerVisualModeSubtitle,
                                     options = listOf(
                                         PlayerVisualMode.Artwork.name to strings.playerVisualModeArtwork,
-                                        PlayerVisualMode.CanvasCard.name to strings.playerVisualModeCanvasCard,
+                                        PlayerVisualMode.Cinema.name to strings.playerVisualModeCinema,
                                         PlayerVisualMode.CanvasImmersive.name to strings.playerVisualModeCanvasImmersive,
                                         PlayerVisualMode.Expressive.name to strings.playerDeckExpressive,
                                         PlayerVisualMode.Pulse.name to strings.playerDeckPulse,
-                                        PlayerVisualMode.Halo.name to strings.playerDeckHalo,
+                                        PlayerVisualMode.Stack.name to strings.playerDeckStack,
                                         PlayerVisualMode.Folio.name to strings.playerDeckFolio,
-                                        PlayerVisualMode.Flow.name to strings.playerDeckFlow
+                                        PlayerVisualMode.Flow.name to strings.playerDeckFlow,
+                                        PlayerVisualMode.Ember.name to strings.playerDeckEmber
                                     ),
                                     selected = interfaceSettings.playerVisualMode.name,
                                     onSelect = { value ->
@@ -20930,6 +19243,21 @@ private fun SettingsOverlay(
                                     }
                                 }
                             })
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.StayCurrentPortrait,
+                                    title = strings.keepScreenOn,
+                                    subtitle = strings.keepScreenOnSubtitle,
+                                    checked = interfaceSettings.keepScreenOnWhilePlaying,
+                                    onCheckedChange = { value ->
+                                        onInterfaceSettings(
+                                            interfaceSettings.copy(keepScreenOnWhilePlaying = value)
+                                        )
+                                    }
+                                )
+                            }
+                            immersiveModeSettingsItems(interfaceSettings, strings, onInterfaceSettings)
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.Gestures]) }
                             item {
                                 SettingsToggle(
                                     icon = Icons.Rounded.Vibration,
@@ -21042,7 +19370,88 @@ private fun SettingsOverlay(
                                     )
                                 }
                             }
-                            standaloneItem { SettingsSectionLabel(strings.ambientSettingsTitle) }
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.Video]) }
+                            item {
+                                SettingsChoiceRow(
+                                    icon = Icons.Rounded.HighQuality,
+                                    title = strings.videoQuality,
+                                    subtitle = if (videoQualityTarget == VideoQualityTarget.AUTO) {
+                                        strings.videoQualityAutoSubtitle
+                                    } else {
+                                        strings.videoQualitySubtitle
+                                    },
+                                    options = VideoQualityTarget.entries.map { target ->
+                                        target.storageValue to if (target == VideoQualityTarget.AUTO) {
+                                            strings.videoQualityAuto
+                                        } else {
+                                            target.storageValue
+                                        }
+                                    },
+                                    selected = videoQualityTarget.storageValue,
+                                    onSelect = { value -> onVideoQualityTarget(VideoQualityTarget.fromStorage(value)) }
+                                )
+                            }
+                            item {
+                                SettingsChoiceRow(
+                                    icon = Icons.Rounded.MusicVideo,
+                                    title = strings.musicVideoPreference,
+                                    subtitle = strings.musicVideoPreferenceSubtitle,
+                                    options = MusicVideoPlaybackPreference.entries.map { preference ->
+                                        preference.storageValue to when (preference) {
+                                            MusicVideoPlaybackPreference.Automatic -> strings.musicVideoAutomatic
+                                            MusicVideoPlaybackPreference.PreferAudio -> strings.musicVideoPreferAudio
+                                            MusicVideoPlaybackPreference.PreferVideo -> strings.musicVideoPreferVideo
+                                            MusicVideoPlaybackPreference.RememberLast -> strings.musicVideoRememberLast
+                                        }
+                                    },
+                                    selected = interfaceSettings.musicVideoPreference.storageValue,
+                                    onSelect = { value ->
+                                        onInterfaceSettings(
+                                            interfaceSettings.copy(musicVideoPreference = MusicVideoPlaybackPreference.fromStorage(value))
+                                        )
+                                    }
+                                )
+                            }
+                            item {
+                                SettingsToggle(
+                                    icon = Icons.Rounded.Subtitles,
+                                    title = strings.enhanceVideoMetadata,
+                                    subtitle = strings.enhanceVideoMetadataSubtitle,
+                                    checked = interfaceSettings.enhanceVideoMetadata,
+                                    onCheckedChange = { value ->
+                                        onInterfaceSettings(
+                                            interfaceSettings.copy(enhanceVideoMetadata = value)
+                                        )
+                                    }
+                                )
+                            }
+                            standaloneItem { SettingsSectionLabel(strings.more) }
+                            item {
+                                SettingsButton(
+                                    icon = Icons.Rounded.Nightlight,
+                                    title = categoryTitle(strings.ambientSettingsTitle),
+                                    subtitle = strings.ambientModeSubtitle,
+                                    onClick = { activeCategory = "ambient" }
+                                )
+                            }
+                            item {
+                                SettingsButton(
+                                    icon = Icons.Rounded.Insights,
+                                    title = categoryTitle(strings.lyricsAnalysisSection),
+                                    subtitle = strings.lyricsAnalysisCompact,
+                                    onClick = { activeCategory = "lyrics" }
+                                )
+                            }
+                            item {
+                                SettingsButton(
+                                    icon = Icons.Rounded.Groups,
+                                    title = categoryTitle(strings.jamTitle),
+                                    subtitle = strings.jamSubtitle,
+                                    onClick = onOpenJam
+                                )
+                            }
+                        }
+                        "ambient" -> {
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.Nightlight,
@@ -21053,7 +19462,7 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsChoiceRow(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.Dashboard,
                                     title = strings.ambientLayout,
                                     subtitle = strings.ambientLayoutSubtitle,
                                     options = listOf(
@@ -21072,7 +19481,7 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.Schedule,
                                     title = strings.ambientShowClock,
                                     subtitle = strings.ambientShowClockSubtitle,
                                     checked = ambientSettings.showClock,
@@ -21081,7 +19490,7 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.Title,
                                     title = strings.ambientShowTitle,
                                     subtitle = strings.ambientShowTitleSubtitle,
                                     checked = ambientSettings.showTitle,
@@ -21090,7 +19499,7 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.LinearScale,
                                     title = strings.ambientShowProgress,
                                     subtitle = strings.ambientShowProgressSubtitle,
                                     checked = ambientSettings.showProgress,
@@ -21099,7 +19508,7 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.Contrast,
                                     title = strings.ambientAmoledBlack,
                                     subtitle = strings.ambientAmoledBlackSubtitle,
                                     checked = ambientSettings.amoledBlack,
@@ -21108,9 +19517,9 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsChoiceRow(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.BrightnessMedium,
                                     title = strings.ambientBrightness,
-                                    subtitle = strings.ambientModeSubtitle,
+                                    subtitle = "",
                                     options = listOf(
                                         "0.10" to "10%",
                                         "0.25" to "25%",
@@ -21126,27 +19535,27 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.BrightnessAuto,
                                     title = strings.ambientAutoDim,
-                                    subtitle = strings.ambientModeSubtitle,
+                                    subtitle = "",
                                     checked = ambientSettings.autoDim,
                                     onCheckedChange = { onAmbientSettings(ambientSettings.copy(autoDim = it)) }
                                 )
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.Grain,
                                     title = strings.ambientPixelShift,
-                                    subtitle = strings.ambientModeSubtitle,
+                                    subtitle = "",
                                     checked = ambientSettings.pixelShift,
                                     onCheckedChange = { onAmbientSettings(ambientSettings.copy(pixelShift = it)) }
                                 )
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.Nightlight,
+                                    icon = Icons.Rounded.Sensors,
                                     title = strings.ambientProximityBlackout,
-                                    subtitle = strings.ambientModeSubtitle,
+                                    subtitle = "",
                                     checked = ambientSettings.proximityBlackout,
                                     onCheckedChange = { onAmbientSettings(ambientSettings.copy(proximityBlackout = it)) }
                                 )
@@ -21155,7 +19564,7 @@ private fun SettingsOverlay(
                                 SettingsToggle(
                                     icon = Icons.Rounded.Subtitles,
                                     title = strings.ambientShowLyrics,
-                                    subtitle = strings.ambientModeSubtitle,
+                                    subtitle = "",
                                     checked = ambientSettings.showLyrics,
                                     onCheckedChange = { onAmbientSettings(ambientSettings.copy(showLyrics = it)) }
                                 )
@@ -21164,17 +19573,73 @@ private fun SettingsOverlay(
                                 SettingsToggle(
                                     icon = Icons.Rounded.AutoAwesome,
                                     title = strings.ambientShowCanvas,
-                                    subtitle = strings.ambientModeSubtitle,
+                                    subtitle = "",
                                     checked = ambientSettings.showCanvas,
                                     onCheckedChange = { onAmbientSettings(ambientSettings.copy(showCanvas = it)) }
                                 )
                             }
+                        }
+                        "content" -> {
                             standaloneItem {
-                                FreshDiscoverySettingsCard(
-                                    settings = automationSettings.freshDiscovery,
-                                    onSettings = { value -> onAutomationSettings(automationSettings.copy(freshDiscovery = value)) }
+                                val musicRegionCopy = com.luc4n3x.levyra.ui.i18n.musicRegionCopy(strings.code)
+                                var musicRegionSheetOpen by rememberSaveable { mutableStateOf(false) }
+                                com.luc4n3x.levyra.ui.regional.RegionalPreferencesCard(
+                                    languageCode = strings.code,
+                                    appLanguageValue = LevyraLanguageCatalog.displayName(currentLanguageCode),
+                                    contentCountryValue = ChartsCatalog.supportedRegion(musicRegionId)
+                                        ?.let { region -> "${region.emoji} ${ChartMarketDirectory.displayName(region, currentLanguageCode)}" }
+                                        ?: musicRegionCopy.automatic,
+                                    preferredAudioLanguage = preferredAudioLanguage,
+                                    selectedAppLanguage = currentLanguageCode,
+                                    onAppLanguage = onLanguage,
+                                    onContentCountryClick = { musicRegionSheetOpen = true },
+                                    onPreferredAudioLanguage = onPreferredAudioLanguage,
+                                    section = com.luc4n3x.levyra.ui.regional.RegionalPreferencesSection.Content
+                                )
+                                if (musicRegionSheetOpen) {
+                                    ChartMarketSheet(
+                                        regions = ChartsCatalog.regions,
+                                        selectedId = musicRegionId,
+                                        languageCode = currentLanguageCode,
+                                        onSelect = onMusicRegion,
+                                        onDismiss = { musicRegionSheetOpen = false },
+                                        title = com.luc4n3x.levyra.ui.i18n.LevyraRegionalStrings.forCode(strings.code).contentCountryTitle,
+                                        automaticLabel = musicRegionCopy.automatic
+                                    )
+                                }
+                            }
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.ProfileAndTaste]) }
+                            item {
+                                SettingsButton(
+                                    icon = Icons.Rounded.Settings,
+                                    title = strings.redoQuestionnaire,
+                                    subtitle = strings.redoQuestionnaireSubtitle,
+                                    onClick = onRedoQuestionnaire
                                 )
                             }
+                            item {
+                                SettingsButton(
+                                    icon = Icons.Rounded.Person,
+                                    title = strings.profilePhoto,
+                                    subtitle = if (profilePhotoSet) {
+                                        strings.profilePhotoChangeSubtitle
+                                    } else {
+                                        strings.profilePhotoAddSubtitle
+                                    },
+                                    onClick = onPickProfilePhoto
+                                )
+                            }
+                            if (profilePhotoSet) {
+                                item {
+                                    SettingsButton(
+                                        icon = Icons.Rounded.Delete,
+                                        title = strings.profilePhotoRemove,
+                                        subtitle = strings.profilePhoto,
+                                        onClick = onRemoveProfilePhoto
+                                    )
+                                }
+                            }
+                            aiMusicFilterSettingsItems(aiMusicFilterCopy(strings.code), contentFilterState, aiMusicFilterActions)
                             standaloneItem { SettingsSectionLabel(strings.excludedArtists) }
                             if (excludedArtists.isEmpty()) {
                                 item {
@@ -21185,7 +19650,7 @@ private fun SettingsOverlay(
                                     )
                                 }
                             } else {
-                                items(excludedArtists, key = { "excluded-${it.key}" }) { artist ->
+                                items(excludedArtists, key = { "excluded-${it.key}" }, contentType = { "LevyraApp-excludedArtists" }) { artist ->
                                     SettingsButton(
                                         icon = Icons.Rounded.Recommend,
                                         title = artist.name,
@@ -21193,87 +19658,6 @@ private fun SettingsOverlay(
                                         onClick = { onIncludeArtist(artist) }
                                     )
                                 }
-                            }
-                            standaloneItem { SettingsSectionLabel(strings.playback) }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.SkipNext,
-                                    title = strings.sponsorBlock,
-                                    subtitle = strings.sponsorBlockSubtitle,
-                                    checked = sponsorBlock,
-                                    onCheckedChange = onSponsorBlock
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Subtitles,
-                                    title = strings.enhanceVideoMetadata,
-                                    subtitle = strings.enhanceVideoMetadataSubtitle,
-                                    checked = interfaceSettings.enhanceVideoMetadata,
-                                    onCheckedChange = { value ->
-                                        onInterfaceSettings(
-                                            interfaceSettings.copy(enhanceVideoMetadata = value)
-                                        )
-                                    }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Bedtime,
-                                    title = strings.skipSilence,
-                                    subtitle = strings.skipSilenceSubtitle,
-                                    checked = skipSilence,
-                                    onCheckedChange = onSkipSilence
-                                )
-                            }
-                            standaloneItem { SettingsSectionLabel(automationCopy.automation) }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Bluetooth,
-                                    title = automationCopy.bluetoothResume,
-                                    subtitle = automationCopy.bluetoothResumeSubtitle,
-                                    checked = automationSettings.resumeOnBluetoothReconnect,
-                                    onCheckedChange = { value ->
-                                        onAutomationSettings(
-                                            automationSettings.copy(resumeOnBluetoothReconnect = value)
-                                        )
-                                    }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.AutoMirrored.Rounded.VolumeOff,
-                                    title = automationCopy.pauseOnMute,
-                                    subtitle = automationCopy.pauseOnMuteSubtitle,
-                                    checked = automationSettings.pauseOnMute,
-                                    onCheckedChange = { value ->
-                                        onAutomationSettings(automationSettings.copy(pauseOnMute = value))
-                                    }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.OfflinePin,
-                                    title = automationCopy.autoDownloadFavorites,
-                                    subtitle = automationCopy.autoDownloadFavoritesSubtitle,
-                                    checked = automationSettings.autoDownloadFavorites,
-                                    onCheckedChange = { value ->
-                                        onAutomationSettings(automationSettings.copy(autoDownloadFavorites = value))
-                                    }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.SkipNext,
-                                    title = automationCopy.skipUnrecoverable,
-                                    subtitle = automationCopy.skipUnrecoverableSubtitle,
-                                    checked = automationSettings.skipUnrecoverableErrors,
-                                    onCheckedChange = { value ->
-                                        onAutomationSettings(
-                                            automationSettings.copy(skipUnrecoverableErrors = value)
-                                        )
-                                    }
-                                )
                             }
                         }
                         "downloads" -> {
@@ -21284,31 +19668,17 @@ private fun SettingsOverlay(
                                     onRefresh = onRefreshSmartOffline
                                 )
                             }
-                            item {
-                                val prefetchCopy = advancedPrefetchCopy(strings.code)
-                                SettingsChoiceRow(
-                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                    title = prefetchCopy.title,
-                                    subtitle = prefetchCopy.description,
-                                    options = ADVANCED_QUEUE_PREFETCH_OPTIONS.map { tracks ->
-                                        tracks.toString() to if (tracks == ADVANCED_QUEUE_PREFETCH_OFF) prefetchCopy.off else prefetchCopy.tracks(tracks)
-                                    },
-                                    selected = advancedQueuePrefetchTracks.toString(),
-                                    onSelect = { value -> value.toIntOrNull()?.let(onAdvancedQueuePrefetch) }
-                                )
-                            }
-                            if (advancedQueuePrefetchTracks > ADVANCED_QUEUE_PREFETCH_OFF) {
+                            if (downloadQueue.isNotEmpty()) {
                                 item {
-                                    val mobileDataCopy = advancedPrefetchMobileDataCopy(strings.code)
-                                    SettingsToggle(
-                                        icon = Icons.Rounded.NetworkCell,
-                                        title = mobileDataCopy.title,
-                                        subtitle = mobileDataCopy.description,
-                                        checked = advancedQueuePrefetchOnMobileData,
-                                        onCheckedChange = onAdvancedQueuePrefetchOnMobileData
+                                    DownloadQueueSettingsCard(
+                                        tasks = downloadQueue,
+                                        onPause = onPauseDownload,
+                                        onResume = onResumeDownload,
+                                        onCancel = onCancelDownload
                                     )
                                 }
                             }
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.QualityAndLocation]) }
                             item {
                                 SettingsChoiceRow(
                                     icon = Icons.Rounded.Speed,
@@ -21324,57 +19694,74 @@ private fun SettingsOverlay(
                                 )
                             }
                             item {
-                                SettingsButton(
+                                SettingsChoiceRow(
                                     icon = Icons.Rounded.Source,
-                                    title = strings.downloadLocation,
-                                    subtitle = when {
-                                        downloadSettings.destinationTreeUri.isBlank() -> strings.downloadLocationDefault
-                                        !selectedDownloadFolderName.isNullOrBlank() -> selectedDownloadFolderName.orEmpty()
-                                        else -> strings.downloadLocationUnavailable
-                                    },
-                                    onClick = onSelectDownloadLocation
+                                    title = strings.downloadDestination,
+                                    subtitle = strings.downloadDestinationSubtitle,
+                                    options = listOf(
+                                        LevyraDownloadDestination.Private.name to strings.downloadDestinationPrivate,
+                                        LevyraDownloadDestination.Public.name to strings.downloadDestinationPublic
+                                    ),
+                                    selected = downloadSettings.destination.name,
+                                    onSelect = { value -> onDownloadSettings(downloadSettings.copy(destination = LevyraDownloadDestination.valueOf(value))) }
                                 )
                             }
-                            if (downloadSettings.destinationTreeUri.isNotBlank()) {
+                            if (downloadSettings.destination == LevyraDownloadDestination.Public) {
                                 item {
                                     SettingsButton(
-                                        icon = Icons.Rounded.History,
-                                        title = strings.downloadLocationReset,
-                                        subtitle = strings.downloadLocationResetSubtitle,
-                                        onClick = onClearDownloadLocation
+                                        icon = Icons.Rounded.Source,
+                                        title = strings.downloadLocation,
+                                        subtitle = when {
+                                            downloadSettings.destinationTreeUri.isBlank() -> strings.downloadLocationDefault
+                                            !selectedDownloadFolderName.isNullOrBlank() -> selectedDownloadFolderName.orEmpty()
+                                            else -> strings.downloadLocationUnavailable
+                                        },
+                                        onClick = onSelectDownloadLocation
+                                    )
+                                }
+                                if (downloadSettings.destinationTreeUri.isNotBlank()) {
+                                    item {
+                                        SettingsButton(
+                                            icon = Icons.Rounded.History,
+                                            title = strings.downloadLocationReset,
+                                            subtitle = strings.downloadLocationResetSubtitle,
+                                            onClick = onClearDownloadLocation
+                                        )
+                                    }
+                                }
+                                item {
+                                    SettingsChoiceRow(
+                                        icon = Icons.Rounded.Album,
+                                        title = strings.downloadFolderOrganization,
+                                        subtitle = strings.downloadFolderOrganizationSubtitle,
+                                        options = listOf(
+                                            LevyraDownloadFolderMode.Flat.name to "Levyra",
+                                            LevyraDownloadFolderMode.Artist.name to strings.downloadFolderArtist,
+                                            LevyraDownloadFolderMode.ArtistAlbum.name to strings.downloadFolderArtistAlbum
+                                        ),
+                                        selected = downloadSettings.folderMode.name,
+                                        onSelect = { value -> onDownloadSettings(downloadSettings.copy(folderMode = LevyraDownloadFolderMode.valueOf(value))) }
                                     )
                                 }
                             }
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.WhenToDownload]) }
                             item {
-                                SettingsChoiceRow(
-                                    icon = Icons.Rounded.Album,
-                                    title = strings.downloadFolderOrganization,
-                                    subtitle = strings.downloadFolderOrganizationSubtitle,
-                                    options = listOf(
-                                        LevyraDownloadFolderMode.Flat.name to "Levyra",
-                                        LevyraDownloadFolderMode.Artist.name to strings.downloadFolderArtist,
-                                        LevyraDownloadFolderMode.ArtistAlbum.name to strings.downloadFolderArtistAlbum
-                                    ),
-                                    selected = downloadSettings.folderMode.name,
-                                    onSelect = { value -> onDownloadSettings(downloadSettings.copy(folderMode = LevyraDownloadFolderMode.valueOf(value))) }
+                                AdvancedPrefetchChoiceSetting(
+                                    tracks = advancedQueuePrefetchTracks,
+                                    onSelect = onAdvancedQueuePrefetch
                                 )
                             }
-                            item {
-                                SettingsChoiceRow(
-                                    icon = Icons.Rounded.Speed,
-                                    title = strings.downloadSpeedLimit,
-                                    subtitle = strings.downloadSpeedLimitSubtitle,
-                                    options = listOf(
-                                        "0" to strings.downloadSpeedUnlimited,
-                                        "512" to "512 Kbps",
-                                        "1024" to "1 Mbps",
-                                        "2048" to "2 Mbps",
-                                        "4096" to "4 Mbps",
-                                        "8192" to "8 Mbps"
-                                    ),
-                                    selected = downloadSettings.maxRateKbps.toString(),
-                                    onSelect = { value -> onDownloadSettings(downloadSettings.copy(maxRateKbps = value.toInt())) }
-                                )
+                            if (advancedQueuePrefetchTracks > ADVANCED_QUEUE_PREFETCH_OFF) {
+                                item {
+                                    val mobileDataCopy = advancedPrefetchMobileDataCopy(strings.code)
+                                    SettingsToggle(
+                                        icon = Icons.Rounded.NetworkCell,
+                                        title = mobileDataCopy.title,
+                                        subtitle = mobileDataCopy.description,
+                                        checked = advancedQueuePrefetchOnMobileData,
+                                        onCheckedChange = onAdvancedQueuePrefetchOnMobileData
+                                    )
+                                }
                             }
                             item {
                                 SettingsToggle(
@@ -21396,69 +19783,95 @@ private fun SettingsOverlay(
                             }
                             item {
                                 SettingsToggle(
-                                    icon = Icons.Rounded.History,
-                                    title = strings.automaticResume,
-                                    subtitle = strings.partialDownloadResume,
-                                    checked = downloadSettings.resumable,
-                                    onCheckedChange = { onDownloadSettings(downloadSettings.copy(resumable = it)) }
+                                    icon = Icons.Rounded.OfflinePin,
+                                    title = automationCopy.autoDownloadFavorites,
+                                    subtitle = automationCopy.autoDownloadFavoritesSubtitle,
+                                    checked = automationSettings.autoDownloadFavorites,
+                                    onCheckedChange = { value ->
+                                        onAutomationSettings(automationSettings.copy(autoDownloadFavorites = value))
+                                    }
                                 )
                             }
-                            item {
-                                SettingsChoiceRow(
-                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                    title = strings.simultaneousDownloads,
-                                    subtitle = strings.simultaneousDownloadsSubtitle,
-                                    options = listOf("1" to "1", "2" to "2", "3" to "3", "4" to "4"),
-                                    selected = downloadSettings.maxConcurrentDownloads.toString(),
-                                    onSelect = { value -> onDownloadSettings(downloadSettings.copy(maxConcurrentDownloads = value.toInt())) }
+                            settingsDisclosureSection(
+                                title = strings.settingsHubCopy[SettingsHubText.Advanced],
+                                summary = "${strings.downloadSpeedLimit} · ${strings.simultaneousDownloads} · ${strings.downloadVerifyFile}",
+                                expanded = downloadsAdvancedOpen,
+                                onToggle = { downloadsAdvancedOpen = !downloadsAdvancedOpen },
+                                rows = listOf<@Composable () -> Unit>(
+                                    {
+                                        SettingsChoiceRow(
+                                            icon = Icons.Rounded.Speed,
+                                            title = strings.downloadSpeedLimit,
+                                            subtitle = strings.downloadSpeedLimitSubtitle,
+                                            options = listOf(
+                                                "0" to strings.downloadSpeedUnlimited,
+                                                "512" to "512 Kbps",
+                                                "1024" to "1 Mbps",
+                                                "2048" to "2 Mbps",
+                                                "4096" to "4 Mbps",
+                                                "8192" to "8 Mbps"
+                                            ),
+                                            selected = downloadSettings.maxRateKbps.toString(),
+                                            onSelect = { value -> onDownloadSettings(downloadSettings.copy(maxRateKbps = value.toInt())) }
+                                        )
+                                    },
+                                    {
+                                        SettingsChoiceRow(
+                                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                            title = strings.simultaneousDownloads,
+                                            subtitle = strings.simultaneousDownloadsSubtitle,
+                                            options = listOf("1" to "1", "2" to "2", "3" to "3", "4" to "4"),
+                                            selected = downloadSettings.maxConcurrentDownloads.toString(),
+                                            onSelect = { value -> onDownloadSettings(downloadSettings.copy(maxConcurrentDownloads = value.toInt())) }
+                                        )
+                                    },
+                                    {
+                                        SettingsToggle(
+                                            icon = Icons.Rounded.History,
+                                            title = strings.automaticResume,
+                                            subtitle = strings.partialDownloadResume,
+                                            checked = downloadSettings.resumable,
+                                            onCheckedChange = { onDownloadSettings(downloadSettings.copy(resumable = it)) }
+                                        )
+                                    },
+                                    {
+                                        SettingsToggle(
+                                            icon = Icons.Rounded.Album,
+                                            title = strings.downloadEmbedMetadata,
+                                            subtitle = strings.downloadEmbedMetadataSubtitle,
+                                            checked = downloadSettings.embedMetadata,
+                                            onCheckedChange = { onDownloadSettings(downloadSettings.copy(embedMetadata = it)) }
+                                        )
+                                    },
+                                    {
+                                        SettingsToggle(
+                                            icon = Icons.Rounded.Palette,
+                                            title = strings.downloadEmbedArtwork,
+                                            subtitle = strings.downloadEmbedArtworkSubtitle,
+                                            checked = downloadSettings.embedArtwork,
+                                            onCheckedChange = { onDownloadSettings(downloadSettings.copy(embedArtwork = it)) }
+                                        )
+                                    },
+                                    {
+                                        SettingsToggle(
+                                            icon = Icons.Rounded.Verified,
+                                            title = strings.downloadVerifyFile,
+                                            subtitle = strings.downloadVerifyFileSubtitle,
+                                            checked = downloadSettings.verifyFile,
+                                            onCheckedChange = { onDownloadSettings(downloadSettings.copy(verifyFile = it)) }
+                                        )
+                                    },
+                                    {
+                                        SettingsToggle(
+                                            icon = Icons.Rounded.DownloadDone,
+                                            title = strings.downloadSkipDuplicates,
+                                            subtitle = strings.downloadSkipDuplicatesSubtitle,
+                                            checked = downloadSettings.skipExisting,
+                                            onCheckedChange = { onDownloadSettings(downloadSettings.copy(skipExisting = it)) }
+                                        )
+                                    }
                                 )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Album,
-                                    title = strings.downloadEmbedMetadata,
-                                    subtitle = strings.downloadEmbedMetadataSubtitle,
-                                    checked = downloadSettings.embedMetadata,
-                                    onCheckedChange = { onDownloadSettings(downloadSettings.copy(embedMetadata = it)) }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Palette,
-                                    title = strings.downloadEmbedArtwork,
-                                    subtitle = strings.downloadEmbedArtworkSubtitle,
-                                    checked = downloadSettings.embedArtwork,
-                                    onCheckedChange = { onDownloadSettings(downloadSettings.copy(embedArtwork = it)) }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.Verified,
-                                    title = strings.downloadVerifyFile,
-                                    subtitle = strings.downloadVerifyFileSubtitle,
-                                    checked = downloadSettings.verifyFile,
-                                    onCheckedChange = { onDownloadSettings(downloadSettings.copy(verifyFile = it)) }
-                                )
-                            }
-                            item {
-                                SettingsToggle(
-                                    icon = Icons.Rounded.DownloadDone,
-                                    title = strings.downloadSkipDuplicates,
-                                    subtitle = strings.downloadSkipDuplicatesSubtitle,
-                                    checked = downloadSettings.skipExisting,
-                                    onCheckedChange = { onDownloadSettings(downloadSettings.copy(skipExisting = it)) }
-                                )
-                            }
-                            if (downloadQueue.isNotEmpty()) {
-                                item {
-                                    DownloadQueueSettingsCard(
-                                        tasks = downloadQueue,
-                                        onPause = onPauseDownload,
-                                        onResume = onResumeDownload,
-                                        onCancel = onCancelDownload
-                                    )
-                                }
-                            }
+                            )
                         }
                         "lyrics" -> {
                             item {
@@ -21502,6 +19915,7 @@ private fun SettingsOverlay(
                                     }
                                 )
                             }
+                            standaloneItem { SettingsSectionLabel(strings.automaticBackup) }
                             item {
                                 SettingsToggle(
                                     icon = Icons.Rounded.History,
@@ -21581,6 +19995,7 @@ private fun SettingsOverlay(
                                     onCheckedChange = { onBackupSettings(backupSettings.copy(preUpdate = it)) }
                                 )
                             }
+                            standaloneItem { SettingsSectionLabel(strings.settingsHubCopy[SettingsHubText.ManualBackup]) }
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.Download,
@@ -21614,9 +20029,31 @@ private fun SettingsOverlay(
                                     onClick = onManageBackups
                                 )
                             }
+                            vaultSyncFileItems(strings, vaultSyncFile, vaultStatus, onVaultSyncFileAction)
                         }
                         "system" -> {
+                            standaloneItem {
+                                com.luc4n3x.levyra.ui.regional.RegionalPreferencesCard(
+                                    languageCode = strings.code,
+                                    appLanguageValue = LevyraLanguageCatalog.displayName(currentLanguageCode),
+                                    contentCountryValue = "",
+                                    preferredAudioLanguage = preferredAudioLanguage,
+                                    selectedAppLanguage = currentLanguageCode,
+                                    onAppLanguage = onLanguage,
+                                    onContentCountryClick = {},
+                                    onPreferredAudioLanguage = onPreferredAudioLanguage,
+                                    section = com.luc4n3x.levyra.ui.regional.RegionalPreferencesSection.App
+                                )
+                            }
                             standaloneItem { SettingsSectionLabel(strings.playbackResilienceSection) }
+                            item {
+                                SettingsButton(
+                                    icon = Icons.Rounded.Public,
+                                    title = categoryTitle(strings.networkTitle),
+                                    subtitle = strings.networkSubtitle,
+                                    onClick = { activeCategory = "network" }
+                                )
+                            }
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.Bolt,
@@ -21637,6 +20074,10 @@ private fun SettingsOverlay(
                                     }
                                 )
                             }
+                            item { com.luc4n3x.levyra.ui.settings.LocalModeSettingsPanel() }
+                            item { PreferLocalAudioSettingsPanel() }
+                            item { com.luc4n3x.levyra.ui.settings.LiveRadioSongArtworkSettingsPanel() }
+                            item { DeviceIntegrationSettingsPanel() }
                             item {
                                 SettingsButton(
                                     icon = Icons.Rounded.Bolt,
@@ -21653,48 +20094,7 @@ private fun SettingsOverlay(
                                     onClick = onShareDiagnostics
                                 )
                             }
-                            standaloneItem { SettingsSectionLabel(strings.preferences) }
-                            item {
-                                SettingsButton(
-                                    icon = Icons.Rounded.Settings,
-                                    title = strings.redoQuestionnaire,
-                                    subtitle = strings.redoQuestionnaireSubtitle,
-                                    onClick = onRedoQuestionnaire
-                                )
-                            }
-                            item {
-                                SettingsButton(
-                                    icon = Icons.Rounded.Person,
-                                    title = strings.profilePhoto,
-                                    subtitle = if (profilePhotoSet) {
-                                        strings.profilePhotoChangeSubtitle
-                                    } else {
-                                        strings.profilePhotoAddSubtitle
-                                    },
-                                    onClick = onPickProfilePhoto
-                                )
-                            }
-                            if (profilePhotoSet) {
-                                item {
-                                    SettingsButton(
-                                        icon = Icons.Rounded.Delete,
-                                        title = strings.profilePhotoRemove,
-                                        subtitle = strings.profilePhoto,
-                                        onClick = onRemoveProfilePhoto
-                                    )
-                                }
-                            }
-                            item {
-                                SettingsButton(
-                                    icon = Icons.Rounded.Settings,
-                                    title = strings.language,
-                                    subtitle = "${strings.languageSubtitle}: ${LevyraLanguageCatalog.displayName(currentLanguageCode)}",
-                                    onClick = { languageExpanded = !languageExpanded }
-                                )
-                            }
-                            if (languageExpanded) {
-                                standaloneItem { LanguageSelector(selectedCode = currentLanguageCode, onSelect = onLanguage, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)) }
-                            }
+                            item { com.luc4n3x.levyra.diagnostics.CrashReportsSettingsEntry() }
                         }
                         "app" -> {
                             if (BuildConfig.UPSTREAM_UPDATES_ENABLED) {
@@ -21714,8 +20114,13 @@ private fun SettingsOverlay(
             }
             }
         }
+        if (settingsFrost) {
+            com.luc4n3x.levyra.ui.components.LevyraScrolledTopBar(settingsGlass, settingsListStates.getOrPut(activeCategory) { LazyListState() })
+        }
     }
 }
+
+private const val SettingsSearchFieldIndex = 1
 
 @Composable
 private fun SettingsSearchResultRow(title: String, description: String, category: String, onClick: () -> Unit) {
@@ -21745,60 +20150,20 @@ private fun SettingsSearchResultRow(title: String, description: String, category
 
 @Composable
 private fun IntegrationSettingsPanel(
-    lastFmConfigured: Boolean, lastFmAuthorizationPending: Boolean,
+    lastFmAccount: String?, lastFmAuthorizationPending: Boolean,
     listenBrainzConfigured: Boolean, audDConfigured: Boolean,
     onBeginLastFm: (String, String) -> Unit, onCompleteLastFm: () -> Unit, onClearLastFm: () -> Unit,
     onSaveListenBrainz: (String) -> Unit, onClearListenBrainz: () -> Unit,
-    onSaveAudD: (String) -> Unit, onClearAudD: () -> Unit
+    onSaveAudD: (String) -> Unit, onClearAudD: () -> Unit,
+    listenBrainzPlaylists: @Composable () -> Unit,
+    lastFmPlaylists: @Composable () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
-    var lastFmKey by remember { mutableStateOf("") }
-    var lastFmSecret by remember { mutableStateOf("") }
     var listenBrainzToken by remember { mutableStateOf("") }
     var audDToken by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Last.fm", color = LevyraText, fontWeight = FontWeight.Black, fontSize = 17.sp)
-        OutlinedTextField(
-            lastFmKey,
-            { lastFmKey = it },
-            label = { Text(strings.apiKeyLabel) },
-            visualTransformation = PasswordVisualTransformation(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = LevyraText,
-                unfocusedTextColor = LevyraText,
-                focusedBorderColor = LevyraCyan,
-                unfocusedBorderColor = LevyraMuted.copy(alpha = 0.4f),
-                cursorColor = LevyraCyan
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            lastFmSecret,
-            { lastFmSecret = it },
-            label = { Text(strings.sharedSecretLabel) },
-            visualTransformation = PasswordVisualTransformation(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = LevyraText,
-                unfocusedTextColor = LevyraText,
-                focusedBorderColor = LevyraCyan,
-                unfocusedBorderColor = LevyraMuted.copy(alpha = 0.4f),
-                cursorColor = LevyraCyan
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-        SettingsButton(Icons.Rounded.Settings, if (lastFmConfigured) strings.delete else strings.save, "Last.fm") {
-            if (lastFmConfigured) {
-                onClearLastFm()
-            } else if (lastFmKey.isNotBlank() && lastFmSecret.isNotBlank()) {
-                onBeginLastFm(lastFmKey, lastFmSecret)
-                lastFmKey = ""
-                lastFmSecret = ""
-            }
-        }
-        if (lastFmAuthorizationPending) {
-            Text(strings.lastFmApprovalHint, color = LevyraMuted, fontSize = 13.sp)
-            SettingsButton(Icons.Rounded.Check, strings.complete, "Last.fm") { onCompleteLastFm() }
-        }
+        com.luc4n3x.levyra.ui.playlistimport.AndroidSpotifyLibraryButton()
+        LastFmIntegrationSection(lastFmAccount, lastFmAuthorizationPending, onBeginLastFm, onCompleteLastFm, onClearLastFm, lastFmPlaylists)
         Text("ListenBrainz", color = LevyraText, fontWeight = FontWeight.Black, fontSize = 17.sp)
         OutlinedTextField(
             listenBrainzToken,
@@ -21822,6 +20187,7 @@ private fun IntegrationSettingsPanel(
                 listenBrainzToken = ""
             }
         }
+        if (listenBrainzConfigured) listenBrainzPlaylists()
         Text("AudD", color = LevyraText, fontWeight = FontWeight.Black, fontSize = 17.sp)
         OutlinedTextField(
             audDToken,
@@ -21845,6 +20211,73 @@ private fun IntegrationSettingsPanel(
                 audDToken = ""
             }
         }
+    }
+}
+
+@Composable
+private fun LastFmIntegrationSection(
+    lastFmAccount: String?,
+    lastFmAuthorizationPending: Boolean,
+    onBeginLastFm: (String, String) -> Unit,
+    onCompleteLastFm: () -> Unit,
+    onClearLastFm: () -> Unit,
+    lastFmPlaylists: @Composable () -> Unit
+) {
+    val strings = LocalLevyraStrings.current
+    var lastFmKey by remember { mutableStateOf("") }
+    var lastFmSecret by remember { mutableStateOf("") }
+    val lastFmConfigured = lastFmAccount != null
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Last.fm", color = LevyraText, fontWeight = FontWeight.Black, fontSize = 17.sp)
+        if (lastFmConfigured) {
+            if (!lastFmAccount.isNullOrBlank()) {
+                Text(lastFmAccount, color = LevyraText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(strings.lastFmConnected, color = LevyraCyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            OutlinedTextField(
+                lastFmKey,
+                { lastFmKey = it },
+                label = { Text(strings.apiKeyLabel) },
+                visualTransformation = PasswordVisualTransformation(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = LevyraText,
+                    unfocusedTextColor = LevyraText,
+                    focusedBorderColor = LevyraCyan,
+                    unfocusedBorderColor = LevyraMuted.copy(alpha = 0.4f),
+                    cursorColor = LevyraCyan
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                lastFmSecret,
+                { lastFmSecret = it },
+                label = { Text(strings.sharedSecretLabel) },
+                visualTransformation = PasswordVisualTransformation(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = LevyraText,
+                    unfocusedTextColor = LevyraText,
+                    focusedBorderColor = LevyraCyan,
+                    unfocusedBorderColor = LevyraMuted.copy(alpha = 0.4f),
+                    cursorColor = LevyraCyan
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        SettingsButton(Icons.Rounded.Settings, if (lastFmConfigured) strings.delete else strings.save, "Last.fm") {
+            if (lastFmConfigured) {
+                onClearLastFm()
+            } else if (lastFmKey.isNotBlank() && lastFmSecret.isNotBlank()) {
+                onBeginLastFm(lastFmKey, lastFmSecret)
+                lastFmKey = ""
+                lastFmSecret = ""
+            }
+        }
+        if (lastFmAuthorizationPending) {
+            Text(strings.lastFmApprovalHint, color = LevyraMuted, fontSize = 13.sp)
+            SettingsButton(Icons.Rounded.Check, strings.complete, "Last.fm") { onCompleteLastFm() }
+        }
+        if (lastFmConfigured) lastFmPlaylists()
     }
 }
 
@@ -21909,6 +20342,10 @@ private fun SettingsHubFooter(onExitApplication: () -> Unit) {
             languageCode = strings.code,
             modifier = Modifier.fillMaxWidth()
         )
+        com.luc4n3x.levyra.ui.support.SupportDonationSettingsCard(
+            languageCode = strings.code,
+            modifier = Modifier.fillMaxWidth()
+        )
         Row(
             modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -21953,7 +20390,20 @@ private data class SettingsCategoryMeta(
     val group: SettingsHubGroup
 )
 
+private val SettingsSubpageParents = mapOf("ambient" to "player", "lyrics" to "player", "network" to "system")
+
+private fun settingsCategoryParent(id: String?): String? = SettingsSubpageParents[id]
+
+
 private enum class SettingsHubGroup { Appearance, Listening, Library, Accounts, System }
+
+private fun settingsGroupSeed(group: SettingsHubGroup): Color = when (group) {
+    SettingsHubGroup.Appearance -> LevyraPastelLavender
+    SettingsHubGroup.Listening -> LevyraPastelRose
+    SettingsHubGroup.Library -> LevyraUtilitySeed
+    SettingsHubGroup.Accounts -> LevyraPastelPeriwinkle
+    SettingsHubGroup.System -> LevyraPastelAmber
+}
 
 private fun settingsHubGroupTitle(group: SettingsHubGroup, strings: LevyraStrings): String = strings.settingsHubCopy[
     when (group) {
@@ -21965,7 +20415,7 @@ private fun settingsHubGroupTitle(group: SettingsHubGroup, strings: LevyraString
     }
 ]
 
-private class SettingsStudioEntry(
+internal class SettingsStudioEntry(
     val id: String,
     val title: String,
     val icon: ImageVector,
@@ -21975,15 +20425,19 @@ private class SettingsStudioEntry(
 )
 
 @Composable
-private fun SettingsHubGroupLabel(text: String) {
+private fun SettingsHubGroupLabel(text: String, accent: Color, modifier: Modifier = Modifier) {
+    if (LevyraIsQobuz) return QobuzSettingsGroupLabel(text)
+    if (LevyraIsAtelier) return AtelierSettingsGroupLabel(text)
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) return MonoSettingsGroupLabel(text)
+    if (LevyraIsDefaultSkin) return DefaultSettingsGroupLabel(text, modifier)
     val locale = LocalConfiguration.current.locales[0]
     Text(
         SkinChrome.label(text, locale),
-        color = if (SkinChrome.labelsUppercase) LevyraCyan else LevyraMuted,
-        fontSize = if (SkinChrome.labelsUppercase) 12.sp else 13.sp,
+        color = if (SkinChrome.labelsUppercase) LevyraCyan else if (SkinChrome.active) LevyraMuted else accent,
+        fontSize = if (SkinChrome.labelsUppercase) 12.sp else if (SkinChrome.active) 13.sp else 14.sp,
         fontWeight = if (SkinChrome.active) FontWeight.Medium else FontWeight.Bold,
         letterSpacing = if (SkinChrome.labelsUppercase) 1.6.sp else 0.4.sp,
-        modifier = Modifier
+        modifier = modifier
             .padding(start = 8.dp, top = 22.dp, bottom = 10.dp)
             .semantics { heading() }
     )
@@ -21991,74 +20445,34 @@ private fun SettingsHubGroupLabel(text: String) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SettingsStudioShelf(title: String, subtitle: String, entries: List<SettingsStudioEntry>) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text(
-            title,
-            color = LevyraText,
-            fontSize = 20.sp,
-            fontWeight = if (SkinChrome.active) FontWeight.Medium else FontWeight.Black,
-            modifier = Modifier
-                .padding(start = 4.dp)
-                .semantics { heading() }
+private fun SettingsCategoryCard(
+    meta: SettingsCategoryMeta,
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    if (LevyraIsQobuz) return QobuzSettingsRow(meta.title, meta.icon, index == count - 1, onClick)
+    if (LevyraIsAtelier) return AtelierSettingsRow(meta.title, meta.summary, meta.icon, index == count - 1, onClick)
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) return MonoSettingsRow(meta.title, meta.summary, meta.icon, index == 0, index == count - 1, onClick)
+    val spacing = Modifier.padding(bottom = if (!LevyraIsDefaultSkin && index < count - 1) 2.dp else 0.dp)
+    if (!SkinChrome.active) {
+        return SettingsHubCategoryRow(
+            title = meta.title,
+            summary = meta.summary,
+            icon = meta.icon,
+            index = index,
+            count = count,
+            accent = settingsGroupSeed(meta.group),
+            modifier = modifier.then(spacing),
+            onClick = onClick
         )
-        Text(
-            subtitle,
-            color = LevyraMuted,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 12.dp)
-        )
-        LazyRow(
-            modifier = Modifier.recentSearchesBleed(SettingsStudioGutter),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = SettingsStudioGutter)
-        ) {
-            items(entries, key = { it.id }) { entry ->
-                Surface(
-                    onClick = entry.onClick,
-                    shape = RoundedCornerShape(if (SkinChrome.active) SkinChrome.outerCorner else 22.dp),
-                    color = if (SkinChrome.active) LevyraAdaptiveCard else entry.accent.copy(alpha = 0.12f),
-                    modifier = Modifier.width(180.dp).heightIn(min = 80.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(if (SkinChrome.active) SkinChrome.iconShape else entry.shape.toShape())
-                                .background(if (SkinChrome.active) SkinChrome.iconBackground else entry.accent),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(entry.icon, null, tint = if (SkinChrome.active) SkinChrome.iconTint else LevyraBlack, modifier = Modifier.size(22.dp))
-                        }
-                        Text(
-                            text = entry.title,
-                            color = LevyraText,
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            softWrap = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
     }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SettingsCategoryCard(meta: SettingsCategoryMeta, index: Int, count: Int, onClick: () -> Unit) {
     SettingsTile(
         onClick = onClick,
         groupIndex = index,
         groupCount = count,
-        modifier = Modifier.padding(bottom = if (index < count - 1) 2.dp else 0.dp)
+        modifier = modifier.then(spacing)
     ) {
         Row(
             modifier = Modifier.padding(start = 14.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
@@ -22069,9 +20483,7 @@ private fun SettingsCategoryCard(meta: SettingsCategoryMeta, index: Int, count: 
             SettingsTileText(
                 title = meta.title,
                 subtitle = meta.summary,
-                modifier = Modifier.weight(1f),
-                maxTitleLines = Int.MAX_VALUE,
-                maxSubtitleLines = Int.MAX_VALUE
+                modifier = Modifier.weight(1f)
             )
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -22085,97 +20497,21 @@ private fun SettingsCategoryCard(meta: SettingsCategoryMeta, index: Int, count: 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SettingsTile(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    checked: Boolean? = null,
-    onCheckedChange: ((Boolean) -> Unit)? = null,
-    enabled: Boolean = true,
-    groupIndex: Int? = null,
-    groupCount: Int? = null,
-    color: Color = if (LevyraIsSpotify || LevyraIsYouTubeMusic) Color.Transparent else if (LevyraIsAppleMusic) AppleMusicDesign.groupedBackground else LevyraAdaptiveCard,
-    content: @Composable () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val slot = LocalSettingsGroupSlot.current
-    val index = groupIndex ?: slot?.index ?: 0
-    val count = groupCount ?: slot?.count ?: 1
-    val first = index == 0
-    val last = index == count - 1
-    val shape = settingsTileShape(interactionSource, first, last)
-    val tileModifier = modifier.fillMaxWidth().then(if (SkinChrome.active) Modifier.padding(vertical = 1.dp) else Modifier)
-    when {
-        checked != null && onCheckedChange != null -> Surface(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
-            shape = shape,
-            color = color,
-            interactionSource = interactionSource,
-            modifier = tileModifier,
-            content = content
-        )
-        onClick != null -> Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = shape,
-            color = color,
-            interactionSource = interactionSource,
-            modifier = tileModifier,
-            content = content
-        )
-        else -> Surface(shape = shape, color = color, modifier = tileModifier, content = content)
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun SettingsTileIcon(icon: ImageVector, accent: Color, shape: Shape = MaterialShapes.Cookie4Sided.toShape()) {
-    Box(
-        modifier = Modifier
-            .size(if (LevyraIsAppleMusic) 30.dp else 44.dp)
-            .clip(if (SkinChrome.active) SkinChrome.iconShape else shape)
-            .background(if (SkinChrome.active) SkinChrome.iconBackground else accent.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, null, tint = if (SkinChrome.active) SkinChrome.iconTint else accent, modifier = Modifier.size(if (LevyraIsAppleMusic) 19.dp else 22.dp))
-    }
-}
-
-@Composable
-internal fun SettingsTileText(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    maxTitleLines: Int = Int.MAX_VALUE,
-    maxSubtitleLines: Int = Int.MAX_VALUE
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(
-            title,
-            color = LevyraText,
-            fontSize = if (LevyraIsAppleMusic) 17.sp else 16.sp,
-            fontWeight = if (LevyraIsAppleMusic) FontWeight.Normal else if (SkinChrome.active) FontWeight.Medium else FontWeight.Bold,
-            maxLines = maxTitleLines,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (subtitle.isNotBlank()) {
-            Text(
-                subtitle,
-                color = LevyraMuted,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = maxSubtitleLines,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
 private fun SettingsDetailHeader(title: String, summary: String, icon: ImageVector, accent: Color, onBack: () -> Unit) {
+    if (LevyraIsAtelier) return AtelierSettingsDetailHeader(title, summary, onBack)
+    if (LevyraIsDefaultSkin) return DefaultSettingsDetailHeader(title, summary, LocalLevyraStrings.current.back, onBack)
+    if (LevyraUtilityStyleActive && !SkinChrome.active) {
+        return LevyraUtilityHeader(
+            title = title,
+            subtitle = summary,
+            icon = icon,
+            onBack = onBack,
+            backDescription = LocalLevyraStrings.current.back,
+            modifier = Modifier.padding(bottom = 18.dp),
+            medallionColor = settingsCategoryTone(accent).container,
+            medallionContentColor = settingsCategoryTone(accent).content
+        )
+    }
     if (SkinChrome.active) {
         Column {
             LevyraBackButton(onClick = onBack, contentDescription = LocalLevyraStrings.current.back)
@@ -22227,11 +20563,14 @@ internal val LocalSettingsAccent = compositionLocalOf<Color?> { null }
 private val SettingsGroupGap = 2.dp
 
 @Immutable
-private data class SettingsGroupSlot(val index: Int, val count: Int)
+internal data class SettingsGroupSlot(val index: Int, val count: Int)
 
-private val LocalSettingsGroupSlot = compositionLocalOf<SettingsGroupSlot?> { null }
+internal val LocalSettingsGroupSlot = compositionLocalOf<SettingsGroupSlot?> { null }
 
-private class SettingsGroupCollector(private val delegate: LazyListScope) : LazyListScope by delegate {
+internal class SettingsGroupCollector(
+    private val delegate: LazyListScope,
+    private val entrance: ((Int) -> Modifier)? = null
+) : LazyListScope by delegate {
     private class Entry(
         val key: Any?,
         val contentType: Any?,
@@ -22261,11 +20600,13 @@ private class SettingsGroupCollector(private val delegate: LazyListScope) : Lazy
     }
 
     fun flush() {
+        val entranceFor = entrance
         var start = 0
         while (start < entries.size) {
             val entry = entries[start]
             if (entry.standalone) {
-                delegate.item(entry.key, entry.contentType, entry.content)
+                val order = start
+                delegate.item(entry.key, entry.contentType) { SettingsEntered(entranceFor?.invoke(order)) { entry.content(this) } }
                 start++
                 continue
             }
@@ -22275,7 +20616,7 @@ private class SettingsGroupCollector(private val delegate: LazyListScope) : Lazy
                 val grouped = entries[position]
                 val slot = SettingsGroupSlot(position - start, end - start)
                 delegate.item(grouped.key, grouped.contentType) {
-                    CompositionLocalProvider(LocalSettingsGroupSlot provides slot) { grouped.content(this) }
+                    SettingsEntered(entranceFor?.invoke(position)) { CompositionLocalProvider(LocalSettingsGroupSlot provides slot) { grouped.content(this) } }
                 }
             }
             start = end
@@ -22283,8 +20624,16 @@ private class SettingsGroupCollector(private val delegate: LazyListScope) : Lazy
     }
 }
 
-private fun LazyListScope.settingsGroupedItems(block: SettingsGroupCollector.() -> Unit) {
-    SettingsGroupCollector(this).apply(block).flush()
+@Composable
+private fun SettingsEntered(modifier: Modifier?, content: @Composable () -> Unit) {
+    if (modifier == null) content() else Box(modifier) { content() }
+}
+
+private fun LazyListScope.settingsGroupedItems(
+    entrance: ((Int) -> Modifier)? = null,
+    block: SettingsGroupCollector.() -> Unit
+) {
+    SettingsGroupCollector(this, entrance).apply(block).flush()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -22484,7 +20833,7 @@ private fun SmartOfflineSettingsCard(
 }
 
 @Composable
-private fun SmartOfflineTextSetting(
+internal fun SmartOfflineTextSetting(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -22544,37 +20893,6 @@ private fun String.smartOfflineEntries(): Set<String> = split(',')
     .toSet()
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun SettingsChoiceRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    options: List<Pair<String, String>>,
-    selected: String,
-    onSelect: (String) -> Unit
-) {
-    SettingsTile {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                SettingsTileIcon(icon = icon, accent = LocalSettingsAccent.current ?: LevyraViolet)
-                SettingsTileText(title = title, subtitle = subtitle, modifier = Modifier.weight(1f))
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                options.forEach { option ->
-                    SettingsChoiceChip(
-                        label = option.second,
-                        active = option.first == selected,
-                        onClick = { onSelect(option.first) }
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun PlayerColorModeSetting(
     settings: LevyraInterfaceSettings,
@@ -22700,6 +21018,7 @@ private fun PlayerColorModePreview(mode: PlayerColorMode, customAccent: Int) {
 
 @Composable
 private fun SettingsChoiceChip(label: String, active: Boolean, onClick: () -> Unit) {
+    if (LevyraIsAtelier) return AtelierSettingsChip(label, active, onClick)
     val corner = levyraExpressiveToggleCorner(active, unchecked = 12.dp, checkedCorner = 22.dp, label = "settingsChoiceCorner")
     val skinned = SkinChrome.active
     val selectedBorder = if (LevyraIsTorque || LevyraIsIvory) LevyraActivePalette.blue else SkinChrome.chipSelectedContent
@@ -22726,7 +21045,7 @@ private fun SettingsChoiceChip(label: String, active: Boolean, onClick: () -> Un
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SettingsInfoCard(icon: ImageVector, title: String, subtitle: String) {
+internal fun SettingsInfoCard(icon: ImageVector, title: String, subtitle: String) {
     SettingsTile(color = if (SkinChrome.active) LevyraPanelSoft else LevyraViolet.copy(alpha = 0.14f)) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             SettingsTileIcon(icon = icon, accent = LevyraViolet, shape = MaterialShapes.Cookie4Sided.toShape())
@@ -22771,12 +21090,16 @@ private fun DownloadQueueSettingsCard(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
+internal fun SettingsSectionLabel(text: String, preserveCase: Boolean = false) {
     val strings = LocalLevyraStrings.current
     val locale = remember(strings.code) { Locale.forLanguageTag(strings.code.replace('_', '-')) }
-    val title = remember(text, locale) {
-        text.trim().lowercase(locale).replaceFirstChar { character ->
-            if (character.isLowerCase()) character.titlecase(locale) else character.toString()
+    val title = remember(text, locale, preserveCase) {
+        if (preserveCase) {
+            text.trim()
+        } else {
+            text.trim().lowercase(locale).replaceFirstChar { character ->
+                if (character.isLowerCase()) character.titlecase(locale) else character.toString()
+            }
         }
     }
     if (LevyraIsIvory) {
@@ -22792,6 +21115,10 @@ private fun SettingsSectionLabel(text: String) {
         SpotifySettingsHeading(title)
         return
     }
+    if (LevyraIsAtelier) {
+        AtelierSettingsSectionLabel(title, Modifier.padding(top = 18.dp, bottom = 8.dp))
+        return
+    }
     if (LevyraIsAppleMusic) {
         Text(
             title.uppercase(locale), color = AppleMusicDesign.secondaryLabel, style = MaterialTheme.typography.bodySmall,
@@ -22801,7 +21128,7 @@ private fun SettingsSectionLabel(text: String) {
     }
     Text(
         SkinChrome.label(title, locale),
-        color = if (LevyraIsPrism && !LevyraIsTorque) LevyraMuted else LevyraCyan,
+        color = settingsSectionLabelColor(),
         fontSize = if (SkinChrome.labelsUppercase) 12.sp else 14.sp,
         fontWeight = if (SkinChrome.active) FontWeight.Medium else FontWeight.Bold,
         letterSpacing = if (SkinChrome.labelsUppercase) 1.6.sp else 0.2.sp,
@@ -22827,7 +21154,7 @@ internal fun SettingsToggle(icon: ImageVector, title: String, subtitle: String, 
 }
 
 @Composable
-private fun SettingsButton(icon: ImageVector, title: String, subtitle: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsButton(icon: ImageVector, title: String, subtitle: String, enabled: Boolean = true, onClick: () -> Unit) {
     SettingsTile(onClick = onClick, enabled = enabled) {
         Row(
             modifier = Modifier
@@ -23060,7 +21387,7 @@ internal fun LevyraLogoMark(
             contentAlignment = Alignment.Center
         ) {
             Image(
-                painter = painterResource(id = R.drawable.levyra_logo),
+                painter = com.luc4n3x.levyra.ui.components.rememberLevyraLogoPainter(darkSurface = true),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -23087,19 +21414,20 @@ internal fun LevyraWordmark(fontSize: TextUnit = 30.sp) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun HomeLogoBadge() {
+internal fun HomeLogoBadge(modifier: Modifier = Modifier) {
     val shape = MaterialShapes.Cookie9Sided.toShape()
     val ring = if (LevyraIsLight) Color(0x1F11131F) else Color.White.copy(alpha = 0.14f)
     Box(
         modifier = Modifier
             .size(LevyraHomeDesign.SettingsControlHeight)
             .clip(shape)
+            .then(modifier)
             .background(HomeLogoInk)
             .border(1.dp, ring, shape),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.levyra_logo),
+            painter = com.luc4n3x.levyra.ui.components.rememberLevyraLogoPainter(darkSurface = true),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -23131,55 +21459,70 @@ private fun GreetingBar(
     val greeting = remember(userName, strings, greetingHour) { strings.formatGreeting(userName, greetingHour) }
     val today = remember(strings.code, greetingHour) {
         val locale = Locale.forLanguageTag(strings.code)
-        android.icu.text.DateFormat.getInstanceForSkeleton("EEEEMMMMd", locale).format(java.util.Date())
-            .replaceFirstChar { it.titlecase(locale) }
+        listOf("EEEEMMMMd", "EEEMMMd").map { skeleton ->
+            android.icu.text.DateFormat.getInstanceForSkeleton(skeleton, locale).format(java.util.Date())
+                .replaceFirstChar { it.titlecase(locale) }
+        }
     }
 
-    Row(
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val captionStyle = greetingCaptionStyle()
+    val nameStyle = greetingTitleStyle(GREETING_NAME_SIZE)
+    val smallestTitleStyle = greetingTitleStyle(GREETING_TITLE_MIN_SIZE)
+    val greetingMinWidth = remember(dayPart, name, today, textMeasurer, density, captionStyle, nameStyle, smallestTitleStyle) {
+        fun widestWord(text: String, style: TextStyle) = textMeasurer.measure(text, style).multiParagraph.intrinsics.minIntrinsicWidth
+        fun singleLine(text: String, style: TextStyle) = textMeasurer.measure(text, style).multiParagraph.intrinsics.maxIntrinsicWidth
+        val widthPx = if (name.isNotBlank()) {
+            maxOf(singleLine(dayPart, captionStyle), widestWord(name, nameStyle))
+        } else {
+            maxOf(singleLine(today.last(), captionStyle), widestWord(dayPart, smallestTitleStyle))
+        }
+        with(density) { kotlin.math.ceil(widthPx).toDp() }
+    }
+
+    LevyraWrappingHeaderRow(
+        middleMinWidth = greetingMinWidth,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = LevyraHomeDesign.SettingsControlHeight)
             .padding(horizontal = 2.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            HomeLogoBadge()
+        lead = { HomeLogoBadge() },
+        middle = {
             HomeGreeting(
                 dayPart = dayPart,
                 name = name,
                 today = today,
                 greeting = greeting,
-                animationsEnabled = animationsEnabled,
-                modifier = Modifier.weight(1f)
+                animationsEnabled = animationsEnabled
             )
+        },
+        trailing = {
+            if (LevyraIsDefaultSkin) DefaultHomeHeaderActions(isResolving, onSettings) else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RewindEntry()
+                HomeHeaderIconButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = strings.search,
+                    polygon = MaterialShapes.Cookie4Sided,
+                    onClick = onSearch
+                )
+                HomeHeaderIconButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = strings.settings,
+                    polygon = MaterialShapes.Cookie4Sided,
+                    loading = isResolving,
+                    onClick = onSettings
+                )
+            }
         }
-        RewindEntry()
-        HomeHeaderIconButton(
-            icon = Icons.Rounded.Search,
-            contentDescription = strings.search,
-            polygon = MaterialShapes.Cookie4Sided,
-            onClick = onSearch
-        )
-        HomeHeaderIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = strings.settings,
-            polygon = MaterialShapes.Cookie4Sided,
-            loading = isResolving,
-            onClick = onSettings
-        )
-    }
+    )
 }
 
 @Composable
 private fun HomeGreeting(
     dayPart: String,
     name: String,
-    today: String,
+    today: List<String>,
     greeting: String,
     animationsEnabled: Boolean,
     modifier: Modifier = Modifier
@@ -23215,7 +21558,7 @@ private fun HomeGreeting(
             )
             HomeGreetingName(name = name, reveal = { nameReveal.value })
         } else {
-            HomeGreetingCaption(text = today, reveal = { dayPartReveal.value })
+            LevyraFirstFitting(today.map { text -> { HomeGreetingCaption(text = text, reveal = { dayPartReveal.value }) } })
             HomeGreetingDayPart(
                 dayPart = dayPart,
                 prominent = true,
@@ -23231,7 +21574,7 @@ private fun HomeGreetingCaption(text: String, reveal: () -> Float) {
     Text(
         text = text,
         color = if (LevyraIsLight) LevyraMuted else Color.White.copy(alpha = 0.72f),
-        style = LevyraType.metadata.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
+        style = greetingCaptionStyle(),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.graphicsLayer {
@@ -23255,16 +21598,7 @@ private fun HomeGreetingDayPart(
         LevyraIsLight -> LevyraMuted
         else -> Color.White.copy(alpha = 0.72f)
     }
-    val style = if (prominent) {
-        LevyraType.screenTitle.copy(
-            fontSize = GREETING_TITLE_MAX_SIZE,
-            lineHeight = 29.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-0.9).sp
-        )
-    } else {
-        LevyraType.metadata.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp)
-    }
+    val style = if (prominent) greetingTitleStyle(GREETING_TITLE_MAX_SIZE) else greetingCaptionStyle()
     Crossfade(
         targetState = dayPart,
         animationSpec = if (animationsEnabled) tween(240, easing = FastOutSlowInEasing) else snap(),
@@ -23274,10 +21608,10 @@ private fun HomeGreetingDayPart(
             text = visibleDayPart,
             color = color,
             style = style,
-            maxLines = 1,
+            maxLines = if (prominent) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             autoSize = if (prominent) {
-                TextAutoSize.StepBased(minFontSize = GREETING_TITLE_MIN_SIZE, maxFontSize = GREETING_TITLE_MAX_SIZE)
+                LevyraWordSafeAutoSize(minFontSize = GREETING_TITLE_MIN_SIZE, maxFontSize = GREETING_TITLE_MAX_SIZE)
             } else {
                 null
             },
@@ -23295,12 +21629,7 @@ private fun HomeGreetingName(name: String, reveal: () -> Float) {
     Text(
         text = name,
         color = if (LevyraIsLight) LevyraText else Color.White,
-        style = LevyraType.screenTitle.copy(
-            fontSize = 26.sp,
-            lineHeight = 29.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-0.9).sp
-        ),
+        style = greetingTitleStyle(GREETING_NAME_SIZE),
         maxLines = 2,
         softWrap = true,
         modifier = Modifier
@@ -23321,6 +21650,15 @@ private const val GREETING_NAME_STAGGER_MS = 90L
 private val GREETING_RISE = 14.dp
 private val GREETING_TITLE_MAX_SIZE = 26.sp
 private val GREETING_TITLE_MIN_SIZE = 17.sp
+private val GREETING_NAME_SIZE = 26.sp
+@Composable
+@ReadOnlyComposable
+private fun greetingCaptionStyle() = LevyraType.metadata.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp)
+
+@Composable
+@ReadOnlyComposable
+private fun greetingTitleStyle(size: TextUnit) =
+    LevyraType.screenTitle.copy(fontSize = size, lineHeight = 29.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.9).sp)
 
 @Composable
 internal fun rememberCurrentGreetingHour() = produceState(
@@ -23499,7 +21837,7 @@ private fun MetroHeroDeck(
                         }
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(hero.title, color = LevyraText, fontSize = 24.sp, lineHeight = LevyraTypeRhythm.lineHeight(24.sp), fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        LevyraMediaTitle(hero.title, explicit = hero.explicit,  color = LevyraText, fontSize = 24.sp, lineHeight = LevyraTypeRhythm.lineHeight(24.sp), fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(hero.artist, color = LevyraText.copy(alpha = 0.78f), fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MetroStatPill(Icons.AutoMirrored.Rounded.QueueMusic, queueCount.coerceAtLeast(tracks.size).toString(), LocalLevyraStrings.current.queue)
@@ -23621,7 +21959,7 @@ private fun QuickStart(
                         CoverImage(track, Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(LocalLevyraStrings.current.continueListening, color = LevyraCyan, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                            Text(track.title, color = LevyraText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            LevyraMediaTitle(track.title, explicit = track.explicit,  color = LevyraText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (isResolving) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp).padding(end = 8.dp), strokeWidth = 2.dp, color = LevyraCyan)
@@ -23726,19 +22064,25 @@ private fun SearchDock(query: String, isSearching: Boolean, onQuery: (String) ->
 private fun SectionHeaderAction(title: String, onPlayAll: () -> Unit) {
     HomeSectionHeader(
         title = title,
+        subtitle = defaultHomeSubtitle(HOME_SUBTITLE_MORE_MUSIC, ""),
+        medallionKey = HOME_SUBTITLE_MORE_MUSIC,
         onPlayAll = onPlayAll
     )
 }
 
 @Composable
+private fun rememberHomeAlbumCardWidth(availableWidth: Dp): Dp =
+    if (LevyraIsDefaultSkin) LevyraHomeDesign.ArtworkCardWidth else rememberShelfItemWidth(availableWidth, HOME_ALBUM_CARD_WIDTH)
+
+@Composable
 private fun HomeAlbumLoadingRow() {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val cardWidth = rememberShelfItemWidth(maxWidth, HOME_ALBUM_CARD_WIDTH)
+        val cardWidth = rememberHomeAlbumCardWidth(maxWidth)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(LevyraHomeDesign.ShelfItemGap),
             contentPadding = PaddingValues(start = HomeHorizontalInset, end = HomeHorizontalShelfEndPadding)
         ) {
-            items(4, key = { "home-album-loading-$it" }) {
+            items(4, key = { "home-album-loading-$it" }, contentType = { "LevyraApp-item" }) {
                 Column(
                     modifier = Modifier
                         .width(cardWidth)
@@ -23777,8 +22121,11 @@ private fun HomeAlbumHitRow(albums: List<AlbumHit>, animationsEnabled: Boolean, 
     if (albums.isEmpty()) return
     val effectiveAnimationsEnabled = animationsEnabled && LocalAnimationsEnabled.current
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val cardWidth = rememberShelfItemWidth(maxWidth, HOME_ALBUM_CARD_WIDTH)
+        val cardWidth = rememberHomeAlbumCardWidth(maxWidth)
+        val albumRowState = rememberLazyListState()
+        val railMotion = defaultRailMotionEnabled()
         LazyRow(
+            state = albumRowState,
             horizontalArrangement = Arrangement.spacedBy(LevyraHomeDesign.ShelfItemGap),
             contentPadding = PaddingValues(start = HomeHorizontalInset, end = HomeHorizontalShelfEndPadding)
         ) {
@@ -23786,7 +22133,8 @@ private fun HomeAlbumHitRow(albums: List<AlbumHit>, animationsEnabled: Boolean, 
                 items = albums,
                 key = { index, album -> "home-album-$index-${album.browseId.ifBlank { "${album.title.trim().lowercase()}|${album.artist.trim().lowercase()}" }}" },
                 contentType = { _, _ -> "home-album-card" }
-            ) { _, album ->
+            ) { index, album ->
+                val motionKey = "home-album-$index-${album.browseId.ifBlank { "${album.title.trim().lowercase()}|${album.artist.trim().lowercase()}" }}"
                 val interaction = remember { MutableInteractionSource() }
                 val isPressed by interaction.collectIsPressedAsState()
                 val scale by animateFloatAsState(
@@ -23794,8 +22142,11 @@ private fun HomeAlbumHitRow(albums: List<AlbumHit>, animationsEnabled: Boolean, 
                     animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
                     label = "homeAlbumScale"
                 )
+                val transformSource = rememberCardTransformSource(album.thumbnailUrl, LevyraHomeDesign.ArtworkCorner)
                 Column(
                     modifier = Modifier
+                        .cardTransformTrigger(transformSource)
+                        .defaultRailItemMotion(railMotion, albumRowState, motionKey)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -23813,6 +22164,7 @@ private fun HomeAlbumHitRow(albums: List<AlbumHit>, animationsEnabled: Boolean, 
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
+                            .cardTransformArtwork(transformSource)
                             .clip(artworkShape)
                             .background(Brush.linearGradient(listOf(LevyraPanel, LevyraInk)))
                     ) {
@@ -23821,7 +22173,7 @@ private fun HomeAlbumHitRow(albums: List<AlbumHit>, animationsEnabled: Boolean, 
                                 url = album.thumbnailUrl,
                                 contentDescription = album.title,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize().defaultRailParallax(railMotion, albumRowState, motionKey)
                             )
                         } else {
                             Box(
@@ -23839,6 +22191,7 @@ private fun HomeAlbumHitRow(albums: List<AlbumHit>, animationsEnabled: Boolean, 
                     }
                     LevyraCardCaption(
                         title = album.title,
+                        explicit = album.explicit,
                         subtitle = album.artist
                     )
                 }
@@ -23975,8 +22328,7 @@ private fun AlbumArtworkCard(
         LevyraCardCaption(
             title = track.title,
             subtitle = track.artist,
-            titleColor = if (isCurrent) LevyraCyan else LevyraText
-        )
+            titleColor = if (isCurrent) LevyraCyan else LevyraText, explicit = track.explicit)
     }
 }
 
@@ -24059,8 +22411,7 @@ private fun CompactRow(
             title = track.title,
             subtitle = track.artist,
             titleColor = if (isCurrent) LevyraCyan else LevyraText,
-            modifier = Modifier.weight(1f)
-        )
+            modifier = Modifier.weight(1f), explicit = track.explicit)
         Box {
             IconButton(onClick = { expanded = true }) {
                 Icon(
@@ -24126,99 +22477,6 @@ private fun CompactRow(
     }
 }
 @Composable
-private fun ChartRow(
-    rank: Int,
-    track: Track,
-    isCurrent: Boolean,
-    isPlaying: Boolean,
-    isResolving: Boolean,
-    isFavorite: Boolean,
-    onClick: () -> Unit,
-    onFavorite: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onAddToQueue: () -> Unit
-) {
-    HomeTrackRow(
-        track = track,
-        isCurrent = isCurrent,
-        isPlaying = isPlaying,
-        isResolving = isResolving,
-        onPlay = onClick,
-        leadingContent = {
-            Box(
-                modifier = Modifier
-                    .padding(end = 2.dp)
-                    .width(34.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = rank.toString(),
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else LevyraText.copy(alpha = 0.62f),
-                    style = LevyraType.contentTitle.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1
-                )
-            }
-        },
-        trailingContent = {
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                IconButton(
-                    onClick = { expanded = true },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = LocalLevyraStrings.current.options,
-                        tint = LevyraMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (isFavorite) LocalLevyraStrings.current.removeFromFavorites else LocalLevyraStrings.current.addToFavorites) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = null,
-                                tint = if (isFavorite) LevyraPink else LocalContentColor.current
-                            )
-                        },
-                        onClick = {
-                            expanded = false
-                            onFavorite()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(LocalLevyraStrings.current.addToQueue) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
-                        onClick = {
-                            expanded = false
-                            onAddToQueue()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(LocalLevyraStrings.current.addToPlaylist) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                        onClick = {
-                            expanded = false
-                            onAddToPlaylist()
-                        }
-                    )
-                }
-            }
-        }
-    )
-}
-
-@Composable
 private fun FeaturedTrackCard(
     track: Track,
     isCurrent: Boolean,
@@ -24249,7 +22507,7 @@ private fun FeaturedTrackCard(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(track.title, color = LevyraText, fontSize = 24.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LevyraMediaTitle(track.title, explicit = track.explicit,  color = LevyraText, fontSize = 24.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, color = LevyraMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Surface(
@@ -24395,8 +22653,8 @@ private fun SearchSuggestionTrackCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = track.title,
+                LevyraMediaTitle(
+                    text = track.title, explicit = track.explicit,
                     color = if (isCurrent) LevyraCyan else LevyraText,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Black,
@@ -24463,6 +22721,7 @@ private fun SearchFilterChips(
         if (hasPlaylists) add(SearchFilter.Playlists to strings.playlistsPlain)
         if (hasVideos) add(SearchFilter.Videos to strings.video)
     }
+    if (SkinSearchFilters(chips, selected, onSelect)) return
     Row(
         modifier = Modifier
             .recentSearchesBleed(RecentSearchGutter)
@@ -24498,12 +22757,26 @@ private fun TopResultCard(
     onAddToQueue: (Track) -> Unit,
     onArtist: () -> Unit,
     onShuffle: () -> Unit,
-    onMix: () -> Unit
+    onMix: () -> Unit,
+    onTogglePlay: () -> Unit = {}
 ) {
     val hero = tracks.firstOrNull() ?: return
     val strings = LocalLevyraStrings.current
-    val cardBg = MaterialTheme.colorScheme.surfaceContainer
-    val heroArtwork = hero.largeThumbnailUrl.ifBlank { hero.thumbnailUrl }
+    val tonalHero = LevyraIsDefaultSkin
+    val utility = com.luc4n3x.levyra.ui.components.levyraUtilityColors()
+    val cardBg = if (tonalHero) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer
+    val heroArtwork = if (tonalHero) "" else hero.largeThumbnailUrl.ifBlank { hero.thumbnailUrl }
+    val rows: @Composable () -> Unit = {
+        TopResultRows(tracks, currentTrackId, isPlaying, isResolving, favoriteIds, selection, onPlay, onFavorite, onAddToPlaylist, onPlayNext, onAddToQueue, onArtist)
+    }
+    if (LevyraIsTorque) {
+        TorqueTopResultCard(hero, artist, !selection.isActive, onArtist, { onPlay(hero) }, onShuffle, onMix, rows)
+        return
+    }
+    if (LevyraIsDefaultSkin) {
+        DefaultSearchTopResult(hero, currentTrackId, isPlaying, artist, !selection.isActive, onArtist, { onPlay(hero) }, onTogglePlay, onShuffle, onMix, rows)
+        return
+    }
 
     Box(
         modifier = Modifier
@@ -24533,38 +22806,80 @@ private fun TopResultCard(
             modifier = Modifier
                 .matchParentSize()
                 .background(
-                    Brush.verticalGradient(
-                        0f to cardBg.copy(alpha = 0.30f),
-                        0.42f to cardBg.copy(alpha = 0.78f),
-                        1f to cardBg
-                    )
+                    if (tonalHero) {
+                        Brush.verticalGradient(
+                            0f to utility.accent.copy(alpha = 0.22f),
+                            0.35f to utility.accent.copy(alpha = 0.10f),
+                            0.7f to utility.accent.copy(alpha = 0.03f),
+                            1f to Color.Transparent
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0f to cardBg.copy(alpha = 0.30f),
+                            0.42f to cardBg.copy(alpha = 0.78f),
+                            1f to cardBg
+                        )
+                    }
                 )
         )
-        Column(modifier = Modifier.padding(top = 18.dp, bottom = 10.dp)) {
-            Text(
-                text = strings.topResult.uppercase(Locale.forLanguageTag(strings.code)),
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.6.sp,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-            )
+        Column(modifier = Modifier.padding(top = if (tonalHero) 0.dp else 18.dp, bottom = if (tonalHero) 12.dp else 10.dp)) {
+            if (tonalHero) {
+                TopResultArtistHero(
+                    hero = hero,
+                    artist = artist,
+                    overline = strings.topResult.uppercase(Locale.forLanguageTag(strings.code)),
+                    overlineColor = utility.accent,
+                    cardColor = cardBg,
+                    enabled = !selection.isActive,
+                    onArtist = onArtist
+                )
+            } else {
+                Text(
+                    text = strings.topResult.uppercase(Locale.forLanguageTag(strings.code)),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.6.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                )
 
-            TopResultArtistHeader(
-                hero = hero,
-                artist = artist,
-                enabled = !selection.isActive,
-                onArtist = onArtist
-            )
+                TopResultArtistHeader(
+                    hero = hero,
+                    artist = artist,
+                    enabled = !selection.isActive,
+                    onArtist = onArtist
+                )
+            }
 
             TopResultActions(
                 enabled = !selection.isActive,
+                tonal = tonalHero,
                 onPlay = { onPlay(hero) },
                 onShuffle = onShuffle,
                 onMix = onMix
             )
 
+            rows()
+        }
+    }
+}
+
+@Composable
+private fun TopResultRows(
+    tracks: List<Track>,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    isResolving: Boolean,
+    favoriteIds: Set<String>,
+    selection: TrackSelectionState,
+    onPlay: (Track) -> Unit,
+    onFavorite: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onArtist: () -> Unit
+) {
             tracks.take(3).forEachIndexed { index, track ->
                 val selectionKey = trackSelectionKey(track)
                 TopResultTrackRow(
@@ -24587,8 +22902,6 @@ private fun TopResultCard(
                     onArtist = onArtist
                 )
             }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -24665,11 +22978,14 @@ private fun TopResultArtistHeader(
 @Composable
 private fun TopResultActions(
     enabled: Boolean,
+    tonal: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onMix: () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
+    val utility = com.luc4n3x.levyra.ui.components.levyraUtilityColors()
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -24678,7 +22994,7 @@ private fun TopResultActions(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.primary,
+            color = if (tonal) utility.accent else scheme.primary,
             shape = MaterialShapes.Cookie9Sided.toShape(),
             modifier = Modifier
                 .size(56.dp)
@@ -24688,14 +23004,22 @@ private fun TopResultActions(
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = strings.play,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = if (tonal) utility.onAccent else scheme.onPrimary,
                     modifier = Modifier.size(30.dp)
                 )
             }
         }
 
-        val shuffleBg = if (LevyraIsLight) LevyraText else Color.White
-        val shuffleFg = if (LevyraIsLight) LevyraPanel else LevyraBlack
+        val shuffleBg = when {
+            tonal -> utility.container
+            LevyraIsLight -> LevyraText
+            else -> Color.White
+        }
+        val shuffleFg = when {
+            tonal -> utility.onContainer
+            LevyraIsLight -> LevyraPanel
+            else -> LevyraBlack
+        }
 
         Surface(
             color = shuffleBg,
@@ -24717,22 +23041,40 @@ private fun TopResultActions(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.shuffle,
-                    color = shuffleFg,
-                    fontSize = 14.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (tonal) {
+                    Text(
+                        text = strings.shuffle,
+                        color = shuffleFg,
+                        fontSize = 14.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    LevyraMediaTitle(
+                        text = strings.shuffle,
+                        color = shuffleFg,
+                        fontSize = 14.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
-        val mixBg = if (LevyraIsLight) LevyraPanelSoft else Color.White.copy(alpha = 0.12f)
-        val mixFg = LevyraText
-        val mixBorder = if (LevyraIsLight) BorderStroke(1.dp, LevyraAdaptiveHairline) else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        val mixBg = when {
+            tonal -> scheme.surfaceContainerHighest
+            LevyraIsLight -> LevyraPanelSoft
+            else -> Color.White.copy(alpha = 0.12f)
+        }
+        val mixFg = if (tonal) scheme.onSurface else LevyraText
+        val mixBorder = when {
+            tonal -> null
+            LevyraIsLight -> BorderStroke(1.dp, LevyraAdaptiveHairline)
+            else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        }
 
         Surface(
             color = mixBg,
@@ -24819,14 +23161,26 @@ private fun TopResultTrackRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = track.title,
-                color = if (isCurrent) LevyraCyan else LevyraText,
-                fontSize = if (emphasized) 17.sp else 15.sp,
-                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (LevyraIsDefaultSkin) {
+                Text(
+                    text = track.title,
+                    color = if (isCurrent) LevyraCyan else LevyraText,
+                    fontSize = if (emphasized) 17.sp else 15.sp,
+                    lineHeight = if (emphasized) 21.sp else 19.sp,
+                    fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                LevyraMediaTitle(
+                    text = track.title,
+                    color = if (isCurrent) LevyraCyan else LevyraText,
+                    fontSize = if (emphasized) 17.sp else 15.sp,
+                    fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -24850,10 +23204,13 @@ private fun TopResultTrackRow(
                     }
                 }
 
-                val subtitle = remember(track.youtubeViewCount, track.durationMs, strings.code) {
+                val compactMeta = LevyraIsDefaultSkin
+                val subtitle = remember(track.youtubeViewCount, track.durationMs, strings.code, compactMeta) {
                     val plays = formatSearchViewCount(track.youtubeViewCount, strings.code)
                     val songLabel = strings.song
                     when {
+                        compactMeta && plays.isNotBlank() -> "$plays ${strings.pulsePlays}"
+                        compactMeta && track.durationMs > 0L -> formatDuration(track.durationMs)
                         plays.isNotBlank() -> "$songLabel • $plays ${strings.pulsePlays}"
                         track.durationMs > 0L -> "$songLabel • ${formatDuration(track.durationMs)}"
                         else -> songLabel
@@ -24985,6 +23342,49 @@ internal fun formatSearchViewCount(views: Long, languageCode: String): String {
 private val SearchRowArtworkSize = 56.dp
 private val SearchRowArtworkShape = RoundedCornerShape(14.dp)
 
+private val DefaultSearchRowArtworkSize = 60.dp
+private val DefaultSearchRowArtworkShape = RoundedCornerShape(16.dp)
+
+@Composable
+private fun SearchTrackMeta(artist: String, playsLabel: String, compactRow: Boolean) {
+    if (compactRow) {
+        val meta = remember(artist, playsLabel) {
+            listOf(artist.trim(), playsLabel).filter(String::isNotBlank).joinToString(" · ")
+        }
+        if (meta.isNotEmpty()) {
+            Text(
+                meta,
+                color = LevyraMuted,
+                style = LevyraType.metadata,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            artist,
+            color = LevyraMuted,
+            style = LevyraType.metadata,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (playsLabel.isNotEmpty()) {
+            Text(
+                " · $playsLabel",
+                color = LevyraMuted,
+                style = LevyraType.metadata,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+private fun searchRowArtworkSize(): Dp = if (LevyraIsDefaultSkin) DefaultSearchRowArtworkSize else SearchRowArtworkSize
+
+private fun searchRowArtworkShape(): RoundedCornerShape = if (LevyraIsDefaultSkin) DefaultSearchRowArtworkShape else SearchRowArtworkShape
+
 @Composable
 private fun SearchTrackCard(
     track: Track,
@@ -25004,6 +23404,7 @@ private fun SearchTrackCard(
     onDownload: () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
+    val compactRow = LevyraIsDefaultSkin
     val rowAccent = if (isCurrent) rememberNowPlayingAccent(track, LevyraCyan) else LevyraCyan
     val rowPadding by animateDpAsState(
         targetValue = if (isCurrent || selected) 9.dp else 0.dp,
@@ -25041,9 +23442,10 @@ private fun SearchTrackCard(
         horizontalArrangement = Arrangement.spacedBy(LevyraCardDesign.RowTextGap)
     ) {
         Box {
-            CoverImage(track, Modifier.size(SearchRowArtworkSize).clip(SearchRowArtworkShape))
+            val artShape = searchRowArtworkShape()
+            CoverImage(track, Modifier.size(searchRowArtworkSize()).clip(artShape))
             if (isPlaying || isResolving) {
-                Surface(color = Color.Black.copy(alpha = 0.5f), shape = SearchRowArtworkShape, modifier = Modifier.matchParentSize()) {
+                Surface(color = Color.Black.copy(alpha = 0.5f), shape = artShape, modifier = Modifier.matchParentSize()) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isResolving) {
                             LevyraLoadingIndicator(modifier = Modifier.size(20.dp), color = rowAccent)
@@ -25060,11 +23462,11 @@ private fun SearchTrackCard(
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.RowLineGap)) {
-            Text(
-                track.title,
+            LevyraMediaTitle(
+                track.title, explicit = track.explicit,
                 color = if (isCurrent) rowAccent else LevyraText,
                 style = LevyraType.contentTitle.copy(fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold),
-                maxLines = 1,
+                maxLines = if (compactRow) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             val playsLabel = remember(track.youtubeViewCount, strings.code, strings.pulsePlays) {
@@ -25073,25 +23475,7 @@ private fun SearchTrackCard(
                     ?.let { "$it ${strings.pulsePlays}" }
                     .orEmpty()
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    track.artist,
-                    color = LevyraMuted,
-                    style = LevyraType.metadata,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (playsLabel.isNotEmpty()) {
-                    Text(
-                        " · $playsLabel",
-                        color = LevyraMuted,
-                        style = LevyraType.metadata,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+            SearchTrackMeta(track.artist, playsLabel, compactRow)
         }
         if (selectionActive) {
             Icon(
@@ -25100,6 +23484,25 @@ private fun SearchTrackCard(
                 tint = if (selected) LevyraCyan else LevyraMuted,
                 modifier = Modifier.size(28.dp)
             )
+        } else if (compactRow) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isDownloading || isDownloaded) {
+                    DownloadButton(
+                        isDownloading = isDownloading,
+                        isDownloaded = isDownloaded,
+                        progress = downloadProgress,
+                        onDownload = onDownload
+                    )
+                }
+                SearchTrackOverflowMenu(
+                    trackId = track.id,
+                    isFavorite = isFavorite,
+                    canDownload = !isDownloading && !isDownloaded,
+                    onFavorite = onFavorite,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onDownload = onDownload
+                )
+            }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 DownloadButton(
@@ -25159,9 +23562,18 @@ private fun PlaylistHitRow(
     onPlay: (PlaylistHit) -> Unit,
     onDownload: (PlaylistHit) -> Unit
 ) {
+    if (LevyraIsTorque) {
+        TorquePlaylistHitRow(playlists, onOpen, onPlay, onDownload)
+        return
+    }
     val context = LocalContext.current
     val strings = LocalLevyraStrings.current
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val quickActions = LocalCollectionQuickActions.current
+    LazyRow(
+        modifier = Modifier.recentSearchesBleed(RecentSearchGutter),
+        contentPadding = PaddingValues(horizontal = RecentSearchGutter),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         itemsIndexed(
             items = playlists,
             key = { index, playlist ->
@@ -25184,7 +23596,8 @@ private fun PlaylistHitRow(
                                 onClick = { onOpen(playlist) },
                                 pressedScale = LevyraPressScale.Tile,
                                 role = Role.Button,
-                                onClickLabel = strings.open
+                                onClickLabel = strings.open,
+                                onLongClick = quickActions?.playlist(playlist)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -25356,15 +23769,19 @@ private fun SearchGroupedRow(index: Int, count: Int, content: @Composable () -> 
         modifier = Modifier
             .fillMaxWidth()
             .clip(levyraGroupedListShape(index, count))
-            .background(if (LevyraIsPrism && !LevyraIsTorque) Color.Transparent else if (LevyraSkinManagesLayout) LevyraPanel else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .background(if (LevyraIsDefaultSkin || (LevyraIsPrism && !LevyraIsTorque)) Color.Transparent else if (LevyraSkinManagesLayout) LevyraPanel else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
+            .padding(horizontal = if (LevyraIsDefaultSkin) 2.dp else 10.dp, vertical = 2.dp)
     ) {
         content()
     }
 }
 
 @Composable
-private fun SearchSectionHeader(title: String, showAll: Boolean, onShowAll: () -> Unit) {
+private fun SearchSectionHeader(title: String, showAll: Boolean, onShowAll: () -> Unit, section: SearchFilter? = null) {
+    if (LevyraIsDefaultSkin && section != null) {
+        DefaultSearchSectionHeader(title, section, showAll, onShowAll)
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -25373,6 +23790,7 @@ private fun SearchSectionHeader(title: String, showAll: Boolean, onShowAll: () -
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (LevyraIsTorque) Box(Modifier.width(4.dp).height(22.dp).background(LevyraActivePalette.blue))
         Text(
             text = if (LevyraIsTorque || LevyraIsNocturne) title.uppercase() else title,
             color = LevyraText,
@@ -25386,7 +23804,7 @@ private fun SearchSectionHeader(title: String, showAll: Boolean, onShowAll: () -
                 .weight(1f)
                 .semantics { heading() }
         )
-        if (showAll) LevyraSectionShowAll(onClick = onShowAll)
+        if (showAll) { if (LevyraIsTorque) TorqueShowAll(onShowAll) else LevyraSectionShowAll(onClick = onShowAll) }
     }
 }
 
@@ -25396,7 +23814,12 @@ private fun AlbumHitRow(
     onClick: (AlbumHit) -> Unit,
     onDownload: ((AlbumHit) -> Unit)? = null
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val quickActions = LocalCollectionQuickActions.current
+    LazyRow(
+        modifier = Modifier.recentSearchesBleed(RecentSearchGutter),
+        contentPadding = PaddingValues(horizontal = RecentSearchGutter),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         itemsIndexed(
             items = albums,
             key = { index, album -> "album-hit-$index-${album.browseId.ifBlank { "${album.title.trim().lowercase(Locale.ROOT)}-${album.artist.trim().lowercase(Locale.ROOT)}" }}" },
@@ -25409,7 +23832,8 @@ private fun AlbumHitRow(
                         onClick = { onClick(album) },
                         pressedScale = LevyraPressScale.Tile,
                         role = Role.Button,
-                        onClickLabel = album.title
+                        onClickLabel = album.title,
+                        onLongClick = quickActions?.album(album)
                     ),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -25542,8 +23966,8 @@ private fun TrackRow(
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                track.title,
+            LevyraMediaTitle(
+                track.title, explicit = track.explicit,
                 color = if (isCurrent) rowAccent else LevyraText,
                 style = LevyraType.contentTitle.copy(fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold),
                 maxLines = 1,
@@ -25661,68 +24085,6 @@ private fun downloadStateTransform(
     return enter togetherWith exit
 }
 
-@Composable
-private fun PlayerArtworkMorphLayer(
-    track: Track,
-    anchors: PlayerMorphAnchors,
-    active: () -> Boolean,
-    expansion: () -> Float
-) {
-    val density = LocalDensity.current
-    val startCornerPx = with(density) { LevyraPlayerDesign.MiniArtworkCorner.toPx() }
-    val fullWidthPx = anchors.fullBounds?.width ?: 0f
-    val cardCornerPx = with(density) { LevyraPlayerShapes.artworkCorner(fullWidthPx.toDp()).toPx() }
-    val flightShadowPx = with(density) { PlayerMorphFlightShadow.toPx() }
-    val artworkUrl = remember(track) { preferredPlayerArtworkUrl(track) }
-    Box(
-        modifier = Modifier
-            .layout { measurable, constraints ->
-                val rect = if (active()) {
-                    anchors.resolve(playerMorphFraction(expansion()))
-                } else {
-                    anchors.idleBounds(constraints.maxWidth.toFloat())
-                }
-                if (rect == null) {
-                    val placeable = measurable.measure(Constraints.fixed(0, 0))
-                    layout(0, 0) { placeable.place(0, 0) }
-                } else {
-                    val placeable = measurable.measure(
-                        Constraints.fixed(rect.width.roundToInt(), rect.height.roundToInt())
-                    )
-                    layout(placeable.width, placeable.height) {
-                        placeable.place(rect.left.roundToInt(), rect.top.roundToInt())
-                    }
-                }
-            }
-            .graphicsLayer {
-                if (!active()) {
-                    alpha = 0f
-                    shadowElevation = 0f
-                    return@graphicsLayer
-                }
-                val fraction = playerMorphFraction(expansion())
-                val flightAlpha = anchors.flightAlpha()
-                val endCornerPx = if (anchors.targetsStage) 0f else cardCornerPx
-                alpha = flightAlpha
-                shadowElevation = flightShadowPx * fraction * flightAlpha
-                shape = when (anchors.landing) {
-                    PlayerMorphLanding.Cookie -> levyraCookieLandingShape(fraction)
-                    PlayerMorphLanding.FlowPlaying, PlayerMorphLanding.FlowPaused -> flowLandingShape(
-                        fraction = fraction,
-                        startCorner = startCornerPx,
-                        side = size.minDimension,
-                        playing = anchors.landing == PlayerMorphLanding.FlowPlaying
-                    )
-                    PlayerMorphLanding.Rounded -> RoundedCornerShape(morphCornerRadius(startCornerPx, endCornerPx, fraction))
-                }
-                clip = true
-            }
-    ) {
-        CoverImage(track, Modifier.fillMaxSize())
-        SeamlessArtworkImage(url = artworkUrl, modifier = Modifier.fillMaxSize()) {}
-    }
-}
-
 internal fun handleMiniPlayerDragEvent(
     event: PlayerDragEvent,
     trackId: String,
@@ -25796,373 +24158,7 @@ private fun settleMiniPlayerVerticalDrag(
     if (!event.peeked && result == PlayerVerticalResult.Collapse) playbackActions.close()
 }
 
-private const val MiniPlayerCarryFraction = 0.5f
-private val MiniPlayerCardBase = PlayerDarkSurface
-private val MiniPlayerToggleRing = 54.dp
-private val MiniPlayerToggleCore = 36.dp
-private val MiniPlayerRingStroke = 3.dp
-private const val MiniPlayerSpinMillis = 14_000
-private val MiniPlayerTrayTop = 4.dp
-private val MiniPlayerTrayBottom = 10.dp
-private val MiniPlayerCardGutter = 12.dp
-private val MiniPlayerGlowElevation = 18.dp
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun MiniPlayer(
-    model: MiniPlayerModel,
-    morphAnchors: PlayerMorphAnchors,
-    compaction: () -> Float,
-    artworkHidden: () -> Boolean,
-    playbackActions: MiniPlayerPlaybackActions,
-    expansionActions: MiniPlayerExpansionActions,
-    fixedAccents: PlayerAccentPair? = null
-) {
-    val track = model.track
-    val isPlaying = model.isPlaying
-    val isResolving = model.isResolving
-    val liveRadio = track.isLiveRadio()
-    val animated = model.animated
-    val microMotion = LocalLevyraVisualCapabilities.current.microMotion
-    val gesturesEnabled = model.gesturesEnabled
-    val strings = LocalLevyraStrings.current
-    val radioStrings = com.luc4n3x.levyra.ui.i18n.LevyraLiveRadioCatalog.forCode(strings.code)
-    val miniRightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val miniHaptics = LocalLevyraHaptics.current
-    val context = LocalContext.current
-    val fallbackPalette = remember(track.accentStart, track.accentEnd) {
-        ArtworkPalette(track.accentStart, track.accentEnd)
-    }
-    val paletteKey = remember(track.id, track.thumbnailUrl, track.largeThumbnailUrl) {
-        ArtworkPaletteCache.key(
-            trackId = track.id,
-            thumbnailUrl = track.thumbnailUrl,
-            largeThumbnailUrl = track.largeThumbnailUrl
-        )
-    }
-    val memoryPalette = remember(paletteKey) {
-        ArtworkPaletteCache.peek(paletteKey)
-    }
-    val artworkPaletteState = remember(paletteKey) {
-        mutableStateOf(memoryPalette ?: fallbackPalette)
-    }
-
-    LaunchedEffect(paletteKey) {
-        if (memoryPalette == null) {
-            val persistedPalette = ArtworkPaletteCache.load(context, paletteKey)
-            if (persistedPalette != null) {
-                artworkPaletteState.value = persistedPalette
-            }
-        }
-    }
-
-    val activePalette = artworkPaletteState.value
-    val targetAccentStart = Color(activePalette.start)
-    val targetAccentEnd = Color(activePalette.end)
-    val artworkTargets = remember(targetAccentStart, targetAccentEnd) {
-        harmonizePlayerAccents(targetAccentStart, targetAccentEnd)
-    }
-    val harmonizedTargets = fixedAccents ?: artworkTargets
-    val accentStart by animateColorAsState(
-        targetValue = harmonizedTargets.primary,
-        animationSpec = if (animated) LevyraPlayerDesign.paletteTween() else snap(),
-        label = "mini-accent-start"
-    )
-    val accentEnd by animateColorAsState(
-        targetValue = harmonizedTargets.secondary,
-        animationSpec = if (animated) LevyraPlayerDesign.paletteTween() else snap(),
-        label = "mini-accent-end"
-    )
-    val miniProgressColor = accentStart.playerMix(Color.White, 0.72f)
-    val miniPrimaryContent = LevyraPlayerDesign.TextPrimary
-    val miniSecondaryContent = LevyraPlayerDesign.TextSecondary
-    val animatedProgress = animateFloatAsState(
-        targetValue = model.progress.coerceIn(0f, 1f),
-        animationSpec = if (animated) tween(420, easing = LinearOutSlowInEasing) else snap(),
-        label = "mini-progress"
-    )
-    val swipe = rememberPlayerSwipeMotion(animated)
-    val cardShape = CircleShape
-    val artworkShape = MaterialShapes.Cookie9Sided.toShape()
-    val horizontalGesturesEnabled = miniPlayerHorizontalGesturesEnabled(
-        gesturesEnabled = gesturesEnabled,
-        swipeTrackChangeEnabled = model.swipeTrackChangeEnabled,
-        liveRadio = liveRadio
-    )
-
-    val dockMorph = LocalDockMorph.current
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dockMorphPadding(
-                    dockMorph,
-                    start = MiniPlayerCardGutter,
-                    end = MiniPlayerCardGutter,
-                    top = MiniPlayerTrayTop,
-                    bottom = MiniPlayerTrayBottom
-                )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dockMorphHeight(dockMorph, compaction, LevyraPlayerDesign.MiniHeight, LevyraPlayerDesign.MiniHeightCompact)
-                    .playerMorphAnchor(morphAnchors, PlayerMorphSlot.MiniCard)
-                    .shadow(
-                        elevation = MiniPlayerGlowElevation,
-                        shape = cardShape,
-                        ambientColor = accentStart.copy(alpha = 0.40f),
-                        spotColor = accentStart.copy(alpha = 0.55f)
-                    )
-                    .clip(cardShape)
-                    .drawWithCache {
-                        val fill = Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0f to MiniPlayerCardBase.playerAmbienceMix(accentStart, 0.56f),
-                                0.55f to MiniPlayerCardBase.playerAmbienceMix(accentStart, 0.32f),
-                                1f to MiniPlayerCardBase.playerAmbienceMix(accentEnd, 0.22f)
-                            )
-                        )
-                        val sheen = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.07f), Color.Transparent)
-                        )
-                        onDrawWithContent {
-                            drawRect(fill)
-                            drawRect(sheen)
-                            drawContent()
-                        }
-                    }
-                    .playerAxisDragGestures(
-                        key = "${track.id}:$horizontalGesturesEnabled",
-                        enabled = gesturesEnabled,
-                        rightToLeft = miniRightToLeft,
-                        edgeZonesEnabled = false
-                    ) { event ->
-                        handleMiniPlayerDragEvent(
-                            event = event,
-                            trackId = track.id,
-                            playbackActions = playbackActions,
-                            expansionActions = expansionActions,
-                            haptics = miniHaptics,
-                            horizontalGesturesEnabled = horizontalGesturesEnabled,
-                            swipe = swipe
-                        )
-                    }
-                    .semantics { onClick(label = strings.expandPlayer, action = null) }
-                    .pressable(pressedScale = LevyraPressScale.Row, onClick = playbackActions.open)
-                    .padding(start = 8.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AnimatedContent(
-                    targetState = track,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clipToBounds()
-                        .onSizeChanged { size -> swipe.carryLimitPx = size.width * MiniPlayerCarryFraction },
-                    transitionSpec = { LevyraMotion.miniTrackSwap(animated) },
-                    contentKey = { it.id },
-                    label = "mini-track"
-                ) { shownTrack ->
-                    val current = shownTrack.id == track.id
-                    Row(
-                        modifier = Modifier.graphicsLayer {
-                            val offset = swipe.offsetFor(shownTrack.id)
-                            translationX = offset
-                            alpha = playerSwipeContentAlpha(offset, size.width)
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .then(if (current) Modifier.playerMorphAnchor(morphAnchors, PlayerMorphSlot.Mini) else Modifier)
-                                .dockLerpSize(compaction, LevyraPlayerDesign.MiniArtwork, LevyraPlayerDesign.MiniArtworkCompact)
-                                .animateEnterExit(
-                                    enter = LevyraMotion.miniArtworkEnter(microMotion),
-                                    exit = ExitTransition.None
-                                )
-                                .graphicsLayer { alpha = if (current && artworkHidden()) 0f else 1f }
-                        ) {
-                            MiniPlayerSpinningArtwork(
-                                track = shownTrack,
-                                spinning = current && isPlaying && animated && microMotion,
-                                shape = artworkShape
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .animateEnterExit(
-                                    enter = LevyraMotion.miniMetadataEnter(microMotion, model.stepDirection),
-                                    exit = ExitTransition.None
-                                ),
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = shownTrack.title,
-                                color = miniPrimaryContent,
-                                fontSize = 15.sp,
-                                lineHeight = LevyraTypeRhythm.lineHeight(15.sp),
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.2).sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.levyraMarquee(enabled = animated, repeatDelayMillis = 3_200)
-                            )
-                            Text(
-                                text = if (liveRadio) {
-                                    model.liveNowPlaying.ifBlank { "${radioStrings.live} / ${shownTrack.artist}" }
-                                } else shownTrack.artist,
-                                color = miniSecondaryContent,
-                                fontSize = 13.sp,
-                                lineHeight = LevyraTypeRhythm.lineHeight(13.sp),
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.dockFoldHeight(compaction)
-                            )
-                        }
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    MiniPlayerToggleButton(
-                        isPlaying = isPlaying,
-                        isResolving = isResolving,
-                        liveRadio = liveRadio,
-                        progress = { animatedProgress.value },
-                        accent = miniProgressColor,
-                        animated = animated,
-                        onToggle = playbackActions.toggle
-                    )
-                    Row(
-                        modifier = Modifier.dockFoldWidth(compaction),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                    if (!liveRadio) {
-                        PlayerRoundIconButton(
-                            icon = Icons.Rounded.SkipNext,
-                            contentDescription = strings.next,
-                            size = 42.dp,
-                            iconSize = 24.dp,
-                            tint = miniPrimaryContent,
-                            background = Color.White.copy(alpha = 0.10f),
-                            borderColor = Color.Transparent,
-                            onClick = playbackActions.next
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .sizeIn(minWidth = 40.dp, minHeight = LevyraPlayerDesign.MinimumTouchTarget)
-                            .pressable(onClick = playbackActions.close),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = strings.closePlayer,
-                            tint = LevyraPlayerDesign.TextTertiary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun MiniPlayerToggleButton(
-    isPlaying: Boolean,
-    isResolving: Boolean,
-    liveRadio: Boolean,
-    progress: () -> Float,
-    accent: Color,
-    animated: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalLevyraStrings.current
-    val morphShape = rememberLevyraPlayMorphShape(playing = isPlaying, animated = animated)
-    val ringTrack = Color.White.copy(alpha = 0.14f)
-    val ringStroke = with(LocalDensity.current) { Stroke(width = MiniPlayerRingStroke.toPx(), cap = StrokeCap.Round) }
-    Box(
-        modifier = modifier
-            .size(MiniPlayerToggleRing)
-            .semantics(mergeDescendants = true) {}
-            .pressable(onClick = onToggle),
-        contentAlignment = Alignment.Center
-    ) {
-        when {
-            isResolving -> CircularWavyProgressIndicator(
-                modifier = Modifier.fillMaxSize(),
-                color = accent,
-                trackColor = ringTrack,
-                stroke = ringStroke,
-                trackStroke = ringStroke
-            )
-            liveRadio -> CircularWavyProgressIndicator(
-                progress = { 1f },
-                modifier = Modifier.fillMaxSize(),
-                color = accent,
-                trackColor = ringTrack,
-                stroke = ringStroke,
-                trackStroke = ringStroke
-            )
-            else -> CircularWavyProgressIndicator(
-                progress = progress,
-                modifier = Modifier.fillMaxSize(),
-                color = accent,
-                trackColor = ringTrack,
-                stroke = ringStroke,
-                trackStroke = ringStroke,
-                amplitude = { if (isPlaying && animated) 1f else 0f }
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(MiniPlayerToggleCore)
-                .clip(morphShape)
-                .background(accent),
-            contentAlignment = Alignment.Center
-        ) {
-            LevyraPlayPauseGlyph(
-                playing = isPlaying,
-                color = PlayerDarkSurface,
-                contentDescription = if (isPlaying) strings.pause else strings.play,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiniPlayerSpinningArtwork(track: Track, spinning: Boolean, shape: Shape) {
-    val rotation = remember { Animatable(0f) }
-    LaunchedEffect(spinning) {
-        if (!spinning) return@LaunchedEffect
-        while (true) {
-            val start = rotation.value % 360f
-            rotation.snapTo(start)
-            rotation.animateTo(
-                targetValue = start + 360f,
-                animationSpec = tween(durationMillis = MiniPlayerSpinMillis, easing = LinearEasing)
-            )
-        }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { rotationZ = rotation.value }
-            .clip(shape)
-    ) {
-        CoverImage(track, Modifier.fillMaxSize())
-    }
-}
+internal const val MiniPlayerCarryFraction = 0.5f
 
 @Composable
 internal fun PlayerRoundIconButton(
@@ -26247,6 +24243,7 @@ internal fun CircleIconButton(
     }
 }
 
+@Suppress("ComplexMethod", "CognitiveComplexMethod")
 @Composable
 private fun ExploreScreen(
     viewModel: ExploreViewModel,
@@ -26258,20 +24255,46 @@ private fun ExploreScreen(
 ) {
     val strings = LocalLevyraStrings.current
     LaunchedEffect(strings.code) { viewModel.ensureExplore(strings) }
+    val editorialExplore = LevyraIsSpotify || LevyraIsMono || LevyraIsAtelier || levyraSearchOwnsBrowse(false, LevyraIsAppleMusic, LevyraIsAtelier || LevyraIsQobuz || LevyraIsYouTubeMusic)
+    LaunchedEffect(strings.code, editorialExplore) { if (editorialExplore || LevyraIsYouTubeMusic) viewModel.ensureNews(strings.code) }
+    val news by viewModel.news.collectAsStateWithLifecycle()
+    val chartStorefront = remember(state.selectedChartId) { ChartsCatalog.region(state.selectedChartId).country }
+    val hasCityCharts = rememberHasCityCharts(chartStorefront)
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var addToPlaylistTarget by remember { mutableStateOf<Track?>(null) }
+    var podcastsOpen by rememberSaveable { mutableStateOf(false) }
     var samplesStartIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var exploreDestination by rememberSaveable { mutableStateOf<String?>(null) }
     var exploreMoodReturn by rememberSaveable { mutableStateOf<String?>(null) }
+    var exploreOpenedFromRequest by rememberSaveable { mutableStateOf(false) }
+    var exploreClearOnLeave by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.selectedTab) {
+        if (state.selectedTab != LevyraTab.Explore) {
+            exploreOpenedFromRequest = false
+            if (exploreClearOnLeave) exploreDestination = null
+            exploreClearOnLeave = false
+        }
+    }
     LaunchedEffect(state.exploreOpenRequest) {
         val requestedZoneId = state.exploreOpenRequest ?: return@LaunchedEffect
         exploreMoodReturn = null
+        exploreOpenedFromRequest = true
         val samplesIndex = exploreSamplesRequestIndex(requestedZoneId)
         if (samplesIndex != null) {
             exploreDestination = null
             samplesStartIndex = samplesIndex
             viewModel.beginSamplesPlayback()
+        } else if (requestedZoneId == com.luc4n3x.levyra.domain.EXPLORE_PODCASTS_REQUEST) {
+            samplesStartIndex = null
+            exploreDestination = null
+            podcastsOpen = true
+        } else if (exploreCategoryDestinationValue(requestedZoneId) != null || exploreGenreChartDestinationId(requestedZoneId) != null) {
+            samplesStartIndex = null
+            exploreDestination = requestedZoneId
+        } else if (editorialExplore && requestedZoneId == ExploreCatalog.NEW_RELEASES_ZONE_ID) {
+            samplesStartIndex = null
+            exploreDestination = ExploreNewReleasesDestination
         } else {
             exploreDestination = exploreMoodDestination(requestedZoneId)
         }
@@ -26293,7 +24316,7 @@ private fun ExploreScreen(
     }
     val freshTracks = remember(freshFeed) { freshFeed.spotlight + freshFeed.moment }
     val momentPages = remember(freshFeed) { exploreMomentPages(freshFeed.moment) }
-    val freshRegionLabel = remember(state.languageCode) {
+    val freshRegionLabel = remember(state.languageCode, com.luc4n3x.levyra.domain.LevyraMusicRegion.selectedId) {
         ChartsCatalog.defaultRegionForLanguage(state.languageCode).label
     }
     val samples = remember(state.exploreSamples) {
@@ -26304,6 +24327,7 @@ private fun ExploreScreen(
     }
     val spotifyExplore = LevyraIsSpotify
     val moodsInSearch = spotifyExplore || LevyraIsAppleMusic
+    val newsDeskRow = news.size > ExploreNewsFrontSize && !LevyraIsDefaultSkin
     val rows = remember(
         zones,
         spotifyExplore,
@@ -26311,7 +24335,12 @@ private fun ExploreScreen(
         state.isFreshCurrentsLoading,
         freshFeed.spotlight.isNotEmpty(),
         freshScopes.size > 1,
-        momentPages.isNotEmpty()
+        momentPages.isNotEmpty(),
+        editorialExplore,
+        news.isNotEmpty(),
+        newsDeskRow,
+        hasCityCharts,
+        LevyraIsDefaultSkin
     ) {
         buildExploreRows(
             zones = zones,
@@ -26320,7 +24349,14 @@ private fun ExploreScreen(
             hasFreshScopes = freshScopes.size > 1,
             hasFreshMoment = momentPages.isNotEmpty(),
             spotifyStyle = spotifyExplore,
-            moodsInSearch = moodsInSearch
+            moodsInSearch = moodsInSearch,
+            journeyInPlaceOfMoods = true,
+            editorial = editorialExplore,
+            hasNews = news.isNotEmpty(),
+            hasNewsDesk = newsDeskRow,
+            editorialJourney = spotifyExplore,
+            newsLast = LevyraIsDefaultSkin,
+            hasCityCharts = hasCityCharts
         )
     }
     val availableAnchors = remember(rows) { exploreAvailableAnchors(rows) }
@@ -26340,6 +24376,10 @@ private fun ExploreScreen(
             ExploreShortcut.Moods -> {
                 samplesStartIndex = null
                 exploreDestination = ExploreMoodsDestination
+            }
+            ExploreShortcut.Podcasts -> {
+                samplesStartIndex = null
+                podcastsOpen = true
             }
         }
     }
@@ -26384,57 +24424,87 @@ private fun ExploreScreen(
         miniPlayerVisible = state.currentTrack != null && !state.isSamplesOpen,
         animationsEnabled = state.animationsEnabled
     )
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-    ) {
-        if (LevyraIsYouTubeMusic) {
+    val editorialContent = if (editorialExplore || LevyraIsYouTubeMusic) {
+        remember(news, chartStorefront) {
+            ExploreEditorialContent(
+                storefront = chartStorefront,
+                news = news,
+                onOpenNews = viewModel::openNews,
+                onPlayChart = viewModel::playFrom,
+                onTrackMenu = { track -> addToPlaylistTarget = track }
+            )
+        }
+    } else null
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (LevyraIsAtelier) {
+            AtelierExploreEntry(state, viewModel, freshTracks, listState, exploreBottomInset, editorialContent)
+        } else if (LevyraIsMono) {
+            MonoExploreEntry(state, listState, exploreBottomInset, editorialContent, onShortcut, { onLiveRadioOpenChange(true) }, onOpenJam, freshTracks, onPlayFreshTrack)
+        } else if (LevyraIsQobuz) {
+            QobuzMagazineEntry(state, viewModel, freshTracks, listState, exploreBottomInset, onShortcut, { onLiveRadioOpenChange(true) }, onOpenJam) { addToPlaylistTarget = it }
+        } else if (LevyraIsYouTubeMusic) {
             YouTubeMusicExploreScreen(
                 viewModel, listState, state.currentTrack?.id, exploreBottomInset, availableAnchors, onShortcut, onOpenJam, onLiveRadioOpenChange,
                 onOpenMood = { title, params ->
                     samplesStartIndex = null
                     exploreMoodReturn = null
                     exploreDestination = exploreCategoryDestination(ExploreCategory(title, params))
-                }
+                },
+                editorial = editorialContent
             ) { addToPlaylistTarget = it }
-        } else LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(top = 14.dp, bottom = exploreBottomInset),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(
-                items = rows,
-                key = { row -> row.key },
-                contentType = { row -> row::class }
-            ) { row ->
-                ExploreContentRow(
-                    row = row,
-                    state = state,
-                    viewModel = viewModel,
-                    fresh = freshSection,
-                    availableAnchors = availableAnchors,
-                    mixAccent = exploreMixAccent,
-                    onShortcut = onShortcut,
-                    onPlayFresh = onPlayFresh,
-                    onSelectFreshScope = { scope -> freshScope = scope },
-                    onOpenJam = onOpenJam,
-                    onOpenRadio = { onLiveRadioOpenChange(true) },
-                    onOpenMoods = {
-                        samplesStartIndex = null
-                        exploreMoodReturn = null
-                        exploreDestination = ExploreMoodsDestination
-                    },
-                    onOpenZone = { zone ->
-                        viewModel.selectExploreZone(zone)
-                        exploreMoodReturn = null
-                        exploreDestination = exploreMoodDestination(zone.id)
-                    },
-                    onPlayTrack = onPlayFreshTrack,
-                    trackActions = freshTrackActions
-                )
+        } else Box(Modifier.fillMaxSize()) {
+            val exploreGlass = rememberGlassBackdropState(LevyraIsDefaultSkin && rememberGlassBlurAllowed())
+            if (LevyraIsDefaultSkin) LevyraHomeAtmosphere(isLight = LevyraIsLight, accent = Color.Unspecified, modifier = Modifier.fillMaxSize())
+            CompositionLocalProvider(LocalLevyraSectionOverline provides LevyraIsDefaultSkin, com.luc4n3x.levyra.ui.components.LocalLevyraExploreSections provides true) {
+            LazyColumn(
+                state = listState,
+                modifier = if (LevyraIsDefaultSkin) Modifier.fillMaxSize().glassBackdropSource(exploreGlass) else Modifier.fillMaxSize().statusBarsPadding(),
+                contentPadding = PaddingValues(
+                    top = 14.dp + if (LevyraIsDefaultSkin) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp,
+                    bottom = exploreBottomInset
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (LevyraIsDefaultSkin) LevyraHomeDesign.SectionGap else 14.dp)
+            ) {
+                with(listEntrance(this, listState)) {
+                if (editorialContent != null) item(key = "explore-editorial-title", contentType = "explore-editorial-title") {
+                    LevyraTopLevelSearchRow(viewModel::openSearch, Modifier.padding(horizontal = HomeHorizontalInset)) { ExplorePageHeader(strings.exploreTitle, rememberExploreEditionDate(), Modifier.weight(1f)) }
+                }
+                items(
+                    items = rows,
+                    key = { row -> row.key },
+                    contentType = { row -> row::class }
+                ) { row ->
+                    ExploreContentRow(
+                        row = row,
+                        state = state,
+                        viewModel = viewModel,
+                        editorial = editorialContent,
+                        fresh = freshSection,
+                        availableAnchors = availableAnchors,
+                        mixAccent = exploreMixAccent,
+                        onShortcut = onShortcut,
+                        onPlayFresh = onPlayFresh,
+                        onSelectFreshScope = { scope -> freshScope = scope },
+                        onOpenJam = onOpenJam,
+                        onOpenRadio = { onLiveRadioOpenChange(true) },
+                        onOpenMoods = {
+                            samplesStartIndex = null
+                            exploreMoodReturn = null
+                            exploreDestination = ExploreMoodsDestination
+                        },
+                        onOpenZone = { zone ->
+                            viewModel.selectExploreZone(zone)
+                            exploreMoodReturn = null
+                            exploreDestination = exploreMoodDestination(zone.id)
+                        },
+                        onPlayTrack = onPlayFreshTrack,
+                        trackActions = freshTrackActions
+                    )
+                }
+                }
             }
+            }
+            if (LevyraIsDefaultSkin) com.luc4n3x.levyra.ui.components.LevyraScrolledTopBar(exploreGlass, listState)
         }
 
         ExploreOverlays(
@@ -26450,16 +24520,47 @@ private fun ExploreScreen(
             exploreDestination = exploreDestination,
             exploreMoodReturn = exploreMoodReturn,
             onAddToPlaylistTargetChange = { addToPlaylistTarget = it },
-            onSamplesStartIndexChange = { samplesStartIndex = it },
-            onDestinationChange = { exploreDestination = it },
+            onSamplesStartIndexChange = { index ->
+                samplesStartIndex = index
+                if (index == null && exploreOpenedFromRequest) {
+                    exploreOpenedFromRequest = false
+                    viewModel.navigateBack()
+                }
+            },
+            onDestinationChange = { destination ->
+                if (destination == null && exploreOpenedFromRequest) {
+                    exploreOpenedFromRequest = false
+                    exploreClearOnLeave = true
+                    viewModel.navigateBack()
+                } else {
+                    exploreDestination = destination
+                }
+            },
             onMoodReturnChange = { exploreMoodReturn = it },
             onLiveRadioOpenChange = onLiveRadioOpenChange
         )
+
+        if (podcastsOpen) {
+            PodcastLibraryScreen(
+                languageCode = state.languageCode,
+                playback = PodcastPlayback(state.currentTrack?.id, state.isPlaying),
+                bottomInset = exploreBottomInset,
+                backEnabled = backEnabled,
+                onBack = {
+                    podcastsOpen = false
+                    if (exploreOpenedFromRequest) {
+                        exploreOpenedFromRequest = false
+                        viewModel.navigateBack()
+                    }
+                },
+                onPlay = viewModel::playPodcastEpisode
+            )
+        }
     }
 }
 
 @Immutable
-private class ExploreFreshSection(
+internal class ExploreFreshSection(
     val scopes: List<ExploreFreshScope>,
     val feed: ExploreFreshFeed,
     val momentPages: List<List<Track>>,
@@ -26471,6 +24572,30 @@ private fun ExploreContentRow(
     row: ExploreRow,
     state: LevyraUiState,
     viewModel: ExploreViewModel,
+    editorial: ExploreEditorialContent?,
+    fresh: ExploreFreshSection,
+    availableAnchors: Set<ExploreAnchor>,
+    mixAccent: Color,
+    onShortcut: (ExploreShortcut) -> Unit,
+    onPlayFresh: (() -> Unit)?,
+    onSelectFreshScope: (ExploreFreshScope) -> Unit,
+    onOpenJam: () -> Unit,
+    onOpenRadio: () -> Unit,
+    onOpenMoods: () -> Unit,
+    onOpenZone: (ExploreZone) -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    trackActions: @Composable (Track) -> Unit
+) {
+    if (TorqueExploreRow(row, state, viewModel, editorial, fresh, onShortcut, onSelectFreshScope, onPlayTrack, trackActions)) return
+    ExploreContentRowDefault(row = row, state = state, viewModel = viewModel, editorial = editorial, fresh = fresh, availableAnchors = availableAnchors, mixAccent = mixAccent, onShortcut = onShortcut, onPlayFresh = onPlayFresh, onSelectFreshScope = onSelectFreshScope, onOpenJam = onOpenJam, onOpenRadio = onOpenRadio, onOpenMoods = onOpenMoods, onOpenZone = onOpenZone, onPlayTrack = onPlayTrack, trackActions = trackActions)
+}
+
+@Composable
+private fun ExploreContentRowDefault(
+    row: ExploreRow,
+    state: LevyraUiState,
+    viewModel: ExploreViewModel,
+    editorial: ExploreEditorialContent?,
     fresh: ExploreFreshSection,
     availableAnchors: Set<ExploreAnchor>,
     mixAccent: Color,
@@ -26486,6 +24611,16 @@ private fun ExploreContentRow(
 ) {
     val strings = LocalLevyraStrings.current
     when (row) {
+        ExploreRow.NewsHero, ExploreRow.DailyTop100, ExploreRow.CityCharts, ExploreRow.NewsList ->
+            editorial?.let { content -> ExploreEditorialRow(row, content) }
+        ExploreRow.MoodJourney -> com.luc4n3x.levyra.ui.moodjourney.MoodJourneyEntryCard(
+            onOpen = { preset -> if (preset == null) viewModel.openMoodJourney() else viewModel.openMoodJourney(preset) },
+            modifier = if (com.luc4n3x.levyra.ui.components.levyraCalmHome) {
+                Modifier.padding(horizontal = HomeHorizontalInset).padding(top = exploreSectionLead())
+            } else {
+                Modifier.padding(horizontal = HomeHorizontalInset, vertical = 8.dp)
+            }
+        )
         ExploreRow.Samples -> SpotifyExploreSamples(state, viewModel)
         ExploreRow.Shortcuts -> Column(
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -26506,7 +24641,8 @@ private fun ExploreContentRow(
         ExploreRow.MixTools -> Column(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ExploreSectionHeader(title = strings.levyraMix, subtitle = strings.mixCreate)
+            val forYou = if (LevyraIsDefaultSkin) com.luc4n3x.levyra.ui.i18n.exploreForYouCopy(strings.code) else null
+            ExploreSectionHeader(title = forYou?.title ?: strings.levyraMix, subtitle = forYou?.subtitle ?: strings.mixCreate)
             LevyraMixLauncherPanel(
                 familiarity = state.mixFamiliarity,
                 loading = state.mixLoading,
@@ -26515,14 +24651,25 @@ private fun ExploreContentRow(
                 onStartMix = { kind -> viewModel.startLevyraMix(kind) },
                 onOpenYourSound = viewModel::openYourSound,
                 onOpenMixLab = { viewModel.openMixLab() },
+                coverSources = remember(state.mostPlayedTracks, state.recentListens, state.forgottenFavorites, state.favorites) {
+                    LevyraMixCoverSources(
+                        personalized = state.mostPlayedTracks,
+                        rotation = state.recentListens,
+                        throwback = state.forgottenFavorites.ifEmpty { state.favorites }
+                    )
+                },
                 modifier = Modifier.padding(horizontal = HomeHorizontalInset)
             )
         }
-        is ExploreRow.Header -> ExploreAnchorHeader(
-            anchor = row.anchor,
-            onPlayFresh = onPlayFresh,
-            onOpenMoods = onOpenMoods
-        )
+        is ExploreRow.Header -> if (editorial != null && row.anchor == ExploreAnchor.Fresh) {
+            ExploreReleasesHeader(strings.code) { onShortcut(ExploreShortcut.NewReleases) }
+        } else {
+            ExploreAnchorHeader(
+                anchor = row.anchor,
+                onPlayFresh = onPlayFresh,
+                onOpenMoods = onOpenMoods
+            )
+        }
         ExploreRow.FreshLoading -> Box(
             modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
             contentAlignment = Alignment.Center
@@ -26532,13 +24679,27 @@ private fun ExploreContentRow(
         ExploreRow.FreshEmpty -> Box(modifier = Modifier.padding(horizontal = HomeHorizontalInset)) {
             EmptyState(strings.exploreEmpty)
         }
-        ExploreRow.FreshScopes -> ExploreFreshScopeRail(
-            scopes = fresh.scopes,
-            selected = fresh.feed.scope,
-            localLabel = fresh.regionLabel,
-            onSelect = onSelectFreshScope
-        )
-        ExploreRow.FreshSpotlight -> ExploreFreshSpotlight(
+        ExploreRow.FreshScopes -> if (editorial != null) {
+            ExploreEditorialScopeChips(fresh.scopes, fresh.feed.scope, fresh.regionLabel, onSelectFreshScope)
+        } else {
+            ExploreFreshScopeRail(
+                scopes = fresh.scopes,
+                selected = fresh.feed.scope,
+                localLabel = fresh.regionLabel,
+                onSelect = onSelectFreshScope
+            )
+        }
+        ExploreRow.FreshSpotlight -> if (editorial != null) {
+            ExploreReleaseShelf(
+                releases = remember(fresh.feed) { exploreReleaseShelf(fresh.feed) },
+                currentTrackId = state.currentTrack?.id,
+                isPlaying = state.isPlaying,
+                isResolving = state.isResolving,
+                onPlay = onPlayTrack,
+                onOpenAlbum = { track -> viewModel.openAlbum(trackAlbumHit(track)) },
+                actions = trackActions
+            )
+        } else ExploreFreshSpotlight(
             tracks = fresh.feed.spotlight,
             currentTrackId = state.currentTrack?.id,
             isPlaying = state.isPlaying,
@@ -26778,117 +24939,6 @@ private fun ExploreOverlays(
 }
 
 @Composable
-private fun ExploreMoodCollectionDestination(
-    destination: String?,
-    returnDestination: String?,
-    zones: List<ExploreZone>,
-    state: LevyraUiState,
-    strings: LevyraStrings,
-    viewModel: ExploreViewModel,
-    onTrackActions: (Track) -> Unit,
-    backEnabled: Boolean,
-    onDestinationChange: (String?) -> Unit
-) {
-    val providerCategory = exploreCategoryDestinationValue(destination)
-    if (providerCategory != null) {
-        val activeCategory = state.exploreCategories
-            .firstOrNull { category -> category.params == providerCategory.params }
-            ?: providerCategory
-        val categoryTracks: @Composable () -> Unit = {
-            val isActive = state.exploreCategoryParams == providerCategory.params
-            val tracks = if (isActive) state.exploreTracks else emptyList()
-            LaunchedEffect(providerCategory.params, state.languageCode, isActive) {
-                if (!isActive) viewModel.selectExploreCategory(activeCategory)
-            }
-            ExploreCollectionDestinationScreen(
-                identity = providerCategory.params,
-                title = activeCategory.title,
-                subtitle = activeCategory.section.ifBlank { strings.exploreMoods },
-                zone = null,
-                tracks = tracks,
-                isLoading = state.isExploreLoading || !isActive,
-                currentTrackId = state.currentTrack?.id,
-                isPlaying = state.isPlaying,
-                strings = strings,
-                backEnabled = backEnabled,
-                onBack = { onDestinationChange(returnDestination) },
-                onPlayAll = { tracks.firstOrNull()?.let { viewModel.playFrom(tracks, it) } },
-                onPlayTrack = { track -> viewModel.playFrom(tracks, track) },
-                onRequestTrackArtwork = viewModel::ensureExploreTrackArtwork,
-                bottomInset = exploreDestinationBottomInset(state)
-            )
-        }
-        if (LevyraIsAppleMusic) {
-            AppleMusicGenreScreen(
-                title = activeCategory.title,
-                categoryParams = providerCategory.params,
-                languageCode = state.languageCode,
-                storefront = ChartsCatalog.region(state.selectedChartId).country,
-                currentId = state.currentTrack?.id,
-                bottomInset = exploreDestinationBottomInset(state),
-                exploreViewModel = viewModel,
-                onTrackActions = onTrackActions,
-                onOpenPlaylist = viewModel::openPlaylistHit,
-                backEnabled = backEnabled,
-                onBack = { onDestinationChange(returnDestination) },
-                fallback = categoryTracks
-            )
-        } else if (LevyraIsSpotify) {
-            SpotifyGenreScreen(
-                title = activeCategory.title,
-                params = providerCategory.params,
-                languageCode = state.languageCode,
-                bottomInset = exploreDestinationBottomInset(state),
-                backEnabled = backEnabled,
-                onBack = { onDestinationChange(returnDestination) },
-                onOpenPlaylist = viewModel::openPlaylistHit,
-                fallback = categoryTracks
-            )
-        } else if (LevyraIsYouTubeMusic) {
-            YouTubeMusicGenreScreen(
-                title = activeCategory.title,
-                params = providerCategory.params,
-                languageCode = state.languageCode,
-                bottomInset = exploreDestinationBottomInset(state),
-                backEnabled = backEnabled,
-                onBack = { onDestinationChange(returnDestination) },
-                onSearch = viewModel::openSearch,
-                onOpenPlaylist = viewModel::openPlaylistHit,
-                fallback = categoryTracks
-            )
-        } else {
-            categoryTracks()
-        }
-        return
-    }
-
-    val zoneId = exploreMoodDestinationId(destination) ?: return
-    val zone = zones.firstOrNull { candidate -> candidate.id == zoneId } ?: return
-    val isActive = state.exploreZoneId == zone.id
-    val tracks = if (isActive) state.exploreTracks else emptyList()
-    LaunchedEffect(zone.id, state.languageCode, isActive) {
-        if (!isActive) viewModel.selectExploreZone(zone)
-    }
-    ExploreCollectionDestinationScreen(
-        identity = zone.id,
-        title = zone.label,
-        subtitle = strings.exploreMoods,
-        zone = zone,
-        tracks = tracks,
-        isLoading = state.isExploreLoading || !isActive,
-        currentTrackId = state.currentTrack?.id,
-        isPlaying = state.isPlaying,
-        strings = strings,
-        backEnabled = backEnabled,
-        onBack = { onDestinationChange(returnDestination) },
-        onPlayAll = { tracks.firstOrNull()?.let { viewModel.playFrom(tracks, it) } },
-        onPlayTrack = { track -> viewModel.playFrom(tracks, track) },
-        onRequestTrackArtwork = viewModel::ensureExploreTrackArtwork,
-        bottomInset = exploreDestinationBottomInset(state)
-    )
-}
-
-@Composable
 internal fun exploreDestinationBottomInset(state: LevyraUiState): Dp = tabBarBottomContentInset(
     miniPlayerVisible = state.currentTrack != null,
     animationsEnabled = state.animationsEnabled
@@ -26976,6 +25026,7 @@ internal fun ExplorePrimaryShortcuts(
             add(ExploreShortcutEntry("moods", Icons.Rounded.Mood, strings.exploreMoods, MaterialShapes.Clover4Leaf, colors.secondaryContainer, colors.onSecondaryContainer) { onSelect(ExploreShortcut.Moods) })
         }
         add(ExploreShortcutEntry("radio", Icons.Rounded.Radio, radioStrings.title, MaterialShapes.SoftBurst, colors.errorContainer, colors.onErrorContainer, onOpenRadio))
+        add(ExploreShortcutEntry("podcasts", Icons.Rounded.Podcasts, com.luc4n3x.levyra.ui.i18n.podcastCopy(strings.code).title, MaterialShapes.Puffy, colors.secondary, colors.onSecondary) { onSelect(ExploreShortcut.Podcasts) })
         add(ExploreShortcutEntry("jam", Icons.Rounded.PersonAdd, strings.jamTitle, MaterialShapes.Cookie9Sided, colors.inversePrimary, colors.onPrimaryContainer, onOpenJam))
     }
     Column(
@@ -27188,13 +25239,13 @@ private fun TrackGlassCard(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                track.title,
+            LevyraMediaTitle(
+                track.title, explicit = track.explicit,
                 color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = LevyraTypeRhythm.lineHeight(14.sp),
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -27295,8 +25346,8 @@ private fun VideoGlassCard(
                 }
             }
         }
-        Text(
-            text = track.title,
+        LevyraMediaTitle(
+            text = track.title, explicit = track.explicit,
             color = LevyraText,
             fontSize = 14.5.sp,
             lineHeight = LevyraTypeRhythm.lineHeight(14.5.sp),
@@ -27318,22 +25369,18 @@ private fun VideoGlassCard(
     }
 }
 
-@Composable
-private fun BottomTabsScrim() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(LevyraTabScrimHeight)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.Transparent,
-                        LevyraBlack.copy(alpha = 0.34f),
-                        LevyraBlack.copy(alpha = 0.72f)
-                    )
-                )
-            )
+private fun Modifier.bottomTabsScrim(morph: com.luc4n3x.levyra.ui.components.DockMorph?): Modifier = drawWithCache {
+    val scrim = Brush.verticalGradient(
+        0f to Color.Transparent,
+        0.5f to LevyraBlack.copy(alpha = 0.34f),
+        1f to LevyraBlack.copy(alpha = 0.72f),
+        startY = 0f,
+        endY = LevyraTabScrimHeight.toPx()
     )
+    onDrawBehind {
+        val keep = 1f - (morph?.fraction ?: 0f)
+        if (keep > 0f) drawRect(scrim, alpha = keep)
+    }
 }
 
 @Composable
@@ -27342,12 +25389,16 @@ internal fun BottomTabs(
     compaction: () -> Float,
     onSelect: (LevyraTab) -> Unit
 ) {
-    val entries = rememberLevyraTabEntries()
+    if (LevyraIsDefaultSkin) return DefaultBottomTabs(selected, compaction, onSelect, LevyraTabBarHeight, LevyraTabBarCompactHeight)
+    val entries = rememberLevyraBarEntries(com.luc4n3x.levyra.domain.NavDestinations.defaultOrder)
     val animationsEnabled = LocalAnimationsEnabled.current
     val haptics = LocalLevyraHaptics.current
     val isLight = LevyraIsLight
     val selectedTint = LevyraText
-    val selectedIndex = entries.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
+    val activeIndex = entries.indexOfFirst { it.tab == selected }
+    var parkedIndex by remember { mutableIntStateOf(0) }
+    if (activeIndex >= 0) SideEffect { parkedIndex = activeIndex }
+    val selectedIndex = if (activeIndex >= 0) activeIndex else parkedIndex
     val indicatorPosition by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = if (animationsEnabled) {
@@ -27384,6 +25435,7 @@ internal fun BottomTabs(
                             )
                         }
                         .size(width = indicatorWidth, height = LevyraTabIndicatorHeight)
+                        .graphicsLayer { alpha = if (activeIndex >= 0) 1f else 0f }
                         .dockMorphAnchorBackground(dockMorph, indicatorColor, LevyraTabIndicatorShape)
                 )
 
@@ -27414,73 +25466,6 @@ internal fun BottomTabs(
     }
 }
 
-
-@Composable
-private fun PageHeader(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            title,
-            color = LevyraText,
-            fontSize = 32.sp,
-            lineHeight = LevyraTypeRhythm.lineHeight(32.sp),
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-0.8).sp
-        )
-        Text(subtitle, color = LevyraMuted, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, lineHeight = 19.sp)
-    }
-}
-
-
-@Composable
-private fun QuickChips(languageCode: String, onClick: (String) -> Unit) {
-    val chips = LevyraContentLocales.quickSearches(languageCode)
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        chips.forEach { chip ->
-            QuickSearchChip(label = chip, onClick = { onClick(chip) })
-        }
-    }
-}
-
-@Composable
-private fun QuickSearchChip(label: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val corner = levyraExpressiveCorner(
-        interactionSource = interaction,
-        rest = 22.dp,
-        pressed = 12.dp,
-        label = "search-quick-chip-corner"
-    )
-    Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .levyraPressable(
-                onClick = onClick,
-                interactionSource = interaction,
-                role = Role.Button,
-                pressedScale = LevyraPressScale.Control
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = if (LevyraSkinManagesLayout) LevyraText else scheme.onSecondaryContainer,
-            style = LevyraType.cardTitle.copy(fontWeight = if (LevyraSkinManagesLayout) FontWeight.Medium else FontWeight.Bold),
-            modifier = Modifier
-                .clip(if (LevyraSkinManagesLayout) SkinChrome.chipShape else RoundedCornerShape(corner))
-                .background(if (LevyraSkinManagesLayout) LevyraPanel else scheme.secondaryContainer)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        )
-    }
-}
 
 @Composable
 private fun SearchSummary(state: LevyraUiState) {
@@ -27840,7 +25825,24 @@ private fun skinManagesStudio(id: String): Boolean =
 
 @Composable
 private fun SettingsHubHeader(onClose: () -> Unit) {
+    if (LevyraIsQobuz) return QobuzSettingsHeader(onClose)
+    if (LevyraIsAtelier) return AtelierSettingsHeader(onClose)
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) return MonoSettingsHeader(onClose)
     val strings = LocalLevyraStrings.current
+    if (LevyraIsDefaultSkin) return DefaultSettingsHubHeader(strings.settings, strings.close, onClose)
+    if (LevyraUtilityStyleActive && !SkinChrome.active) {
+        val tone = settingsCategoryTone(settingsGroupSeed(SettingsHubGroup.Library))
+        return LevyraUtilityHeader(
+            title = strings.settings,
+            subtitle = strings.settingsSubtitle,
+            icon = Icons.Rounded.Settings,
+            onBack = onClose,
+            backDescription = strings.close,
+            compact = true,
+            medallionColor = tone.container,
+            medallionContentColor = tone.content
+        )
+    }
     if (SkinChrome.active) PrismPageHeader(strings.settings, strings.settingsSubtitle) {
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, strings.close, tint = LevyraText) }
     } else Row(
@@ -27880,17 +25882,6 @@ private fun SettingsSkinSelection(interfaceSettings: LevyraInterfaceSettings, on
     }
 }
 
-@Composable
-private fun settingsTileShape(interactionSource: MutableInteractionSource, first: Boolean, last: Boolean): Shape {
-    val outer = if (SkinChrome.active) SkinChrome.outerCorner else levyraExpressiveCorner(interactionSource, rest = 24.dp, pressed = 14.dp, label = "settingsTileOuter")
-    val inner = if (SkinChrome.active) SkinChrome.innerCorner else levyraExpressiveCorner(interactionSource, rest = 6.dp, pressed = 14.dp, label = "settingsTileInner")
-    return RoundedCornerShape(
-        topStart = if (first) outer else inner,
-        topEnd = if (first) outer else inner,
-        bottomEnd = if (last) outer else inner,
-        bottomStart = if (last) outer else inner
-    )
-}
 
 private fun settingsChoiceContainer(active: Boolean): Color =
     if (SkinChrome.active) {
@@ -27979,13 +25970,13 @@ private fun artistPlayContent(fallback: Color): Color = when {
     else -> fallback
 }
 
-private fun artistBiographyBackground(accentBrush: Brush): Modifier =
+internal fun artistBiographyBackground(accentBrush: Brush): Modifier =
     Modifier.clip(if (LevyraSkinManagesLayout) RoundedCornerShape(SkinChrome.outerCorner) else ArtistBiographyShape)
         .background(LevyraPanel)
         .then(if (LevyraSkinManagesLayout) Modifier else Modifier.background(accentBrush))
 
 private fun LazyListScope.studioHomeFilteredSections(c: StudioHomeContext, flowShortcutTracks: List<Track>, statusBarTop: Dp, homeTopPadding: Dp, spotifyFilter: SpotifyHomeFilter, shownOrder: List<HomeSectionId>, youtubeMusicHome: com.luc4n3x.levyra.ui.youtubemusic.YoutubeMusicHomeShelfUi?, homeRadio: HomeRadioState, homeDiscovery: DiscoveryHomeHandle?, spotify: Boolean) {
-    if (spotify && spotifyFilter in setOf(SpotifyHomeFilter.Music, SpotifyHomeFilter.Following, SpotifyHomeFilter.Podcasts)) {
+    if (spotify && spotifyFilter.ownsPage) {
         spotifyHomeFilterItems(spotifyFilter, c.state, c.homeAlbums, c.newReleases?.tracks.orEmpty(), c.viewModel, c.onTrackActions)
         return
     }
@@ -27997,3 +25988,13 @@ private fun LazyListScope.studioHomeFilteredSections(c: StudioHomeContext, flowS
     }
     studioHomeSections(c, shownOrder, youtubeMusicHome, homeRadio, homeDiscovery)
 }
+
+private const val MiniLandingArmExpansion = 0.5f
+private const val MiniLandingRestExpansion = 0.001f
+private const val MiniReceiveExpansion = 0.3f
+private const val MiniReceiveOpenX = 0.035f
+private const val MiniReceiveOpenY = 0.12f
+private const val MiniReceiveDamping = 0.88f
+private const val MiniReceiveStiffness = 520f
+private const val MiniLandingDamping = 0.64f
+private const val MiniLandingStiffness = 460f

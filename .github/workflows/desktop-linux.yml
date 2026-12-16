@@ -1,0 +1,189 @@
+name: Desktop Linux Build
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "gradle.properties"
+      - "app/src/main/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "providers/*/android/src/main/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/main/java/com/luc4n3x/levyra/data/PlaybackConcurrency.kt"
+      - "providers/spotify/android/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyArtistAudience.kt"
+      - "providers/spotify/android/src/main/java/com/luc4n3x/levyra/data/spotify/SpotifyHttpBody.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/update/LevyraReleaseContent.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/theme/LevyraTypeRhythm.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/AppUpdateProgress.kt"
+      - "app/src/main/java/com/luc4n3x/levyra/update/ReleaseHighlights.kt"
+      - "app/src/main/res/drawable*/onboarding_levyra_brand.*"
+      - "app/src/main/java/com/luc4n3x/levyra/domain/**"
+      - "providers/*/android/src/main/java/com/luc4n3x/levyra/domain/**"
+      - "app/src/main/java/com/luc4n3x/levyra/ui/i18n/**"
+      - "providers/tidal/android/src/main/java/com/luc4n3x/levyra/player/offline/TidalDashFlac.kt"
+      - "app/src/test/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/test/java/com/luc4n3x/levyra/core/LevyraSourceRoots.kt"
+      - "providers/*/android/src/test/java/com/luc4n3x/levyra/data/hqaudio/**"
+      - "app/src/test/resources/**"
+      - "providers/youtube/extractor/**"
+      - "modules/nexus/**"
+      - "modules/automix/**"
+      - "vendor/quickjs-ng/**"
+      - ".github/workflows/desktop-linux.yml"
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "gradle.properties"
+      - ".github/workflows/desktop-linux.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        description: Version of the verified Android release
+        type: string
+        required: true
+      apk_commit:
+        description: Commit pinned by the verified APK release tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-${{ github.ref }}-${{ inputs.release_version || 'build' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux x64 packages and native playback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Resolve Levyra version
+        id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^levyraVersionName=//p' gradle.properties | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]
+          if [[ -n "$RELEASE_VERSION" && "$version" != "$RELEASE_VERSION" ]]; then
+            echo "::error::Linux version $version does not match Android release $RELEASE_VERSION"
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Install Linux runtime and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm fakeroot libvlc5 vlc-bin vlc-plugin-base xvfb dbus-x11 pulseaudio pulseaudio-utils desktop-file-utils libglib2.0-bin fonts-noto-core fonts-noto-cjk
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=levyra_test
+      - name: Test the shared app with native Linux audio
+        working-directory: desktop
+        env:
+          LEVYRA_NATIVE_SMOKE: "1"
+          LEVYRA_RENDER_PREVIEWS: "1"
+        run: dbus-run-session -- xvfb-run -a ./gradlew --stacktrace assemble check
+      - name: Build DEB, RPM and portable app image
+        working-directory: desktop
+        run: ./gradlew --stacktrace createReleaseDistributable packageReleaseDeb packageReleaseRpm
+      - name: Prepare checksummed Linux downloads
+        run: python3 desktop/packaging/linux/prepare_assets.py
+      - name: Install and smoke test the actual DEB
+        run: |
+          sudo apt-get install -y ./desktop/build/linux-assets/*.deb
+          dpkg-query -W levyra
+          rpm -qp --info desktop/build/linux-assets/*.rpm
+          dbus-run-session -- xvfb-run -a python3 desktop/packaging/linux/smoke_installed.py
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: Levyra-Linux-x64
+          path: desktop/build/linux-assets/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Levyra-Linux-test-evidence
+          path: |
+            desktop/core/build/reports/tests/
+            desktop/player/build/reports/tests/
+            desktop/app/build/reports/tests/
+            desktop/app/build/previews/
+            desktop/build/linux-smoke.log
+          retention-days: 14
+
+  publish:
+    name: Attach Linux packages to APK release
+    if: inputs.release_version != '' && github.ref == 'refs/heads/main'
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Levyra-Linux-x64
+          path: release-assets
+      - name: Upload checksummed Linux packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.linux.outputs.version }}
+          APK_COMMIT: ${{ inputs.apk_commit }}
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          tag_commit=$(git rev-list -n1 "refs/tags/$tag")
+          [[ "$APK_COMMIT" =~ ^[0-9a-f]{40}$ && "$tag_commit" == "$APK_COMMIT" ]]
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          jq -e '.isDraft == false' <<< "$release" >/dev/null
+
+          packages=("LEVYRA-Linux-$VERSION-x64.deb" "LEVYRA-Linux-$VERSION-x64.rpm" "LEVYRA-Linux-$VERSION-portable-x64.tar.gz")
+          patterns=()
+          verified=$(mktemp -d)
+
+          asset_exists() {
+            jq -e --arg name "$1" '.assets | any(.name == $name)' <<< "$release" >/dev/null
+          }
+
+          for package in "${packages[@]}"; do
+            checksum="$package.sha256"
+            sha256sum --check "$checksum"
+            patterns+=(--pattern "$package" --pattern "$checksum")
+            if asset_exists "$package"; then
+              if ! asset_exists "$checksum"; then
+                gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$verified" --pattern "$package"
+                (cd "$verified" && sha256sum "$package" > "$checksum")
+                gh release upload "$tag" "$verified/$checksum" --repo "$GITHUB_REPOSITORY"
+              fi
+            elif asset_exists "$checksum"; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$verified" --pattern "$checksum"
+              sha256sum --check "$verified/$checksum"
+              gh release upload "$tag" "$package" --repo "$GITHUB_REPOSITORY"
+            else
+              gh release upload "$tag" "$package" "$checksum" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$verified" --clobber "${patterns[@]}"
+          cd "$verified"
+          for package in "${packages[@]}"; do
+            sha256sum --check "$package.sha256"
+          done

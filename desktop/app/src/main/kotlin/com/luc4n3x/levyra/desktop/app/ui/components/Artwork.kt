@@ -25,20 +25,24 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.luc4n3x.levyra.data.ArtworkTier
+import com.luc4n3x.levyra.data.ArtworkTierOverride
+import com.luc4n3x.levyra.data.SizedArtwork
 import com.luc4n3x.levyra.desktop.app.ui.icons.LevyraIcons
 import com.luc4n3x.levyra.desktop.app.ui.theme.LevyraBrand
 import com.luc4n3x.levyra.desktop.core.artwork.ArtworkSource
 import com.luc4n3x.levyra.desktop.core.artwork.ArtworkSources
 
 @Composable
-fun Artwork(
+internal fun Artwork(
     url: String,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 10.dp,
-    iconSize: Dp = 24.dp
+    iconSize: Dp = 24.dp,
+    artworkTier: ArtworkTier? = null
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val request = rememberArtworkRequest(url)
+    val request = rememberArtworkRequest(url, artworkTier)
     var unavailable by remember(url) { mutableStateOf(false) }
 
     Box(
@@ -74,19 +78,29 @@ fun Artwork(
 }
 
 @Composable
-fun rememberArtworkRequest(url: String): ImageRequest? {
+internal fun rememberArtworkRequest(url: String, artworkTier: ArtworkTier? = null): ImageRequest? {
     val context = LocalPlatformContext.current
-    return remember(url, context) {
+    return remember(url, artworkTier, context) {
         when (val source = ArtworkSources.of(url)) {
             null -> null
-            is ArtworkSource.Remote -> imageRequest(context, source.url)
+            is ArtworkSource.Remote -> imageRequest(context, SizedArtwork(desktopVideoThumbnail(source.url)), artworkTier)
             is ArtworkSource.LocalFile -> imageRequest(context, source.path.toFile())
         }
     }
 }
 
-private fun imageRequest(context: PlatformContext, data: Any): ImageRequest =
+private val YoutubeThumbnailVariant = Regex("""/(default|mqdefault)\.jpg""")
+
+private fun desktopVideoThumbnail(url: String): String =
+    if (url.startsWith("https://i.ytimg.com/vi/") && '?' !in url) {
+        url.replace(YoutubeThumbnailVariant, "/hqdefault.jpg")
+    } else {
+        url
+    }
+
+private fun imageRequest(context: PlatformContext, data: Any, artworkTier: ArtworkTier? = null): ImageRequest =
     ImageRequest.Builder(context)
         .data(data)
+        .apply { extras.set(ArtworkTierOverride, artworkTier) }
         .crossfade(false)
         .build()

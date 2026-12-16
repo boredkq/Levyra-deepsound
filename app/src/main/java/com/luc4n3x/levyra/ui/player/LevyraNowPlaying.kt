@@ -1,8 +1,18 @@
 package com.luc4n3x.levyra.ui.player
 
+import androidx.compose.material.icons.rounded.GraphicEq
+import com.luc4n3x.levyra.ui.automix.AutoMixPlayerIndicator
+import com.luc4n3x.levyra.ui.components.LevyraMarqueeSpec
+import com.luc4n3x.levyra.ui.i18n.AutoMixStudioLabel
 import com.luc4n3x.levyra.ui.theme.*
-import com.luc4n3x.levyra.ui.PlayerAccentPair
 import com.luc4n3x.levyra.ui.theme.Nocturne78Palette
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
+import com.luc4n3x.levyra.ui.PlayerAccentPair
 import com.luc4n3x.levyra.ui.theme.LevyraIsNocturne
 
 import android.app.Activity
@@ -11,6 +21,8 @@ import android.content.Intent
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,8 +39,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,7 +52,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -48,69 +60,48 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.Subject
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Interests
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.BlurOn
+import com.luc4n3x.levyra.data.hqaudio.AlternativeTrackMatcher
+import com.luc4n3x.levyra.ui.trackAlbumHit
+import java.util.Locale
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Newspaper
-import androidx.compose.material.icons.rounded.Waves
-import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.luc4n3x.levyra.ui.components.LevyraPressScale
+import com.luc4n3x.levyra.ui.components.levyraPressable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -127,6 +118,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
+import com.luc4n3x.levyra.ui.i18n.SmartAudioText
+import com.luc4n3x.levyra.ui.i18n.smartAudioCopy
+import com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin
 import com.luc4n3x.levyra.data.ArtworkPalette
 import com.luc4n3x.levyra.data.ArtworkPaletteCache
 import com.luc4n3x.levyra.data.PlaybackSourceIdentity
@@ -134,9 +128,12 @@ import com.luc4n3x.levyra.data.youtubeWatchUrl
 import com.luc4n3x.levyra.domain.ArtistHit
 import com.luc4n3x.levyra.domain.PlayerBackgroundMode
 import com.luc4n3x.levyra.domain.PlayerVisualMode
+import com.luc4n3x.levyra.domain.RecommendationFeedbackKind
 import com.luc4n3x.levyra.domain.Track
-import com.luc4n3x.levyra.feature.cast.CastRouteButton
+import com.luc4n3x.levyra.feature.jam.JamRole
+import com.luc4n3x.levyra.ui.i18n.trackDislikeCopy
 import com.luc4n3x.levyra.feature.radio.isLiveRadio
+import com.luc4n3x.levyra.feature.radio.liveRadioSkipAvailable
 import com.luc4n3x.levyra.feature.radio.LiveRadioViewModel
 import com.luc4n3x.levyra.feature.radio.RadioStation
 import com.luc4n3x.levyra.player.LevyraPipBridge
@@ -153,9 +150,19 @@ import com.luc4n3x.levyra.ui.harmonizePlayerAccents
 import com.luc4n3x.levyra.ui.i18n.LevyraLiveRadioCatalog
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
+import com.luc4n3x.levyra.ui.i18n.sectionLoopCopy
 import com.luc4n3x.levyra.ui.i18n.systemPlayerCopy
+import com.luc4n3x.levyra.player.SectionLoopState
 import com.luc4n3x.levyra.ui.i18n.technicalAudioInfoCopy
 import com.luc4n3x.levyra.ui.i18n.trackCreditsCopy
+import com.luc4n3x.levyra.ui.i18n.shareMomentCopy
+import com.luc4n3x.levyra.ui.i18n.VisualCraftText
+import com.luc4n3x.levyra.ui.i18n.visualCraftCopy
+import com.luc4n3x.levyra.ui.share.StoryShareSheet
+import com.luc4n3x.levyra.domain.RepeatMode
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.AutoAwesome
 import com.luc4n3x.levyra.ui.isLevyraCompactLandscape
 import com.luc4n3x.levyra.ui.levyraCompactLandscapeVideoPaneWeight
 import com.luc4n3x.levyra.ui.levyraContentMaxWidthDp
@@ -180,11 +187,12 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val CreditsPrefetchDelayMs = 1_200L
-private const val CreditsCaptionRevealMs = 360
 private val MinimumFittedPlayerHeight = 600.dp
 private val ScrollingArtworkMax = 260.dp
 private val HeaderSideReserve = 108.dp
 private val HeaderButtonMinimumWidth = 40.dp
+private val HeaderMoreGlyph = 20.dp
+private const val HeaderMoreAlpha = 0.78f
 private val HeaderCenterMinimumWidth = 112.dp
 private const val DefaultBackdropFocus = 0.34f
 
@@ -200,19 +208,41 @@ fun LevyraNowPlaying(
     modeSwitchContent: (@Composable () -> Unit)? = null,
     videoSurfaceContent: (@Composable (Track, Modifier) -> Unit)? = null,
     gestureLayerContent: (@Composable (Track, PlayerGestureConfig, PlayerGestureMediaActions, PlayerGestureUiActions, androidx.compose.runtime.MutableState<PlayerVideoTransform>?, Modifier) -> Unit)? = null,
-    engagementContent: (@Composable (Track) -> Unit)? = null,
+    commentsEnabled: Boolean = false,
     similarSongsContent: (@Composable (Track) -> Unit)? = null,
     errorContent: (@Composable () -> Unit)? = null,
     playlistDialogContent: (@Composable () -> Unit)? = null,
     onOpenPlaylistDialog: ((Track) -> Unit)? = null
 ) {
-    val velvet = !LevyraSkinManagesLayout && state.interfaceSettings.playerVisualMode == PlayerVisualMode.CanvasImmersive
-    AppleMusicPlayerStyleScope(velvet) {
-        LevyraNowPlayingContent(
-            viewModel, state, morphAnchors, morphActive, collapseActions, modifier, motionSuspended,
-            modeSwitchContent, videoSurfaceContent, gestureLayerContent, engagementContent,
-            similarSongsContent, errorContent, playlistDialogContent, onOpenPlaylistDialog
-        )
+    var playerSheetOpen by remember { mutableStateOf(false) }
+    val spectrumShown = playerSpectrumVisible(state) && !playerSheetOpen
+    Column(modifier) {
+        Box(
+            Modifier
+                .weight(1f)
+                .then(if (spectrumShown) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+        ) {
+            if (state.interfaceSettings.playerFocusEnabled) {
+                PlayerFocus(viewModel, state, Modifier, videoSurfaceContent, errorContent)
+            } else {
+                val velvet = !LevyraSkinManagesLayout && state.interfaceSettings.playerVisualMode == PlayerVisualMode.CanvasImmersive
+                AppleMusicPlayerStyleScope(velvet) {
+                    LevyraNowPlayingContent(
+                        viewModel, state, morphAnchors, morphActive, collapseActions, Modifier, motionSuspended,
+                        modeSwitchContent, videoSurfaceContent, gestureLayerContent, commentsEnabled,
+                        similarSongsContent, errorContent, playlistDialogContent, onOpenPlaylistDialog,
+                        onSheetOpenChange = { open -> playerSheetOpen = open }
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = spectrumShown,
+            enter = expandVertically(expandFrom = Alignment.Top),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top)
+        ) {
+            PlayerSpectrumStrip(state)
+        }
     }
 }
 
@@ -228,11 +258,12 @@ private fun LevyraNowPlayingContent(
     modeSwitchContent: (@Composable () -> Unit)?,
     videoSurfaceContent: (@Composable (Track, Modifier) -> Unit)?,
     gestureLayerContent: (@Composable (Track, PlayerGestureConfig, PlayerGestureMediaActions, PlayerGestureUiActions, androidx.compose.runtime.MutableState<PlayerVideoTransform>?, Modifier) -> Unit)?,
-    engagementContent: (@Composable (Track) -> Unit)?,
+    commentsEnabled: Boolean,
     similarSongsContent: (@Composable (Track) -> Unit)?,
     errorContent: (@Composable () -> Unit)?,
     playlistDialogContent: (@Composable () -> Unit)?,
-    onOpenPlaylistDialog: ((Track) -> Unit)?
+    onOpenPlaylistDialog: ((Track) -> Unit)?,
+    onSheetOpenChange: (Boolean) -> Unit = {}
 ) {
     val strings = LocalLevyraStrings.current
     val track = state.currentTrack
@@ -290,7 +321,8 @@ private fun LevyraNowPlayingContent(
     val activePalette by rememberArtworkPalette(
         paletteKey = if (fixedAccents == null) paletteKey else "",
         artworkUrl = paletteArtworkUrl,
-        fallback = fallbackPalette
+        fallback = fallbackPalette,
+        retainPreviousUntilLoaded = true
     )
     val motionEnabled = animated && !state.isVideoMode && !motionSuspended
     var canvasBackdropPalette by remember(track?.id, state.isVideoMode) {
@@ -301,7 +333,10 @@ private fun LevyraNowPlayingContent(
     val artworkTargets = remember(rawPrimaryTarget, rawSecondaryTarget) {
         harmonizePlayerAccents(rawPrimaryTarget, rawSecondaryTarget)
     }
-    val harmonizedTargets = fixedAccents ?: artworkTargets
+    val canvasTargets = canvasBackdropPalette
+        ?.takeIf { palette -> motionEnabled && palette.identityKey == state.motionArtwork?.identityKey }
+        ?.let { palette -> remember(palette) { harmonizePlayerAccents(palette.primary, palette.secondary) } }
+    val harmonizedTargets = fixedAccents ?: canvasTargets ?: artworkTargets
     val primaryTarget = harmonizedTargets.primary
     val secondaryTarget = harmonizedTargets.secondary
     val primary by animateColorAsState(
@@ -335,7 +370,17 @@ private fun LevyraNowPlayingContent(
         )
     }
     var showActions by remember { mutableStateOf(false) }
+    var showRelay by remember { mutableStateOf(false) }
+    val relayState by viewModel.relayViewModel.relayState.collectAsStateWithLifecycle()
+    var dislikeUndoTrack by remember { mutableStateOf<Track?>(null) }
+    LaunchedEffect(dislikeUndoTrack) {
+        if (dislikeUndoTrack != null) {
+            delay(DislikeUndoVisibleMs)
+            dislikeUndoTrack = null
+        }
+    }
     var showTechnicalAudioInfo by remember(track?.id) { mutableStateOf(false) }
+    var storySharePositionMs by androidx.compose.runtime.saveable.rememberSaveable(track?.id) { mutableStateOf<Long?>(null) }
     var showTrackCredits by remember(track?.id) { mutableStateOf(false) }
     var creditWriters by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     LaunchedEffect(track?.id, track?.composer, liveRadio) {
@@ -365,9 +410,9 @@ private fun LevyraNowPlayingContent(
         if (playerArtistHits.size < 2) showArtistPicker = false
     }
     var spotifyArtistProfile by remember(track?.id) { mutableStateOf<com.luc4n3x.levyra.domain.ArtistProfile?>(null) }
-    LaunchedEffect(track?.id, LevyraIsSpotify) {
+    LaunchedEffect(track?.id, LevyraIsSpotify, com.luc4n3x.levyra.ui.theme.LevyraIsMono) {
         val activeTrack = track
-        if (LevyraIsSpotify && activeTrack != null && !activeTrack.isLiveRadio()) {
+        if ((LevyraIsSpotify || com.luc4n3x.levyra.ui.theme.LevyraIsMono) && activeTrack != null && !activeTrack.isLiveRadio()) {
             spotifyArtistProfile = viewModel.playerArtistProfile(activeTrack)
         }
     }
@@ -405,11 +450,13 @@ private fun LevyraNowPlayingContent(
         }
     }
 
-    val artworkRestsFullBleed = nocturne || velvetAppleMusic || LevyraIsSpotify || state.isPlaying ||
+    val artworkRestsFullBleed = if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) state.isPlaying else nocturne || velvetAppleMusic || LevyraIsSpotify || state.isPlaying ||
         state.interfaceSettings.playerVisualMode == PlayerVisualMode.Artwork ||
         state.interfaceSettings.playerVisualMode == PlayerVisualMode.Folio ||
         state.interfaceSettings.playerVisualMode == PlayerVisualMode.Flow ||
-        state.interfaceSettings.playerVisualMode == PlayerVisualMode.Pulse
+        state.interfaceSettings.playerVisualMode == PlayerVisualMode.Pulse ||
+        state.interfaceSettings.playerVisualMode == PlayerVisualMode.Ember ||
+        state.interfaceSettings.playerVisualMode == PlayerVisualMode.Stack
     val artRestScale = if (artworkRestsFullBleed) 1f else LevyraPlayerDesign.ArtworkPausedScale
     val artRestOffset = if (artworkRestsFullBleed) 0.dp else 4.dp
     SideEffect {
@@ -429,14 +476,19 @@ private fun LevyraNowPlayingContent(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (com.luc4n3x.levyra.ui.theme.LevyraIsAtelier && track != null && !state.isVideoMode && !liveRadio) Color.Transparent else Color.Black)
     ) {
         val layoutMode = resolveLevyraLayoutMode(maxWidth.value, maxHeight.value)
         val compactLandscape = isLevyraCompactLandscape(maxWidth.value, maxHeight.value)
         val playerPane = resolveNowPlayingPane(maxWidth.value, maxHeight.value, state.isVideoMode)
-        val appleMusicCanvas = AppleMusicCanvas(state.motionArtwork, motionEnabled && !lyricsFlip.lyricsSettled, state.interfaceSettings.canvasQuality, livingArtwork)
+        val atelierScene = com.luc4n3x.levyra.ui.theme.LevyraIsAtelier && track != null && !state.isVideoMode && !liveRadio && playerPane != LevyraPlayerPane.SideBySide
+        if (com.luc4n3x.levyra.ui.theme.LevyraIsAtelier && !atelierScene) Box(Modifier.matchParentSize().background(Color.Black))
+        val appleMusicCanvas = AppleMusicCanvas(state.motionArtwork, motionEnabled && !lyricsFlip.lyricsSettled, state.interfaceSettings.canvasQuality, livingArtwork = null)
         val appleMusicImmersive = appleMusicPlayer && appleMusicCanvasImmersive(appleMusicCanvas, maxWidth, maxHeight, state.isVideoMode)
         val showTopArtistCluster = playerArtistHits.size > 1 &&
+            !LevyraIsQobuz &&
+            !com.luc4n3x.levyra.ui.theme.LevyraIsAtelier &&
+            !com.luc4n3x.levyra.ui.theme.LevyraIsMono &&
             !appleMusicImmersive &&
             !liveRadio &&
             !state.isVideoMode &&
@@ -475,7 +527,6 @@ private fun LevyraNowPlayingContent(
         LaunchedEffect(
             motionEnabled,
             motionBackdropVisible,
-            backgroundMode,
             state.motionArtwork?.identityKey
         ) {
             val activeIdentity = state.motionArtwork?.identityKey
@@ -484,29 +535,14 @@ private fun LevyraNowPlayingContent(
                     palette = canvasBackdropPalette,
                     motionEnabled = motionEnabled,
                     motionBackdropVisible = motionBackdropVisible,
-                    backgroundMode = backgroundMode,
                     activeIdentity = activeIdentity
                 )
             ) {
                 canvasBackdropPalette = null
             }
         }
-        val canvasBackdropTargets = canvasBackdropPalette
-            ?.takeIf { fixedAccents == null }
-            ?.takeIf { palette ->
-                canvasBackdropPaletteMatches(
-                    palette = palette,
-                    motionEnabled = motionEnabled,
-                    motionBackdropVisible = motionBackdropVisible,
-                    backgroundMode = backgroundMode,
-                    activeIdentity = state.motionArtwork?.identityKey
-                )
-            }
-            ?.let { palette -> harmonizePlayerAccents(palette.primary, palette.secondary) }
-        val backdropPrimaryTarget = canvasBackdropTargets?.primary ?: primaryTarget
-        val backdropSecondaryTarget = canvasBackdropTargets?.secondary ?: secondaryTarget
-        val backdropAmbience = remember(backdropPrimaryTarget, backdropSecondaryTarget) {
-            playerAmbienceOf(backdropPrimaryTarget, backdropSecondaryTarget)
+        val backdropAmbience = remember(primaryTarget, secondaryTarget) {
+            playerAmbienceOf(primaryTarget, secondaryTarget)
         }
         val acceptDynamicBackdropPalette: (MotionBackdropPalette?) -> Unit = { palette ->
             val activeIdentity = state.motionArtwork?.identityKey
@@ -545,7 +581,7 @@ private fun LevyraNowPlayingContent(
             DefaultBackdropFocus
         }
 
-        PlayerVisualHost(
+        if (!atelierScene && deckLayout.usesPlayerBackground()) PlayerVisualHost(
             backgroundMode = backgroundMode,
             artworkUrl = artworkUrl,
             ambience = backdropAmbience,
@@ -558,6 +594,7 @@ private fun LevyraNowPlayingContent(
         )
 
         val headerButtonFill = surfaces.controlQuiet
+        val headerTint = if (com.luc4n3x.levyra.ui.LevyraIsPrismOnly && com.luc4n3x.levyra.ui.theme.LevyraActivePalette.isLight) Color(0xFF17121A) else LevyraPlayerDesign.TextPrimary
         val headerButtonBorder = if (surfaces.amoled) surfaces.outline else Color.Transparent
         val headerButtonSize = if (compactPlayer) LevyraPlayerDesign.HeaderButtonCompact else LevyraPlayerDesign.HeaderButton
         val headerSlotWidth = maxOf(headerButtonSize, HeaderButtonMinimumWidth)
@@ -565,8 +602,6 @@ private fun LevyraNowPlayingContent(
             isVideoMode = state.isVideoMode,
             isLiveRadio = liveRadio,
             hasTrack = track != null,
-            hasSubtitles = track?.videoSubtitleTracks?.isNotEmpty() == true,
-            videoQualityAvailable = state.videoQuality.available,
             slotWidthDp = headerSlotWidth.value,
             spacingDp = LevyraPlayerDesign.SpaceXs.value,
             sideReserveDp = HeaderSideReserve.value
@@ -574,16 +609,31 @@ private fun LevyraNowPlayingContent(
         val headerCentered = headerPolicy.centerLocked
 
         val headerLeading: @Composable () -> Unit = {
-            PlayerGlassIconButton(
-                icon = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = strings.collapsePlayer,
-                size = headerButtonSize,
-                iconSize = 24.dp,
-                fill = headerButtonFill,
-                borderTop = headerButtonBorder,
-                borderBottom = headerButtonBorder,
-                onClick = collapseActions.collapse
-            )
+            if (appleMusicPlayer) {
+                PlayerGlassIconButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = strings.collapsePlayer,
+                    size = headerButtonSize,
+                    iconSize = 24.dp,
+                    fill = headerButtonFill,
+                    tint = headerTint,
+                    borderTop = headerButtonBorder,
+                    borderBottom = headerButtonBorder,
+                    onClick = collapseActions.collapse
+                )
+            } else {
+                Box(
+                    Modifier
+                        .size(LevyraPlayerDesign.MinimumTouchTarget)
+                        .clearAndSetSemantics {
+                            contentDescription = strings.collapsePlayer
+                            onClick(label = strings.collapsePlayer) {
+                                collapseActions.collapse()
+                                true
+                            }
+                        }
+                )
+            }
         }
         val headerCenter: @Composable () -> Unit = {
             if (track != null && (track.videoUrl.isNotBlank() || track.counterpartVideoId.isNotBlank())) {
@@ -597,121 +647,78 @@ private fun LevyraNowPlayingContent(
             }
         }
         val headerTrailing: @Composable () -> Unit = {
-            if (!state.isVideoMode && !liveRadio) {
-                CastRouteButton(modifier = Modifier.size(headerButtonSize))
-            }
-            if (state.isVideoMode) {
-                if (track?.videoSubtitleTracks?.isNotEmpty() == true) {
-                    var subtitleMenuExpanded by remember(track.id) { mutableStateOf(false) }
-                    Box {
-                        PlayerGlassIconButton(
-                            icon = Icons.Rounded.Subtitles,
-                            contentDescription = strings.subtitlesLabel,
-                            size = headerButtonSize,
-                            iconSize = 19.dp,
-                            tint = if (state.selectedVideoSubtitleId != null) surfaces.activeContent else surfaces.contentMuted,
-                            fill = headerButtonFill,
-                            borderTop = headerButtonBorder,
-                            borderBottom = headerButtonBorder,
-                            onClick = { subtitleMenuExpanded = true }
-                        )
-                        DropdownMenu(
-                            expanded = subtitleMenuExpanded,
-                            onDismissRequest = { subtitleMenuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(strings.subtitlesOff) },
-                                leadingIcon = {
-                                    if (state.selectedVideoSubtitleId == null) {
-                                        Icon(Icons.Rounded.Check, contentDescription = null)
-                                    }
-                                },
-                                onClick = {
-                                    subtitleMenuExpanded = false
-                                    viewModel.selectVideoSubtitle(null)
-                                }
-                            )
-                            track.videoSubtitleTracks.forEach { subtitle ->
-                                DropdownMenuItem(
-                                    text = { Text(subtitle.label.ifBlank { subtitle.languageCode }) },
-                                    leadingIcon = {
-                                        if (state.selectedVideoSubtitleId == subtitle.id) {
-                                            Icon(Icons.Rounded.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        subtitleMenuExpanded = false
-                                        viewModel.selectVideoSubtitle(subtitle.id)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-                if (state.videoQuality.available) {
-                    var qualityMenuExpanded by remember(track?.id) { mutableStateOf(false) }
-                    Box {
-                        PlayerGlassIconButton(
-                            icon = Icons.Rounded.HighQuality,
-                            contentDescription = strings.videoQuality,
-                            size = headerButtonSize,
-                            iconSize = 19.dp,
-                            tint = surfaces.contentMuted,
-                            fill = headerButtonFill,
-                            borderTop = headerButtonBorder,
-                            borderBottom = headerButtonBorder,
-                            onClick = { if (!state.videoQuality.switching) qualityMenuExpanded = true }
-                        )
-                        DropdownMenu(
-                            expanded = qualityMenuExpanded,
-                            onDismissRequest = { qualityMenuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(strings.videoQualityAuto) },
-                                onClick = {
-                                    qualityMenuExpanded = false
-                                    viewModel.selectVideoQuality(null)
-                                }
-                            )
-                            state.videoQuality.ladder.forEach { rung ->
-                                DropdownMenuItem(
-                                    text = { Text(rung.label) },
-                                    leadingIcon = {
-                                        if (state.videoQuality.activeLabel == rung.label) {
-                                            Icon(Icons.Rounded.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        qualityMenuExpanded = false
-                                        viewModel.selectVideoQuality(rung.label)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+            if (state.isVideoMode && track != null) {
+                var videoOptionsOpen by remember(track.id) { mutableStateOf(false) }
                 PlayerGlassIconButton(
-                    icon = Icons.Rounded.PictureInPictureAlt,
-                    contentDescription = strings.pictureInPicture,
+                    icon = Icons.Rounded.Tune,
+                    contentDescription = strings.videoOptions,
                     size = headerButtonSize,
-                    iconSize = 19.dp,
+                    iconSize = 20.dp,
                     fill = headerButtonFill,
+                    tint = if (state.selectedVideoSubtitleId != null) surfaces.activeContent else headerTint,
                     borderTop = headerButtonBorder,
                     borderBottom = headerButtonBorder,
-                    onClick = { LevyraPipBridge.enter() }
+                    onClick = {
+                        if (!liveRadio) viewModel.loadVideoSources()
+                        videoOptionsOpen = true
+                    }
                 )
+                if (videoOptionsOpen) {
+                    val videoSources by viewModel.videoSources.collectAsStateWithLifecycle()
+                    VideoOptionsSheet(
+                        quality = state.videoQuality,
+                        subtitles = track.videoSubtitleTracks,
+                        selectedSubtitleId = state.selectedVideoSubtitleId,
+                        sources = videoSources,
+                        showSources = !liveRadio,
+                        switching = state.isResolving,
+                        onPictureInPicture = {
+                            videoOptionsOpen = false
+                            LevyraPipBridge.enter()
+                        },
+                        onQuality = viewModel::selectVideoQuality,
+                        onSubtitle = viewModel::selectVideoSubtitle,
+                        onSource = { videoId ->
+                            videoOptionsOpen = false
+                            viewModel.selectVideoSource(videoId)
+                        },
+                        onDismiss = { videoOptionsOpen = false }
+                    )
+                }
             }
-            if (track != null) {
+            if (track != null && LevyraIsQobuz) {
+                QobuzPlayerMoreButton(strings.more) { showActions = true }
+            } else if (track != null && appleMusicPlayer && liveRadio) {
                 PlayerGlassIconButton(
-                    icon = Icons.Rounded.MoreHoriz,
+                    icon = PlayerIcons.more,
                     contentDescription = strings.more,
                     size = headerButtonSize,
                     iconSize = 22.dp,
                     fill = headerButtonFill,
+                    tint = headerTint,
                     borderTop = headerButtonBorder,
                     borderBottom = headerButtonBorder,
                     onClick = { showActions = true }
                 )
+            } else if (track != null && !appleMusicPlayer) {
+                Box(
+                    modifier = Modifier
+                        .size(LevyraPlayerDesign.MinimumTouchTarget)
+                        .levyraPressable(
+                            onClick = { showActions = true },
+                            role = Role.Button,
+                            pressedScale = LevyraPressScale.Control
+                        )
+                        .clearAndSetSemantics { contentDescription = strings.more },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = PlayerIcons.more,
+                        contentDescription = null,
+                        tint = headerTint.copy(alpha = HeaderMoreAlpha),
+                        modifier = Modifier.size(HeaderMoreGlyph)
+                    )
+                }
             }
         }
 
@@ -820,7 +827,30 @@ private fun LevyraNowPlayingContent(
                     text = gestureFeedback,
                     modifier = Modifier.align(Alignment.Center)
                 )
+                if (state.audioSettings.autoMixEnabled && !state.isVideoMode && !liveRadio) {
+                    AutoMixPlayerIndicator(
+                        onOpen = viewModel::openAutoMixStudio,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LevyraPlayerDesign.SpaceMd)
+                    )
+                }
             }
+        }
+
+        if (showArtworkPreview && artworkPreviewAvailable && track != null) {
+            ArtworkPreviewOverlay(
+                artworkUrl = artworkUrl,
+                title = track.title,
+                previewLabel = strings.artworkPreview,
+                closeLabel = strings.close,
+                saveLabel = strings.saveArtwork,
+                savedMessage = strings.artworkSaved,
+                saveFailedMessage = strings.artworkSaveFailed,
+                onFeedback = { message ->
+                    gestureFeedback = message
+                    gestureFeedbackEvent += 1
+                },
+                onDismiss = { showArtworkPreview = false }
+            )
         }
 
         val mediaHeroBlock: @Composable (Track, Dp, Dp?) -> Unit = { activeTrack, heroSize, cornerOverride ->
@@ -867,7 +897,7 @@ private fun LevyraNowPlayingContent(
                         track = activeTrack,
                         artworkUrl = artworkUrl,
                         motionArtwork = state.motionArtwork,
-                        livingArtwork = livingArtwork,
+                        livingArtwork = livingArtwork.takeUnless { appleMusicPlayer },
                         animationsEnabled = animated && !state.isVideoMode,
                         motionEnabled = motionEnabled && !lyricsFlip.lyricsSettled,
                         isPlaying = state.isPlaying,
@@ -878,7 +908,7 @@ private fun LevyraNowPlayingContent(
                         swipeOffset = swipeOffset,
                         artScale = artScale,
                         artOffset = artOffset,
-                        glowColor = if (!nocturne && (deckLayout == PlayerDeckLayout.Levyra || deckLayout == PlayerDeckLayout.Sleeve || deckLayout == PlayerDeckLayout.Pulse || deckLayout == PlayerDeckLayout.Halo)) primary else Color.Transparent,
+                        glowColor = if (!nocturne && (deckLayout == PlayerDeckLayout.Levyra || deckLayout == PlayerDeckLayout.Cinema || deckLayout == PlayerDeckLayout.Pulse || deckLayout == PlayerDeckLayout.Ember)) primary else Color.Transparent,
                         modifier = Modifier
                             .fillMaxSize()
                             .playerLyricsFlipFace(
@@ -887,10 +917,10 @@ private fun LevyraNowPlayingContent(
                                 depth = lyricsFlipDepth,
                                 rightToLeft = rightToLeft
                             ),
-                        dynamicBackdropEnabled = backgroundMode == PlayerBackgroundMode.Dynamic &&
-                            motionBackdropVisible,
+                        dynamicBackdropEnabled = motionBackdropVisible && fixedAccents == null,
                         onDynamicBackdropPalette = acceptDynamicBackdropPalette,
-                        staticPresentation = LevyraIsSpotify
+                        staticPresentation = LevyraIsSpotify,
+                        staticArtworkMotion = deckLayout != PlayerDeckLayout.Ember
                     )
                     if (lyricsFlipAvailable && lyricsFlip.lyricsComposed) {
                         PlayerLyricsCard(
@@ -954,23 +984,6 @@ private fun LevyraNowPlayingContent(
                     )
                 }
 
-                if (showArtworkPreview && artworkPreviewAvailable) {
-                    ArtworkPreviewOverlay(
-                        artworkUrl = artworkUrl,
-                        title = activeTrack.title,
-                        previewLabel = strings.artworkPreview,
-                        closeLabel = strings.close,
-                        saveLabel = strings.saveArtwork,
-                        savedMessage = strings.artworkSaved,
-                        saveFailedMessage = strings.artworkSaveFailed,
-                        onFeedback = { message ->
-                            gestureFeedback = message
-                            gestureFeedbackEvent += 1
-                        },
-                        onDismiss = { showArtworkPreview = false }
-                    )
-                }
-
             }
         }
 
@@ -1029,12 +1042,27 @@ private fun LevyraNowPlayingContent(
                             ?: viewModel.openArtist(activeTrack, artistIndex)
                     },
                     onToggleFavorite = { viewModel.toggleFavorite(activeTrack) },
-                    modifier = lyricsFlipSwipeModifier
+                    modifier = lyricsFlipSwipeModifier,
+                    moreLabel = strings.more,
+                    onMore = { showActions = true }.takeIf { appleMusicPlayer }
                 )
             }
         }
 
+        val mixChapters by viewModel.mixChapters.collectAsStateWithLifecycle()
         val progressBlock: @Composable (PlayerProgressStyle) -> Unit = { style ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+            mixChapters?.takeIf { LevyraIsDefaultSkin && !liveRadio }?.let { chapters ->
+                MixChapterStrip(
+                    chapters = chapters,
+                    positionMs = state.positionMs,
+                    activeColor = if (nocturne) primary else heroTone,
+                    inactiveColor = LevyraPlayerDesign.TrackInactive,
+                    contentColor = surfaces.content,
+                    animated = animated,
+                    onOpen = viewModel::openMixChapters
+                )
+            }
             if (liveRadio) {
                 Box(
                     modifier = Modifier
@@ -1063,10 +1091,12 @@ private fun LevyraNowPlayingContent(
                     style = style
                 )
             }
+            }
         }
 
         val transportBlock: @Composable () -> Unit = {
             if (liveRadio) {
+                val radioFavorites by viewModel.favoriteRadioStations.collectAsStateWithLifecycle(initialValue = emptyList())
                 PlayerLiveRadioTransport(
                     isPlaying = state.isPlaying,
                     isResolving = state.isResolving,
@@ -1074,8 +1104,11 @@ private fun LevyraNowPlayingContent(
                     compact = compactPlayer,
                     animated = animated,
                     strings = strings,
+                    canSkip = liveRadioSkipAvailable(radioFavorites, track?.id),
                     onStop = viewModel::closePlayer,
-                    onToggle = viewModel::togglePlay
+                    onPrevious = viewModel::previous,
+                    onToggle = viewModel::togglePlay,
+                    onNext = viewModel::next
                 )
             } else {
                 PlayerTransportBar(
@@ -1087,6 +1120,7 @@ private fun LevyraNowPlayingContent(
                     compact = compactPlayer,
                     animated = animated,
                     useAuraPlayPause = !nocturne && visualMode.usesAuraPlayPause(),
+                    useExpressivePlayPill = !nocturne && visualMode.usesExpressivePlayPill(),
                     labels = playerControlLabels,
                     onShuffle = viewModel::toggleShuffle,
                     onPrevious = viewModel::previous,
@@ -1099,7 +1133,10 @@ private fun LevyraNowPlayingContent(
 
         val dockActionsFor: @Composable (Track) -> List<PlayerDockAction> = { activeTrack ->
             val isDownloaded = activeTrack.id in state.downloadedTrackIds
+            val playerIcons = PlayerIcons
+            val localMode = com.luc4n3x.levyra.ui.localmode.LocalLevyraLocalMode.current
             remember(
+                playerIcons,
                 activeTrack.id,
                 state.showLyrics,
                 state.isVideoMode,
@@ -1112,9 +1149,11 @@ private fun LevyraNowPlayingContent(
                 LevyraSkinLabel,
                 strings,
                 viewModel,
-                hapticFeedback
+                hapticFeedback,
+                localMode
             ) {
-                playerDockActions(
+                val baseActions = playerDockActions(
+                    icons = playerIcons,
                     strings = strings,
                     visualMode = selectedVisualMode,
                     presentedMode = visualMode,
@@ -1130,7 +1169,22 @@ private fun LevyraNowPlayingContent(
                     } else {
                         viewModel::exportCurrentTrack
                     }
-                )
+                ).let { actions -> if (localMode) actions.filterNot { it.key == "download" } else actions }
+                baseActions + if (!localMode && com.luc4n3x.levyra.ui.theme.LevyraIsYouTubeMusic) {
+                    youTubeMusicPlayerExtraActions(
+                        icons = playerIcons,
+                        strings = strings,
+                        onComments = viewModel::openYoutubeComments,
+                        onSave = onOpenPlaylistDialog?.let { open -> { open(activeTrack) } },
+                        onShare = { shareTrack(playerContext, activeTrack, strings) },
+                        onMix = {
+                            viewModel.startSongRadio()
+                            viewModel.openQueue()
+                        }
+                    )
+                } else {
+                    emptyList()
+                }
             }
         }
 
@@ -1141,6 +1195,23 @@ private fun LevyraNowPlayingContent(
                 compact = compactPlayer,
                 animated = animated
             )
+        }
+
+        val playerLocalMode = com.luc4n3x.levyra.ui.localmode.LocalLevyraLocalMode.current
+        val commentsTeaser = track?.takeIf { !playerLocalMode && commentsEnabled && !it.isLiveRadio() }?.let { current ->
+            val engagement = state.youtubeEngagement
+            val comments = engagement.comments
+            PlayerCommentsTeaser(
+                trackId = current.id,
+                countBadge = com.luc4n3x.levyra.ui.youtubeCommentCountBadge(comments.countText),
+                topComments = if (comments.videoId == engagement.videoId) comments.items.take(3) else emptyList(),
+                loading = comments.loading,
+                fallbackText = strings.tapToOpenComments,
+                onOpen = viewModel::openYoutubeComments
+            ).takeIf { engagement.videoId.isNotBlank() && !comments.disabled }
+        }
+        val engagementContent: (@Composable (Track) -> Unit)? = commentsTeaser?.let { teaser ->
+            { activeTrack -> if (activeTrack.id == teaser.trackId) PlayerCommentsTeaserCard(teaser, surfaces) }
         }
 
         val controlsTailBlock: @Composable ColumnScope.(Track) -> Unit = { activeTrack ->
@@ -1191,19 +1262,16 @@ private fun LevyraNowPlayingContent(
             },
             dock = dockBlock,
             dockActions = dockActionsFor,
-            creditsEyebrow = creditWriters?.takeIf { it.second.isNotEmpty() && !LevyraIsSpotify }?.let { (id, writers) ->
-                PlayerCreditsEyebrow(
-                    trackId = id,
-                    heading = strings.trackCreditsCopy().writtenBy,
-                    names = writers,
-                    contentDescription = strings.trackCreditsCopy().title,
-                    onClick = { showTrackCredits = true }
-                )
+            addToPlaylist = onOpenPlaylistDialog,
+            status = { errorContent?.invoke() },
+            headerTrailing = headerTrailing,
+            modeSwitch = {
+                if (track != null && (track.videoUrl.isNotBlank() || track.counterpartVideoId.isNotBlank())) modeSwitchContent?.invoke()
             },
-            lyricsPreview = track?.takeIf { LevyraIsSpotify && state.lyrics.isNotEmpty() }?.let { current ->
+            lyricsPreview = track?.takeIf { (LevyraIsSpotify || com.luc4n3x.levyra.ui.theme.LevyraIsMono) && state.lyrics.isNotEmpty() }?.let { current ->
                 PlayerLyricsPreview(current.id, state.lyrics, state.lyricsSynced, state.positionMs, viewModel::openLyrics)
             },
-            artistPanel = track?.takeIf { LevyraIsSpotify && !it.isLiveRadio() }?.let { current ->
+            artistPanel = track?.takeIf { (LevyraIsSpotify || LevyraIsQobuz || com.luc4n3x.levyra.ui.theme.LevyraIsMono) && !it.isLiveRadio() }?.let { current ->
                 PlayerArtistPanel(
                     trackId = current.id,
                     trackTitle = current.title,
@@ -1223,21 +1291,37 @@ private fun LevyraNowPlayingContent(
             .align(Alignment.TopCenter)
 
         if ((LevyraIsPrism || velvetAppleMusic) && track != null && (!state.isVideoMode || appleMusicPlayer) && !liveRadio && (playerPane != LevyraPlayerPane.SideBySide || appleMusicPlayer)) {
-            if (LevyraIsYouTubeMusic) {
+            if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) {
+                MonoPlayerScene(
+                    track, deckSlots, artworkCap, state.isPlaying,
+                    metadata = { metadataBlock(track) }, transport = transportBlock,
+                    actions = MonoPlayerActions(
+                        sleepActive = state.sleepTimerMinutes > 0 || state.sleepTimerEndOfTrack,
+                        onOutput = { showAudioRouteCenter = true },
+                        onSleepTimer = viewModel::openSleepTimer,
+                        onShare = { shareTrack(playerContext, track, strings) },
+                        onQueue = viewModel::openQueue,
+                        onLyrics = viewModel::openLyrics,
+                        similar = similarSongsContent
+                    ),
+                    modifier = deckModifier
+                )
+            } else if (LevyraIsYouTubeMusic) {
                 YouTubeMusicPlayerScene(
                     track, deckSlots, artworkCap, state.isPlaying,
                     metadata = { metadataBlock(track) }, transport = transportBlock, modifier = deckModifier,
-                    canvas = AppleMusicCanvas(state.motionArtwork, motionEnabled && !lyricsFlip.lyricsSettled, state.interfaceSettings.canvasQuality, livingArtwork)
+                    canvas = AppleMusicCanvas(state.motionArtwork, motionEnabled && !lyricsFlip.lyricsSettled, state.interfaceSettings.canvasQuality, livingArtwork = null)
                 )
             } else             if (appleMusicPlayer) {
                 AppleMusicPlayerScene(
                     track, deckSlots, artworkCap, state.isPlaying,
                     metadata = { metadataBlock(track) }, transport = transportBlock, modifier = deckModifier,
                     canvas = appleMusicCanvas,
-                    video = state.isVideoMode
+                    video = state.isVideoMode,
+                    showVolume = !velvetAppleMusic || state.interfaceSettings.playerVolumeBar
                 )
             } else {
-                PrismPlayerScene(track, deckSlots, artworkCap, metadata = { metadataBlock(track) }, transport = transportBlock, modifier = deckModifier, playing = state.isPlaying)
+                PrismPlayerScene(track, deckSlots, artworkCap, metadata = { metadataBlock(track) }, transport = transportBlock, modifier = deckModifier, playing = state.isPlaying, progress = if (state.durationMs > 0L) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f, hasCanvas = state.motionArtwork != null && motionEnabled)
             }
         } else if (deckLayout == PlayerDeckLayout.Aura && track != null) {
             PlayerAuraDeck(
@@ -1256,6 +1340,7 @@ private fun LevyraNowPlayingContent(
                 durationMs = state.durationMs,
                 labels = playerControlLabels,
                 animated = animated,
+                showVolume = state.interfaceSettings.playerVolumeBar,
                 onCollapse = collapseActions.collapse,
                 onMore = { showActions = true },
                 onArtistClick = { artistIndex ->
@@ -1273,21 +1358,33 @@ private fun LevyraNowPlayingContent(
                 headlineModifier = lyricsFlipSwipeModifier,
                 modifier = rootModifier
             )
-        } else if (deckLayout == PlayerDeckLayout.Halo && track != null) {
-            PlayerHaloDeck(
+        } else if (deckLayout == PlayerDeckLayout.Stack && track != null) {
+            PlayerStackDeck(
                 track = track,
+                gesturesEnabled = state.interfaceSettings.playerGesturesEnabled,
                 slots = deckSlots,
                 surfaces = surfaces,
-                isFavorite = track.id in state.favoriteIds,
-                queuePosition = playerDeckQueuePosition(state.queue, track.id),
-                isPlaying = state.isPlaying,
-                isResolving = state.isResolving,
+                accent = heroTone,
+                artworkColors = Color(activePalette.start) to Color(activePalette.end),
+                queue = state.queue,
+                queueIndex = state.queueCurrentIndex,
                 shuffleOn = state.shuffleEnabled,
                 repeatMode = state.repeatMode,
+                swipeEnabled = state.interfaceSettings.swipeTrackChangeEnabled,
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                onSeek = viewModel::seekTo,
+                isFavorite = track.id in state.favoriteIds,
+                isPlaying = state.isPlaying,
+                isResolving = state.isResolving,
                 labels = playerControlLabels,
                 animated = animated,
+                compact = compactPlayer,
                 scrollable = !fitsViewport,
                 gutter = gutter,
+                artworkCap = artworkCap,
+                stepDirection = stepDirection,
+                stageOverlay = state.isVideoMode || state.motionArtwork != null || track.isLiveRadio(),
                 onArtistClick = { artistIndex ->
                     playerArtistHits.getOrNull(artistIndex)?.let(viewModel::openArtist)
                         ?: viewModel.openArtist(track, artistIndex)
@@ -1298,6 +1395,7 @@ private fun LevyraNowPlayingContent(
                 onTogglePlay = viewModel::togglePlay,
                 onNext = viewModel::next,
                 onRepeat = viewModel::toggleRepeat,
+                onOpenQueue = viewModel::openQueue,
                 headlineModifier = lyricsFlipSwipeModifier,
                 modifier = deckModifier
             )
@@ -1310,7 +1408,6 @@ private fun LevyraNowPlayingContent(
                 isPlaying = state.isPlaying,
                 isResolving = state.isResolving,
                 shuffleOn = state.shuffleEnabled,
-                repeatMode = state.repeatMode,
                 labels = playerControlLabels,
                 animated = animated,
                 compact = compactPlayer,
@@ -1326,18 +1423,32 @@ private fun LevyraNowPlayingContent(
                 onPrevious = viewModel::previous,
                 onTogglePlay = viewModel::togglePlay,
                 onNext = viewModel::next,
-                onRepeat = viewModel::toggleRepeat,
                 headlineModifier = lyricsFlipSwipeModifier,
                 modifier = deckModifier
             )
-        } else if (deckLayout == PlayerDeckLayout.Sleeve && track != null) {
-            PlayerSleeveDeck(
+        } else if (deckLayout == PlayerDeckLayout.Cinema && track != null) {
+            PlayerCinemaDeck(
                 track = track,
+                shuffleOn = state.shuffleEnabled,
+                repeatMode = state.repeatMode,
+                onShuffle = viewModel::toggleShuffle,
+                onRepeat = viewModel::toggleRepeat,
+                artworkUrl = artworkUrl,
                 slots = deckSlots,
                 surfaces = surfaces,
+                accent = heroTone,
+                lyrics = PlayerCinemaLyrics(
+                    trackId = state.currentTrack?.id.orEmpty(),
+                    lines = state.lyrics,
+                    synced = state.lyricsSynced,
+                    positionMs = state.positionMs,
+                    playbackSpeed = state.playbackSpeed,
+                    latencyProfiles = state.lyricsLatencyProfiles
+                ),
                 isFavorite = track.id in state.favoriteIds,
-                queuePosition = playerDeckQueuePosition(state.queue, track.id),
                 isPlaying = state.isPlaying,
+                isResolving = state.isResolving,
+                labels = playerControlLabels,
                 animated = animated,
                 compact = compactPlayer,
                 scrollable = !fitsViewport,
@@ -1349,6 +1460,40 @@ private fun LevyraNowPlayingContent(
                         ?: viewModel.openArtist(track, artistIndex)
                 },
                 onToggleFavorite = { viewModel.toggleFavorite(track) },
+                onPrevious = viewModel::previous,
+                onTogglePlay = viewModel::togglePlay,
+                onNext = viewModel::next,
+                headlineModifier = lyricsFlipSwipeModifier,
+                modifier = deckModifier
+            )
+        } else if (deckLayout == PlayerDeckLayout.Ember && track != null) {
+            PlayerEmberDeck(
+                track = track,
+                slots = deckSlots,
+                surfaces = surfaces,
+                accent = heroTone,
+                isFavorite = track.id in state.favoriteIds,
+                isPlaying = state.isPlaying,
+                isResolving = state.isResolving,
+                shuffleOn = state.shuffleEnabled,
+                repeatMode = state.repeatMode,
+                labels = playerControlLabels,
+                animated = animated,
+                compact = compactPlayer,
+                scrollable = !fitsViewport,
+                gutter = gutter,
+                artworkCap = artworkCap,
+                stepDirection = stepDirection,
+                onArtistClick = { artistIndex ->
+                    playerArtistHits.getOrNull(artistIndex)?.let(viewModel::openArtist)
+                        ?: viewModel.openArtist(track, artistIndex)
+                },
+                onToggleFavorite = { viewModel.toggleFavorite(track) },
+                onShuffle = viewModel::toggleShuffle,
+                onPrevious = viewModel::previous,
+                onTogglePlay = viewModel::togglePlay,
+                onNext = viewModel::next,
+                onRepeat = viewModel::toggleRepeat,
                 headlineModifier = lyricsFlipSwipeModifier,
                 modifier = deckModifier
             )
@@ -1410,21 +1555,41 @@ private fun LevyraNowPlayingContent(
                 headlineModifier = lyricsFlipSwipeModifier,
                 modifier = deckModifier
             )
-        } else if (deckLayout == PlayerDeckLayout.Poster && track != null) {
-            PlayerPosterDeck(
+        } else if (deckLayout == PlayerDeckLayout.Turntable && track != null) {
+            PlayerTurntableDeck(
                 track = track,
                 slots = deckSlots,
                 surfaces = surfaces,
+                accent = heroTone,
                 isFavorite = track.id in state.favoriteIds,
-                animated = animated,
+                isPlaying = state.isPlaying,
+                isResolving = state.isResolving,
+                engagementAvailability = turntableEngagementAvailability(
+                    hasTeaser = commentsTeaser != null,
+                    comments = state.youtubeEngagement.comments,
+                    isResolving = state.isResolving
+                ),
+                shuffleOn = state.shuffleEnabled,
+                repeatMode = state.repeatMode,
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                labels = playerControlLabels,
+                animated = animated && !motionSuspended,
                 compact = compactPlayer,
                 scrollable = !fitsViewport,
                 gutter = gutter,
+                stepDirection = stepDirection,
                 onArtistClick = { artistIndex ->
                     playerArtistHits.getOrNull(artistIndex)?.let(viewModel::openArtist)
                         ?: viewModel.openArtist(track, artistIndex)
                 },
                 onToggleFavorite = { viewModel.toggleFavorite(track) },
+                onShuffle = viewModel::toggleShuffle,
+                onPrevious = viewModel::previous,
+                onTogglePlay = viewModel::togglePlay,
+                onNext = viewModel::next,
+                onRepeat = viewModel::toggleRepeat,
+                onSeek = viewModel::seekTo,
                 headlineModifier = lyricsFlipSwipeModifier,
                 modifier = deckModifier
             )
@@ -1562,16 +1727,24 @@ private fun LevyraNowPlayingContent(
             ) {
                 headerBlock()
                 if (track == null) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceMd)
                     ) {
                         Text(
                             text = strings.emptyPlayer,
                             color = surfaces.contentMuted,
                             fontSize = 14.sp
+                        )
+                        RelayRouteChip(
+                            relay = relayState,
+                            strings = strings,
+                            contentColor = surfaces.content,
+                            containerColor = surfaces.controlQuiet,
+                            onClick = { showRelay = true }
                         )
                     }
                 } else {
@@ -1681,31 +1854,6 @@ private fun LevyraNowPlayingContent(
             }
         }
 
-        val captionWriters = creditWriters?.takeIf { it.first == track?.id }?.second.orEmpty()
-        AnimatedVisibility(
-            visible = captionWriters.isNotEmpty() && !liveRadio && !appleMusicImmersive && !LevyraIsSpotify &&
-                !state.isVideoMode && playerPane != LevyraPlayerPane.SideBySide &&
-                deckLayout != PlayerDeckLayout.Aura && deckLayout != PlayerDeckLayout.Pulse,
-            enter = fadeIn(tween(if (animated) CreditsCaptionRevealMs else 0)),
-            exit = fadeOut(tween(if (animated) CreditsCaptionRevealMs / 2 else 0)),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(
-                    end = gutter,
-                    top = LevyraPlayerDesign.MinimumTouchTarget + LevyraPlayerDesign.SpaceLg
-                )
-                .zIndex(24f)
-        ) {
-            PlayerCreditsCaption(
-                heading = strings.trackCreditsCopy().writtenBy,
-                names = captionWriters,
-                contentDescription = strings.trackCreditsCopy().title,
-                surfaces = surfaces,
-                onClick = { showTrackCredits = true }
-            )
-        }
-
         if (showTopArtistCluster) {
             PlayerTopArtistCluster(
                 artists = playerArtistHits,
@@ -1723,11 +1871,56 @@ private fun LevyraNowPlayingContent(
             )
         }
 
+        dislikeUndoTrack?.let { disliked ->
+            PlayerDislikeUndoPill(
+                copy = trackDislikeCopy(strings.code),
+                onUndo = {
+                    dislikeUndoTrack = null
+                    if (state.recommendationFeedback.isExplicitlyAvoided(disliked)) {
+                        viewModel.setTrackFeedback(disliked, RecommendationFeedbackKind.LESS_LIKE_THIS)
+                    }
+                    hapticFeedback.perform(LevyraHapticAction.Confirm)
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(
+                        start = gutter,
+                        end = gutter,
+                        top = LevyraPlayerDesign.MinimumTouchTarget + LevyraPlayerDesign.SpaceLg
+                    )
+                    .zIndex(26f)
+            )
+        }
+
+        val sheetOpen = showActions || showArtistPicker || storySharePositionMs != null || showTechnicalAudioInfo ||
+            showTrackCredits || showAudioRouteCenter || showDeck || showArtworkPreview || downloadRemovalTrackId != null
+        val currentSheetOpenChange by rememberUpdatedState(onSheetOpenChange)
+        LaunchedEffect(sheetOpen) { currentSheetOpenChange(sheetOpen) }
+        DisposableEffect(Unit) { onDispose { currentSheetOpenChange(false) } }
         if (showActions && track != null) {
+            val sectionLoop by viewModel.sectionLoop.collectAsStateWithLifecycle()
             val sheetActions = playerSheetActions(
+                icons = PlayerIcons,
                 track = track,
                 state = state,
+                sectionLoop = sectionLoop,
                 strings = strings,
+                onToggleDislike = {
+                    val wasDisliked = state.recommendationFeedback.isExplicitlyAvoided(track)
+                    viewModel.setTrackFeedback(track, RecommendationFeedbackKind.LESS_LIKE_THIS)
+                    dislikeUndoTrack = if (wasDisliked) null else track
+                    hapticFeedback.perform(LevyraHapticAction.Confirm)
+                },
+                hasMixChapters = mixChapters != null,
+                onMixChapters = {
+                    showActions = false
+                    viewModel.openMixChapters()
+                },
+                onNightListening = {
+                    viewModel.setNightListeningEnabled(!state.audioSettings.nightListeningEnabled)
+                    hapticFeedback.perform(LevyraHapticAction.Confirm)
+                },
                 onAddToPlaylist = { onOpenPlaylistDialog?.invoke(track) },
                 onStartRadio = {
                     viewModel.startSongRadio()
@@ -1735,8 +1928,14 @@ private fun LevyraNowPlayingContent(
                     hapticFeedback.perform(LevyraHapticAction.Confirm)
                 },
                 onShare = { shareTrack(playerContext, track, strings) },
+                onShareStory = {
+                    showActions = false
+                    storySharePositionMs = state.positionMs
+                },
+                onShareMoment = { seconds -> shareTrackMoment(playerContext, track, seconds, strings) },
                 onSleepTimer = viewModel::openSleepTimer,
                 onSpeed = viewModel::cycleSpeed,
+                onSectionLoop = viewModel::advanceSectionLoop,
                 onNormalization = viewModel::toggleAudioNormalization,
                 onAudioOutput = {
                     showActions = false
@@ -1751,12 +1950,14 @@ private fun LevyraNowPlayingContent(
                     showActions = false
                     showTrackCredits = true
                 },
+                onRepeat = viewModel::toggleRepeat,
                 onRefreshMotionArtwork = {
                     showActions = false
                     viewModel.refreshCurrentMotionArtwork()
                     hapticFeedback.perform(LevyraHapticAction.Confirm)
                 },
                 onAmbient = viewModel::openAmbient,
+                onOpenAlbum = { viewModel.openAlbum(trackAlbumHit(track)) },
                 onOpenArtist = {
                     if (playerArtistHits.size > 1) {
                         openArtistPickerAfterActions = true
@@ -1770,7 +1971,54 @@ private fun LevyraNowPlayingContent(
                 artworkUrl = artworkUrl,
                 surfaces = surfaces,
                 animated = animated,
-                actions = sheetActions,
+                actions = listOf(
+                    PlayerSheetAction(
+                        key = "player_focus", icon = Icons.Rounded.Fullscreen,
+                        label = com.luc4n3x.levyra.ui.i18n.supportCopy(strings.code).focus,
+                        onClick = { showActions = false; viewModel.setPlayerFocus(true) }
+                    )
+                ) + listOfNotNull(
+                    PlayerSheetAction(
+                        key = "automix-studio", icon = Icons.Rounded.GraphicEq,
+                        label = AutoMixStudioLabel,
+                        onClick = { showActions = false; viewModel.openAutoMixStudio() }
+                    ).takeIf { state.audioSettings.autoMixEnabled && !state.isVideoMode && !liveRadio }
+                ) + sheetActions,
+                castContent = if (!state.isVideoMode && !liveRadio) {
+                    {
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                        RelayRouteChip(
+                            relay = relayState,
+                            strings = strings,
+                            contentColor = surfaces.content,
+                            containerColor = surfaces.controlQuiet,
+                            onClick = {
+                                showActions = false
+                                showRelay = true
+                            }
+                        )
+                        if (appleMusicPlayer) {
+                            com.luc4n3x.levyra.feature.cast.CastRouteChip(
+                                label = strings.playerGoogleCast,
+                                contentColor = com.luc4n3x.levyra.ui.theme.AppleMusicVibrant.primary,
+                                containerColor = com.luc4n3x.levyra.ui.theme.AppleMusicVibrant.quaternary,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            com.luc4n3x.levyra.feature.cast.CastRouteChip(
+                                label = strings.playerGoogleCast,
+                                contentColor = surfaces.content,
+                                containerColor = surfaces.controlQuiet
+                            )
+                        }
+                        }
+                    }
+                } else {
+                    null
+                },
                 onDismiss = {
                     showActions = false
                     if (openArtistPickerAfterActions) {
@@ -1791,6 +2039,18 @@ private fun LevyraNowPlayingContent(
             )
         }
 
+        if (showRelay) {
+            RelaySheet(
+                viewModel = viewModel.relayViewModel,
+                relay = relayState,
+                strings = strings,
+                surfaces = surfaces,
+                animated = animated,
+                localHasQueue = state.queue.isNotEmpty(),
+                onDismiss = { showRelay = false }
+            )
+        }
+
         if (showArtistPicker && track != null) {
             PlayerArtistPickerSheet(
                 track = track,
@@ -1804,6 +2064,16 @@ private fun LevyraNowPlayingContent(
                         ?: viewModel.openArtist(track, artistIndex)
                 },
                 onDismiss = { showArtistPicker = false }
+            )
+        }
+
+        val storyPosition = storySharePositionMs
+        if (storyPosition != null && track != null) {
+            StoryShareSheet(
+                track = track,
+                positionMs = storyPosition,
+                durationMs = state.durationMs,
+                onDismiss = { storySharePositionMs = null }
             )
         }
 
@@ -1862,6 +2132,15 @@ private fun LevyraNowPlayingContent(
         }
 
         if (showDeck && track != null && !state.isVideoMode) {
+            val deckPreviewLayout: (PlayerVisualMode) -> PlayerDeckLayout = { mode ->
+                if (LevyraSkinManagesLayout) PlayerDeckLayout.Levyra else resolvePlayerDeckLayout(
+                    mode = mode,
+                    isVideoMode = state.isVideoMode,
+                    isLiveRadio = liveRadio,
+                    pane = playerPane,
+                    hasTrack = true
+                )
+            }
             PlayerDeckSheet(
                 track = track,
                 artworkUrl = artworkUrl,
@@ -1883,6 +2162,13 @@ private fun LevyraNowPlayingContent(
                     }
                 },
                 onDismiss = { showDeck = false },
+                showBackgroundFor = { mode -> deckPreviewLayout(mode).usesPlayerBackground() },
+                showVolumeBarFor = { mode -> deckPreviewLayout(mode).offersVolumeBarToggle() },
+                volumeBar = state.interfaceSettings.playerVolumeBar,
+                onVolumeBar = { visible ->
+                    viewModel.setPlayerVolumeBar(visible)
+                    hapticFeedback.perform(LevyraHapticAction.Confirm)
+                },
                 reactiveAuraPreset = state.interfaceSettings.reactiveAuraPreset,
                 reactiveAuraIntensity = state.interfaceSettings.reactiveAuraIntensity,
                 onSelectReactiveAuraPreset = { preset ->
@@ -1950,13 +2236,14 @@ private fun PlayerLiveRadioMetadata(
         verticalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceXs)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
+                iterations = LevyraMarqueeSpec.PlayerIterations, initialDelayMillis = LevyraMarqueeSpec.PlayerInitialDelayMillis, velocity = LevyraMarqueeSpec.PlayerVelocity,
                 color = surfaces.content,
                 fontSize = titleSize,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.6).sp,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -2000,9 +2287,13 @@ private fun PlayerLiveRadioTransport(
     compact: Boolean,
     animated: Boolean,
     strings: LevyraStrings,
+    canSkip: Boolean,
     onStop: () -> Unit,
-    onToggle: () -> Unit
+    onPrevious: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit
 ) {
+    val outline = if (surfaces.amoled) surfaces.outline else Color.Transparent
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2016,13 +2307,28 @@ private fun PlayerLiveRadioTransport(
             innerCorner = LevyraPlayerDesign.TransportInnerCorner,
             contentDescription = strings.close,
             animated = animated,
-            outline = if (surfaces.amoled) surfaces.outline else Color.Transparent,
+            outline = outline,
             onClick = onStop
         ) {
             PlayerIcon(Icons.Rounded.Stop, surfaces.content, Modifier.size(LevyraPlayerDesign.TransportGlyph))
         }
+        if (canSkip) {
+            PlayerSegmentButton(
+                position = LevyraSegment.Middle,
+                weight = 1f,
+                container = surfaces.control,
+                innerCorner = LevyraPlayerDesign.TransportInnerCorner,
+                contentDescription = strings.previous,
+                animated = animated,
+                outline = outline,
+                haptic = LevyraHapticAction.Transport,
+                onClick = onPrevious
+            ) {
+                PlayerIcon(Icons.Rounded.SkipPrevious, surfaces.content, Modifier.size(LevyraPlayerDesign.TransportGlyph))
+            }
+        }
         PlayerSegmentButton(
-            position = LevyraSegment.Trailing,
+            position = if (canSkip) LevyraSegment.Middle else LevyraSegment.Trailing,
             weight = 2f,
             container = surfaces.hero,
             innerCorner = LevyraPlayerDesign.TransportInnerCorner,
@@ -2038,10 +2344,26 @@ private fun PlayerLiveRadioTransport(
                 modifier = Modifier.size(LevyraPlayerDesign.TransportPlayGlyph)
             )
         }
+        if (canSkip) {
+            PlayerSegmentButton(
+                position = LevyraSegment.Trailing,
+                weight = 1f,
+                container = surfaces.control,
+                innerCorner = LevyraPlayerDesign.TransportInnerCorner,
+                contentDescription = strings.next,
+                animated = animated,
+                outline = outline,
+                haptic = LevyraHapticAction.Transport,
+                onClick = onNext
+            ) {
+                PlayerIcon(Icons.Rounded.SkipNext, surfaces.content, Modifier.size(LevyraPlayerDesign.TransportGlyph))
+            }
+        }
     }
 }
 
 private fun playerDockActions(
+    icons: PlayerActionIcons,
     strings: LevyraStrings,
     visualMode: PlayerVisualMode,
     presentedMode: PlayerVisualMode,
@@ -2058,7 +2380,7 @@ private fun playerDockActions(
         add(
             PlayerDockAction(
                 key = "lyrics",
-                icon = Icons.AutoMirrored.Rounded.Subject,
+                icon = icons.lyrics,
                 label = strings.lyrics,
                 active = showLyrics,
                 onClick = onLyrics
@@ -2067,7 +2389,7 @@ private fun playerDockActions(
         add(
             PlayerDockAction(
                 key = "queue",
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                icon = icons.queue,
                 label = strings.queue,
                 onClick = onQueue
             )
@@ -2076,7 +2398,7 @@ private fun playerDockActions(
             add(
                 PlayerDockAction(
                     key = "visual-mode",
-                    icon = visualModeIcon(presentedMode),
+                    icon = icons.playerStyle,
                     label = if (LevyraSkinManagesLayout) LevyraSkinLabel else visualModeLabel(strings),
                     stateDescription = if (LevyraSkinManagesLayout) LevyraSkinLabel else visualModeStateDescription(visualMode, strings),
                     active = presentedMode != PlayerVisualMode.Artwork,
@@ -2088,7 +2410,7 @@ private fun playerDockActions(
         add(
             PlayerDockAction(
                 key = "download",
-                icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                icon = icons.download(isDownloaded),
                 label = when {
                     isExporting -> strings.downloadInProgress
                     isDownloaded -> strings.downloaded
@@ -2127,13 +2449,11 @@ private fun canvasBackdropPaletteMatches(
     palette: MotionBackdropPalette?,
     motionEnabled: Boolean,
     motionBackdropVisible: Boolean,
-    backgroundMode: PlayerBackgroundMode,
     activeIdentity: String?
 ): Boolean {
     val presentationActive = motionEnabled && motionBackdropVisible
-    val dynamicBackground = backgroundMode == PlayerBackgroundMode.Dynamic
     val identityMatches = activeIdentity != null && palette?.identityKey == activeIdentity
-    return presentationActive && dynamicBackground && identityMatches
+    return presentationActive && identityMatches
 }
 
 private fun Track.isLocalMotionArtworkTrack(): Boolean {
@@ -2143,28 +2463,69 @@ private fun Track.isLocalMotionArtworkTrack(): Boolean {
         cleanStreamUrl.startsWith("file://", ignoreCase = true)
 }
 
-private fun playerSheetActions(
+private fun playerDislikeAction(
+    icons: PlayerActionIcons,
     track: Track,
     state: LevyraUiState,
     strings: LevyraStrings,
+    onToggleDislike: () -> Unit
+): PlayerSheetAction {
+    val disliked = state.recommendationFeedback.isExplicitlyAvoided(track)
+    val copy = trackDislikeCopy(strings.code)
+    return PlayerSheetAction(
+        key = "dislike",
+        icon = icons.dislike,
+        label = if (disliked) copy.removeDislike else copy.dislike,
+        value = copy.skipped.takeIf { disliked },
+        active = disliked,
+        enabled = state.jam.role != JamRole.Guest,
+        onClick = onToggleDislike
+    )
+}
+
+private fun playerRepeatAction(repeatMode: RepeatMode, strings: LevyraStrings, onRepeat: () -> Unit) = PlayerSheetAction(
+    key = "repeat",
+    icon = if (repeatMode == RepeatMode.One) androidx.compose.material.icons.Icons.Rounded.RepeatOne else androidx.compose.material.icons.Icons.Rounded.Repeat,
+    label = strings.repeat,
+    active = repeatMode != RepeatMode.Off,
+    toggle = true,
+    keepsSheetOpen = true,
+    onClick = onRepeat
+)
+
+private fun playerSheetActions(
+    icons: PlayerActionIcons,
+    track: Track,
+    state: LevyraUiState,
+    sectionLoop: SectionLoopState,
+    strings: LevyraStrings,
+    onToggleDislike: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onStartRadio: () -> Unit,
     onShare: () -> Unit,
+    onShareStory: () -> Unit,
+    onShareMoment: (Long) -> Unit,
     onSleepTimer: () -> Unit,
     onSpeed: () -> Unit,
+    onSectionLoop: () -> Unit,
     onNormalization: () -> Unit,
     onAudioOutput: () -> Unit,
     onAudioSettings: () -> Unit,
     onTechnicalAudioInfo: () -> Unit,
     onTrackCredits: () -> Unit,
+    onRepeat: () -> Unit,
     onRefreshMotionArtwork: () -> Unit,
     onAmbient: () -> Unit,
-    onOpenArtist: () -> Unit
+    onOpenAlbum: () -> Unit,
+    onOpenArtist: () -> Unit,
+    hasMixChapters: Boolean,
+    onMixChapters: () -> Unit,
+    onNightListening: () -> Unit
 ): List<PlayerSheetAction> {
     val sleepActive = state.sleepTimerMinutes > 0 || state.sleepTimerEndOfTrack
     val sleepAction = PlayerSheetAction(
         key = "sleep",
-        icon = Icons.Rounded.Bedtime,
+        icon = icons.sleepTimer,
         label = strings.sleepTimer,
         value = when {
             state.sleepTimerEndOfTrack -> strings.sleepTimerEndOfTrack
@@ -2182,7 +2543,7 @@ private fun playerSheetActions(
     ) {
         PlayerSheetAction(
             key = "audio-output",
-            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            icon = icons.output,
             label = strings.systemPlayerCopy().outputTitle,
             onClick = onAudioOutput
         )
@@ -2191,19 +2552,19 @@ private fun playerSheetActions(
     }
     val audioAction = PlayerSheetAction(
         key = "audio",
-        icon = Icons.Rounded.Tune,
+        icon = icons.audioQuality,
         label = strings.audioQuality,
         onClick = onAudioSettings
     )
     val technicalAudioAction = PlayerSheetAction(
         key = "technical-audio-info",
-        icon = Icons.Rounded.Info,
+        icon = icons.technicalAudio,
         label = strings.technicalAudioInfoCopy().title,
         onClick = onTechnicalAudioInfo
     )
     val ambientAction = PlayerSheetAction(
         key = "ambient",
-        icon = Icons.Rounded.Nightlight,
+        icon = icons.ambient,
         label = strings.ambientMode,
         onClick = onAmbient
     )
@@ -2215,7 +2576,7 @@ private fun playerSheetActions(
     ) {
         PlayerSheetAction(
             key = "refresh-motion-artwork",
-            icon = Icons.Rounded.Refresh,
+            icon = icons.refreshArtwork,
             label = strings.motionArtwork,
             value = strings.exploreSamplesRetry,
             onClick = onRefreshMotionArtwork
@@ -2237,27 +2598,50 @@ private fun playerSheetActions(
     return listOfNotNull(
         PlayerSheetAction(
             key = "playlist",
-            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+            icon = icons.addToPlaylist,
             label = strings.addToPlaylist,
             onClick = onAddToPlaylist
         ),
         PlayerSheetAction(
             key = "radio",
-            icon = Icons.Rounded.Radio,
+            icon = icons.startRadio,
             label = strings.startRadio,
             enabled = canStartRadio,
             onClick = onStartRadio
         ),
         PlayerSheetAction(
             key = "share",
-            icon = Icons.Rounded.Share,
+            icon = icons.share,
             label = strings.share,
             onClick = onShare
         ),
+        PlayerSheetAction(
+            key = "share-story",
+            icon = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+            label = strings.visualCraftCopy[VisualCraftText.ShareStory],
+            enabled = !track.isLiveRadio(),
+            onClick = onShareStory
+        ),
+        playerDislikeAction(icons, track, state, strings, onToggleDislike),
+        shareMomentSeconds(state.positionMs, state.durationMs)
+            ?.takeIf {
+                !state.isResolving &&
+                    !track.isLiveRadio() &&
+                    PlaybackSourceIdentity.sourceVideoId(track).isNotBlank()
+            }
+            ?.let { seconds ->
+                PlayerSheetAction(
+                    key = "share-moment",
+                    icon = icons.shareMoment,
+                    label = strings.shareMomentCopy().action,
+                    value = formatShareMomentTimestamp(seconds),
+                    onClick = { onShareMoment(seconds) }
+                )
+            },
         sleepAction,
         PlayerSheetAction(
             key = "speed",
-            icon = Icons.Rounded.Speed,
+            icon = icons.speed,
             label = strings.tempo,
             value = "${formatPlaybackSpeed(state.playbackSpeed)}x",
             active = state.playbackSpeed != 1f,
@@ -2265,8 +2649,17 @@ private fun playerSheetActions(
             onClick = onSpeed
         ),
         PlayerSheetAction(
+            key = "section-loop",
+            icon = icons.sectionLoop,
+            label = strings.sectionLoopCopy().action,
+            value = sectionLoopValue(sectionLoop, strings.sectionLoopCopy().setEnd),
+            active = sectionLoop !is SectionLoopState.Off,
+            keepsSheetOpen = true,
+            onClick = onSectionLoop
+        ),
+        PlayerSheetAction(
             key = "normalization",
-            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            icon = icons.normalization,
             label = strings.normalizationShort,
             active = state.audioNormalization,
             toggle = true,
@@ -2276,22 +2669,56 @@ private fun playerSheetActions(
         audioOutputAction,
         audioAction,
         PlayerSheetAction(
+            key = "night-listening",
+            icon = icons.nightListening,
+            label = smartAudioCopy(strings.code)[SmartAudioText.NightTitle],
+            onClick = onNightListening,
+            active = state.audioSettings.nightListeningEnabled,
+            toggle = true,
+            keepsSheetOpen = true
+        ),
+        if (hasMixChapters) {
+            PlayerSheetAction(
+                key = "mix-chapters",
+                icon = icons.mixChapters,
+                label = smartAudioCopy(strings.code)[SmartAudioText.ChaptersTitle],
+                onClick = onMixChapters
+            )
+        } else {
+            null
+        },
+        PlayerSheetAction(
             key = "track-credits",
-            icon = Icons.Rounded.Groups,
+            icon = icons.credits,
             label = strings.trackCreditsCopy().title,
             onClick = onTrackCredits
         ),
+        playerRepeatAction(state.repeatMode, strings, onRepeat),
         technicalAudioAction,
         refreshMotionArtworkAction,
         ambientAction,
+        if (track.hasOpenableAlbum()) {
+            PlayerSheetAction(
+                key = "album",
+                icon = icons.album,
+                label = strings.openAlbum,
+                onClick = onOpenAlbum
+            )
+        } else {
+            null
+        },
         PlayerSheetAction(
             key = "artist",
-            icon = Icons.Rounded.Person,
+            icon = icons.artist,
             label = strings.openArtist,
             onClick = onOpenArtist
         )
     )
 }
+
+internal fun Track.hasOpenableAlbum(): Boolean =
+    albumBrowseId.isNotBlank() ||
+        (album.isNotBlank() && album.trim().lowercase(Locale.ROOT) !in AlternativeTrackMatcher.untrustedAlbumNames)
 
 internal fun formatPlaybackSpeed(speed: Float): String =
     if (speed % 1f == 0f) speed.toInt().toString() else speed.toString().trimEnd('0').trimEnd('.')
@@ -2311,6 +2738,20 @@ private fun shareTrack(context: Context, track: Track, strings: LevyraStrings) {
     context.startActivity(Intent.createChooser(intent, strings.shareSong))
 }
 
+private fun shareTrackMoment(context: Context, track: Track, seconds: Long, strings: LevyraStrings) {
+    val videoId = PlaybackSourceIdentity.sourceVideoId(track)
+    if (videoId.isBlank()) return
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, shareMomentSubject(track.title, track.artist))
+        putExtra(
+            Intent.EXTRA_TEXT,
+            shareMomentText(track.title, track.artist, videoId, seconds, strings.shareMomentCopy().fromTemplate)
+        )
+    }
+    context.startActivity(Intent.createChooser(intent, strings.shareSong))
+}
+
 internal fun visualModeLabel(strings: LevyraStrings): String =
     strings.playerVisualMode
 
@@ -2319,24 +2760,14 @@ internal fun visualModeStateDescription(
     strings: LevyraStrings
 ): String = when (mode) {
     PlayerVisualMode.Artwork -> strings.playerVisualModeArtwork
-    PlayerVisualMode.CanvasCard -> strings.playerVisualModeCanvasCard
+    PlayerVisualMode.Cinema -> strings.playerVisualModeCinema
     PlayerVisualMode.CanvasImmersive -> strings.playerVisualModeCanvasImmersive
     PlayerVisualMode.Expressive -> strings.playerDeckExpressive
     PlayerVisualMode.Pulse -> strings.playerDeckPulse
-    PlayerVisualMode.Halo -> strings.playerDeckHalo
+    PlayerVisualMode.Stack -> strings.playerDeckStack
     PlayerVisualMode.Folio -> strings.playerDeckFolio
     PlayerVisualMode.Flow -> strings.playerDeckFlow
-}
-
-internal fun visualModeIcon(mode: PlayerVisualMode): ImageVector = when (mode) {
-    PlayerVisualMode.Artwork -> Icons.Rounded.Image
-    PlayerVisualMode.CanvasCard -> Icons.Rounded.AutoAwesome
-    PlayerVisualMode.CanvasImmersive -> Icons.Rounded.BlurOn
-    PlayerVisualMode.Expressive -> Icons.Rounded.Interests
-    PlayerVisualMode.Pulse -> Icons.Rounded.GraphicEq
-    PlayerVisualMode.Halo -> Icons.Rounded.Album
-    PlayerVisualMode.Folio -> Icons.Rounded.Newspaper
-    PlayerVisualMode.Flow -> Icons.Rounded.Waves
+    PlayerVisualMode.Ember -> strings.playerDeckEmber
 }
 
 @Composable

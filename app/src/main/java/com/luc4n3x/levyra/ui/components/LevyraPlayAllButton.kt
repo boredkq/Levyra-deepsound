@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -27,9 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,7 +49,15 @@ internal fun LevyraPlayAllButton(
     label: String = LocalLevyraStrings.current.playAll
 ) {
     if (com.luc4n3x.levyra.ui.theme.LevyraIsSpotify) {
-        SpotifyTextAction(label, onClick, modifier, enabled)
+        SpotifyTextAction(label, onClick, modifier, enabled, iconOnlyIcon = Icons.Rounded.PlayArrow)
+        return
+    }
+    if (LocalSectionActionIconOnly.current) {
+        LevyraPlayAllIconButton(onClick = onClick, modifier = modifier, enabled = enabled, contentDescription = label)
+        return
+    }
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) {
+        LevyraPlayAllIconButton(onClick = onClick, modifier = modifier, size = DefaultPlayAllVisualSize, enabled = enabled, contentDescription = label)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -67,7 +79,11 @@ internal fun LevyraPlayAllButton(
                 role = Role.Button,
                 enabled = enabled,
                 pressedScale = LevyraPressScale.Control
-            ),
+            )
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+            },
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -81,7 +97,7 @@ internal fun LevyraPlayAllButton(
         ) {
             PlayAllDisc(size = PlayAllDiscSize, pressed = pressed, animated = animated)
             Text(
-                text = label,
+                text = LevyraShortPlayLabel,
                 color = colors.onPrimaryContainer,
                 style = LevyraType.cardTitle.copy(
                     fontSize = 12.5.sp,
@@ -100,6 +116,7 @@ internal fun LevyraPlayAllIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = PlayAllVisualHeight,
+    enabled: Boolean = true,
     contentDescription: String = LocalLevyraStrings.current.playAll
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -111,18 +128,24 @@ internal fun LevyraPlayAllIconButton(
                 onClick = onClick,
                 interactionSource = interaction,
                 role = Role.Button,
+                enabled = enabled,
                 pressedScale = LevyraPressScale.Control
             )
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center
     ) {
-        PlayAllDisc(size = size, pressed = pressed, animated = LocalAnimationsEnabled.current)
+        Box(Modifier.graphicsLayer { alpha = if (enabled) 1f else DisabledPlayAllAlpha }) {
+            PlayAllDisc(size = size, pressed = pressed, animated = LocalAnimationsEnabled.current)
+        }
     }
 }
 
 @Composable
 private fun PlayAllDisc(size: Dp, pressed: Boolean, animated: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val tone = if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) levyraUtilityColors(LevyraUtilitySeed) else null
+    val container = tone?.container ?: colors.primary
+    val content = tone?.onContainer ?: colors.onPrimary
     val shape = rememberLevyraAvatarPressShape(pressed = pressed, animated = animated)
     val nudge by animateDpAsState(
         targetValue = if (pressed && animated) 1.5.dp else 0.dp,
@@ -133,21 +156,23 @@ private fun PlayAllDisc(size: Dp, pressed: Boolean, animated: Boolean) {
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(colors.primary),
+            .background(container),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.PlayArrow,
             contentDescription = null,
-            tint = colors.onPrimary,
+            tint = content,
             modifier = Modifier
-                .offset(x = nudge)
+                .offset { IntOffset(nudge.roundToPx(), 0) }
                 .size(size * 0.62f)
         )
     }
 }
 
 private val PlayAllTouchTarget = 48.dp
+private val DefaultPlayAllVisualSize = 40.dp
+private const val DisabledPlayAllAlpha = 0.38f
 private val PlayAllVisualHeight = 34.dp
 private val PlayAllDiscSize = 26.dp
 private val PlayAllRestCorner = 24.dp

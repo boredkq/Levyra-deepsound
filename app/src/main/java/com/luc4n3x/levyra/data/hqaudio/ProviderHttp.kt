@@ -9,6 +9,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -21,7 +22,8 @@ import okio.Buffer
 data class ProviderHttpRequest(
     val url: String,
     val headers: Map<String, String>,
-    val maxBodyBytes: Int
+    val maxBodyBytes: Int,
+    val form: Map<String, String>? = null
 )
 
 class ProviderHttpResponse(
@@ -45,8 +47,8 @@ fun interface ProviderHttpExchange {
 }
 
 internal object ProviderDestinationPolicy {
-    private val allowedDomains = setOf("jiosaavn.com", "saavncdn.com", "tracks.monochrome.st")
-    private val exactHosts = setOf("arcod.xyz", "api.arcod.xyz")
+    private val allowedDomains = setOf("jiosaavn.com", "saavncdn.com", "tracks.monochrome.st", "kuwo.cn", "akamaized.net", "qobuz.com")
+    private val exactHosts = setOf("arcod.xyz", "api.arcod.xyz", "flac.music.hi.cn", "jumo-dl.pages.dev")
 
     fun allows(url: HttpUrl): Boolean {
         if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return false
@@ -75,7 +77,9 @@ internal class OkHttpProviderExchange(
 ) : ProviderHttpExchange {
     override suspend fun execute(request: ProviderHttpRequest): ProviderHttpResponse =
         suspendCancellableCoroutine { continuation ->
-            val builder = Request.Builder().url(ProviderDestinationPolicy.requireAllowed(request.url)).get()
+            val builder = Request.Builder().url(ProviderDestinationPolicy.requireAllowed(request.url))
+            val form = request.form
+            if (form == null) builder.get() else builder.post(FormBody.Builder().apply { form.forEach { (key, value) -> add(key, value) } }.build())
             request.headers.forEach { (name, value) -> builder.header(name, value) }
             val call = clientProvider().newCall(builder.build())
             continuation.invokeOnCancellation { call.cancel() }
@@ -115,6 +119,7 @@ internal object HighQualityProviderHttpClient {
     private const val READ_TIMEOUT_MS = 4_000L
     private const val WRITE_TIMEOUT_MS = 2_000L
     private const val CALL_TIMEOUT_MS = 6_000L
+    const val DOWNLOAD_READ_TIMEOUT_MS = 15_000L
 
     private val lock = Any()
     private var downloadClient: OkHttpClient? = null
@@ -132,7 +137,7 @@ internal object HighQualityProviderHttpClient {
             if (downloadBase !== base) {
                 downloadClient = base.newBuilder()
                     .connectTimeout(6_000L, TimeUnit.MILLISECONDS)
-                    .readTimeout(15_000L, TimeUnit.MILLISECONDS)
+                    .readTimeout(DOWNLOAD_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     .callTimeout(20_000L, TimeUnit.MILLISECONDS)
                     .build()
                 downloadBase = base

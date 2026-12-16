@@ -1,5 +1,7 @@
 package com.luc4n3x.levyra.viewmodel
 
+import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -12,6 +14,11 @@ import com.luc4n3x.levyra.data.HomeEditorialEngine
 import com.luc4n3x.levyra.data.LevyraStartupCatalog
 import com.luc4n3x.levyra.data.deduplicateHomeAlbums
 import com.luc4n3x.levyra.data.isChartArtworkPlaceholder
+import com.luc4n3x.levyra.data.news.MusicNewsFeedParser
+import com.luc4n3x.levyra.data.news.MusicNewsReaderState
+import com.luc4n3x.levyra.data.news.MusicNewsRepository
+import com.luc4n3x.levyra.data.news.MusicNewsSources
+import com.luc4n3x.levyra.data.news.MusicNewsStory
 import com.luc4n3x.levyra.data.youtubemusic.YoutubeMusicHome
 import com.luc4n3x.levyra.data.youtubemusic.YoutubeMusicHomeSource
 import com.luc4n3x.levyra.domain.AlbumHit
@@ -38,6 +45,7 @@ import com.luc4n3x.levyra.domain.LibrarySortDirection
 import com.luc4n3x.levyra.domain.PlayerBackgroundMode
 import com.luc4n3x.levyra.domain.PlayerVisualMode
 import com.luc4n3x.levyra.domain.ReactiveAuraPreset
+import com.luc4n3x.levyra.domain.RecommendationFeedback
 import com.luc4n3x.levyra.domain.LevyraMixKind
 import com.luc4n3x.levyra.domain.ListeningPulse
 import com.luc4n3x.levyra.domain.LyricLine
@@ -60,6 +68,9 @@ import com.luc4n3x.levyra.feature.radio.RadioStation
 import com.luc4n3x.levyra.ui.HOME_PERSONAL_ORBIT_MAX_TRACKS
 import com.luc4n3x.levyra.ui.homePersonalOrbitFilledTracks
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
+import com.luc4n3x.levyra.ui.library.LibraryBrowseInput
+import com.luc4n3x.levyra.ui.library.LibraryBrowseSnapshot
+import com.luc4n3x.levyra.ui.library.buildSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -67,8 +78,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -147,9 +160,23 @@ class HomeViewModel internal constructor(
     private val youtubeMusicHome: StateFlow<YoutubeMusicHomeSource>
 ) : LevyraScreenViewModel(root, ::homeProjection) {
     fun openExploreZone(zone: ExploreZone) = root.openExploreZone(zone)
+    fun openExploreGenreChart(zone: ExploreZone) = root.openExploreGenreChart(zone)
+    fun openExplorePodcasts() = root.openExplorePodcasts()
+    fun openExploreSamples(index: Int) = root.openExploreSamples(index)
+    fun openMoodJourney() = root.openMoodJourney()
+    val browseState: StateFlow<LevyraUiState> get() = root.state
+    fun selectTab(tab: com.luc4n3x.levyra.domain.LevyraTab) = root.selectTab(tab)
+    val appleNewThisWeek: StateFlow<AppleNewThisWeek> get() = root.appleNewThisWeek
+    fun ensureAppleNewThisWeek(force: Boolean = false) = root.ensureAppleNewThisWeek(force)
+    fun ensureExploreCategoryArtwork(params: String) = root.ensureExploreCategoryArtwork(params, false)
+    val exploreCategoryArtwork: StateFlow<Map<String, String>> = root.state
+        .map { it.exploreCategoryArtwork }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), root.state.value.exploreCategoryArtwork)
 
     private val freezeHomeContent = MutableStateFlow(false)
     private val explicitMoodSelection = MutableStateFlow<Mood?>(null)
+    private val initialRenderSnapshot = initialHomeRenderSnapshot()
 
     internal val renderState: StateFlow<HomeRenderSnapshot> = combine(
         state,
@@ -163,7 +190,7 @@ class HomeViewModel internal constructor(
             source = source
         )
     }
-        .scan(initialHomeRenderSnapshot()) { previous, input ->
+        .scan(initialRenderSnapshot) { previous, input ->
             withContext(Dispatchers.Default) {
                 buildStableHomeRenderSnapshot(
                     state = input.state,
@@ -177,7 +204,7 @@ class HomeViewModel internal constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = initialHomeRenderSnapshot()
+            initialValue = initialRenderSnapshot
         )
 
     private fun initialHomeRenderSnapshot(): HomeRenderSnapshot =
@@ -188,8 +215,20 @@ class HomeViewModel internal constructor(
     fun openAlbum(album: AlbumHit) = root.openAlbum(album)
     fun openReleaseRadarEntry(entry: ReleaseRadarEntry) = root.openReleaseRadarEntry(entry)
     fun toggleFollowArtist(artist: ArtistHit) = root.toggleFollowArtist(artist)
+    fun openExploreCategory(category: ExploreCategory) {
+        root.selectExploreCategory(category)
+        root.selectTab(LevyraTab.Explore)
+    }
+    fun openExploreCategoryPage(category: ExploreCategory) = root.openExploreCategory(category)
+    fun ensureExplore(strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings) = root.ensureExplore(strings)
+    fun openListeningInsights() {
+        root.selectTab(LevyraTab.Library)
+        root.openListeningInsights()
+    }
+    fun openExploreTab() = root.selectTab(LevyraTab.Explore)
     fun startSongRadioFrom(track: Track) = root.startSongRadioFrom(track)
     suspend fun artistRadioTracks(track: Track) = root.artistRadioTracks(track)
+    suspend fun searchSongs(query: String, limit: Int) = root.searchSongs(query, limit)
     fun openListeningRecap() = root.openListeningRecap()
     fun openArtistByName(name: String) = root.openArtistByName(name)
     fun openArtistFromHit(hit: ArtistHit) = root.openArtistFromHit(hit)
@@ -200,6 +239,8 @@ class HomeViewModel internal constructor(
     fun refreshHomeArtists() = root.refreshHomeArtists()
     fun refreshHomeResonanceComments(tracks: List<Track>) = root.refreshHomeResonanceComments(tracks)
     fun retryHomeContent() = root.retryHomeContent()
+
+    fun openDownloadsFolder() = root.openDownloadsFolder()
     fun openPlaylist(playlistId: String) = root.openPlaylist(playlistId)
     fun openPlaylistHit(playlist: PlaylistHit) = root.openPlaylistHit(playlist)
     fun openSpeedDialPin(pin: com.luc4n3x.levyra.domain.SpeedDialPin) = root.openSpeedDialPin(pin)
@@ -208,6 +249,11 @@ class HomeViewModel internal constructor(
     fun openYoutubeCommentsFor(track: Track) = root.openYoutubeCommentsFor(track)
     fun playAll(tracks: List<Track>) = root.playAll(tracks)
     fun playLiveRadio(station: RadioStation) = root.playLiveRadio(station)
+    fun playPodcastEpisode(list: List<Track>, track: Track, startPositionMs: Long) {
+        val current = root.state.value
+        if (!current.isVideoMode && current.currentTrack?.id == track.id) root.togglePlay()
+        else root.playAudioFrom(list, track, startPositionMs = startPositionMs)
+    }
     internal val favoriteRadioStations = root.favoriteRadioStations
     fun playFrom(list: List<Track>, track: Track, loopOnCompletion: Boolean = false) {
         val current = root.state.value
@@ -274,14 +320,16 @@ class HomeViewModel internal constructor(
 }
 
 class SearchViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::searchProjection) {
+    fun togglePlay() = root.togglePlay()
+    val searchHiddenListens: StateFlow<Set<String>> get() = root.searchHiddenListens
+    fun openLyricsPhraseSearch() = root.openLyricsPhraseSearch()
     fun openExploreZone(zone: com.luc4n3x.levyra.domain.ExploreZone) = root.openExploreZone(zone)
     fun openExploreSamples(index: Int) = root.openExploreSamples(index)
     fun ensureExploreSamples() = root.ensureExploreSamples()
     fun ensureExplore(strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings) = root.ensureExplore(strings)
-    fun openExploreCategory(category: com.luc4n3x.levyra.domain.ExploreCategory) {
-        root.selectExploreCategory(category)
-        root.selectTab(com.luc4n3x.levyra.domain.LevyraTab.Explore)
-    }
+    fun openExploreCategory(category: com.luc4n3x.levyra.domain.ExploreCategory) = root.openExploreCategory(category)
+    fun playAudioFrom(list: List<Track>, track: Track, startPositionMs: Long) = root.playAudioFrom(list, track, startPositionMs = startPositionMs)
+    fun ensureExploreCategoryArtwork(params: String) = root.ensureExploreCategoryArtwork(params, false)
     fun openSettings() = root.openSettings()
     fun addToPlaylist(playlistId: String, track: Track) = root.addToPlaylist(playlistId, track)
     fun addTracksToPlaylist(playlistId: String, tracks: List<Track>) = root.addTracksToPlaylist(playlistId, tracks)
@@ -309,6 +357,7 @@ class SearchViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::sea
     fun startMusicRecognition() = root.startMusicRecognition()
     fun cancelMusicRecognition() = root.cancelMusicRecognition()
     fun setSearchFilter(filter: SearchFilter) = root.setSearchFilter(filter)
+    fun toggleFollowArtist(artist: ArtistHit) = root.toggleFollowArtist(artist)
     fun loadMoreSearchSection(filter: SearchFilter) = root.loadMoreSearchSection(filter)
     fun openPlaylistHit(playlist: PlaylistHit) = root.openPlaylistHit(playlist)
     fun playPlaylistHit(playlist: PlaylistHit) = root.playPlaylistHit(playlist)
@@ -316,6 +365,7 @@ class SearchViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::sea
     fun exportAlbumHit(album: AlbumHit) = root.exportAlbumHit(album)
     fun toggleFavorite(track: Track) = root.toggleFavorite(track)
     fun toggleFavorites(tracks: List<Track>) = root.toggleFavorites(tracks)
+    fun dislikeTracks(tracks: List<Track>) = root.dislikeTracks(tracks)
     fun startSongRadio() = root.startSongRadio()
     fun startSongRadioFrom(track: Track) = root.startSongRadioFrom(track)
 }
@@ -324,7 +374,40 @@ class ExploreViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::ex
     fun openExploreSamples(index: Int) = root.openExploreSamples(index)
     fun playVideoFrom(list: List<Track>, track: Track) = root.playVideoFrom(list, track)
     fun consumeExploreOpenRequest() = root.consumeExploreOpenRequest()
+    fun navigateBack() = root.navigateBack()
     private var mixPresentationJob: Job? = null
+    private val newsRepository by lazy { MusicNewsRepository.get(root.getApplication<Application>()) }
+    private val _news = MutableStateFlow<List<MusicNewsStory>>(emptyList())
+    val news: StateFlow<List<MusicNewsStory>> = _news.asStateFlow()
+    private var newsLanguage: String? = null
+    private var newsJob: Job? = null
+
+    fun ensureNews(languageCode: String) {
+        val language = MusicNewsSources.key(languageCode)
+        if (language == newsLanguage && newsJob?.isActive == true) return
+        val languageChanged = language != newsLanguage
+        newsLanguage = language
+        newsJob?.cancel()
+        newsJob = viewModelScope.launch {
+            val cached = newsRepository.cached(language)
+            if (newsLanguage != language) return@launch
+            if (cached != null) _news.value = cached else if (languageChanged) _news.value = emptyList()
+            val loaded = newsRepository.load(language) ?: return@launch
+            if (newsLanguage == language) _news.value = loaded
+        }
+    }
+
+    private var newsArticleJob: Job? = null
+
+    fun openNews(story: MusicNewsStory) {
+        if (!MusicNewsFeedParser.isHttps(story.url)) return
+        newsArticleJob?.cancel()
+        MusicNewsReaderSession.show(MusicNewsReaderState(story, article = null, loading = true))
+        newsArticleJob = viewModelScope.launch {
+            val article = newsRepository.article(story)
+            MusicNewsReaderSession.update(MusicNewsReaderState(story, article, loading = false))
+        }
+    }
 
     fun addToPlaylist(playlistId: String, track: Track) = root.addToPlaylist(playlistId, track)
     fun createPlaylist(name: String, firstTrack: Track? = null) = root.createPlaylist(name, firstTrack)
@@ -343,8 +426,18 @@ class ExploreViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::ex
     fun endSamplesPlayback() = root.endSamplesPlayback()
     fun playFrom(list: List<Track>, track: Track, loopOnCompletion: Boolean = false) = root.playFrom(list, track, loopOnCompletion)
     fun playSample(list: List<Track>, track: Track) = root.playSample(list, track)
+    fun playPodcastEpisode(list: List<Track>, track: Track, startPositionMs: Long) =
+        root.playAudioFrom(list, track, startPositionMs = startPositionMs)
     fun playLiveRadio(station: RadioStation) = root.playLiveRadio(station)
+    val exploreGenreChart: StateFlow<ExploreGenreChartState> get() = root.exploreGenreChart
     fun selectExploreZone(zone: ExploreZone) = root.selectExploreZone(zone)
+    fun openExploreZoneChart(zone: ExploreZone) = root.openExploreZoneChart(zone)
+    fun openExploreCategoryChart(category: ExploreCategory) = root.openExploreCategoryChart(category)
+    fun exportTracks(tracks: List<Track>, label: String) = root.exportTracks(tracks, label)
+    val exploreGenreDiscovery: StateFlow<ExploreGenreDiscoveryState> get() = root.exploreGenreDiscovery
+    fun loadExploreZoneDiscovery(zone: ExploreZone) = root.loadExploreZoneDiscovery(zone)
+    fun loadExploreCategoryDiscovery(category: ExploreCategory) = root.loadExploreCategoryDiscovery(category)
+    fun openApplePlaylist(playlist: PlaylistHit, storefront: String) = root.openApplePlaylist(playlist, storefront)
     fun selectExploreCategory(category: ExploreCategory) = root.selectExploreCategory(category)
     fun ensureExploreTrackArtwork(track: Track) = root.ensureExploreTrackArtwork(track)
     fun ensureExploreCategoryArtwork(params: String, allowTrackFallback: Boolean) =
@@ -392,6 +485,8 @@ class ExploreViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::ex
         }
     }
 
+    fun openMoodJourney() = root.openMoodJourney()
+    fun openMoodJourney(preset: com.luc4n3x.levyra.domain.MoodCurvePreset) = root.openMoodJourney(preset)
     fun openYourSound() = root.openYourSound()
     fun openMixLab(initialParams: com.luc4n3x.levyra.domain.MixLabParams = com.luc4n3x.levyra.domain.MixLabParams()) = root.openMixLab(initialParams)
     fun openListeningRecap() = root.openListeningRecap()
@@ -401,10 +496,29 @@ class ExploreViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::ex
 }
 
 class LibraryViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::libraryProjection) {
+    internal val browse: StateFlow<LibraryBrowseSnapshot?> = root.state
+        .map(::libraryBrowseInput)
+        .distinctUntilChanged()
+        .conflate()
+        .map { input -> withContext(Dispatchers.Default) { input.buildSnapshot() } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val personalCollections: PersonalCollectionsController get() = root.personalCollections
+    val storyPosts: StoryPostsController get() = root.storyPosts
+    fun playStoryPost(post: com.luc4n3x.levyra.data.storypost.StoryPost) = root.playStoryPost(post)
+    val savedPlaylists: StateFlow<List<com.luc4n3x.levyra.domain.SavedPlaylist>> get() = root.savedPlaylists
+    fun openSavedPlaylist(saved: com.luc4n3x.levyra.domain.SavedPlaylist) = root.openSavedPlaylist(saved)
+    fun removeSavedPlaylist(key: String) = root.removeSavedPlaylist(key)
     fun refreshSmartOffline() = root.refreshSmartOffline()
+    fun openSearch() = root.selectTab(LevyraTab.Search)
+    fun openSettings() = root.openSettings()
+    fun playLocalTracksShuffled(tracks: List<Track>) = root.playLocalTracksShuffled(tracks)
+    fun playNext(track: Track) = root.playNext(track)
+    fun setLocalModeEnabled(enabled: Boolean) = root.setLocalModeEnabled(enabled)
     fun openYourSound() = root.openYourSound()
     fun openMixLab(initialParams: com.luc4n3x.levyra.domain.MixLabParams = com.luc4n3x.levyra.domain.MixLabParams()) = root.openMixLab(initialParams)
+    fun openMoodJourney() = root.openMoodJourney()
+    fun openMoodJourney(preset: com.luc4n3x.levyra.domain.MoodCurvePreset) = root.openMoodJourney(preset)
+    fun openJam() = root.openJam()
     fun openListeningRecap() = root.openListeningRecap()
     fun openListeningInsights() = root.openListeningInsights()
     fun addToPlaylist(playlistId: String, track: Track) = root.addToPlaylist(playlistId, track)
@@ -440,8 +554,8 @@ class LibraryViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::li
 
     fun importPlaylistFile(uri: android.net.Uri) = root.importPlaylistFile(uri)
 
-    fun replacePlaylistTrack(playlistId: String, oldTrackId: String, replacement: Track) =
-        root.replacePlaylistTrack(playlistId, oldTrackId, replacement)
+    fun replacePlaylistTrack(playlistId: String, original: Track, replacement: Track) =
+        root.replacePlaylistTrack(playlistId, original, replacement)
 
     fun searchPlaylistReplacements(
         reference: Track,
@@ -467,7 +581,9 @@ class LibraryViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::li
     fun openPlaylist(playlistId: String) = root.openPlaylist(playlistId)
     fun openPlaylistStudio(playlistId: String? = null) = root.openPlaylistStudio(playlistId)
     fun pauseDownload(taskKey: String) = root.pauseDownload(taskKey)
-    fun playDownloaded(download: DownloadedTrack) = root.playDownloaded(download)
+    fun playDownloaded(download: DownloadedTrack, downloads: List<DownloadedTrack>) = root.playDownloaded(download, downloads)
+    fun playDownloads(downloads: List<DownloadedTrack>, shuffled: Boolean) = root.playDownloads(downloads, shuffled)
+    val offlineTransfers: StateFlow<com.luc4n3x.levyra.domain.OfflineTransferState> get() = root.offlineTransfers
     fun playFrom(list: List<Track>, track: Track, loopOnCompletion: Boolean = false) = root.playFrom(list, track, loopOnCompletion)
     fun playPlaylist(playlistId: String, startTrackId: String? = null) = root.playPlaylist(playlistId, startTrackId)
     fun playTracksNext(tracks: List<Track>) = root.playTracksNext(tracks)
@@ -479,6 +595,8 @@ class LibraryViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::li
         root.setPlaylistCover(playlistId, source, crop)
     fun resetPlaylistCover(playlistId: String) = root.resetPlaylistCover(playlistId)
     fun setPlaylistHidden(playlistId: String, hidden: Boolean) = root.setPlaylistHidden(playlistId, hidden)
+    fun toggleFollowArtistReference(name: String, browseId: String, thumbnailUrl: String) =
+        root.toggleFollowArtist(ArtistHit(name = name, subscribers = "", thumbnailUrl = thumbnailUrl, accentStart = 0, accentEnd = 0, browseId = browseId))
     fun setLibrarySort(sort: LibrarySort, direction: LibrarySortDirection) {
         val current = root.state.value.interfaceSettings
         if (current.librarySort == sort && current.librarySortDirection == direction) return
@@ -497,12 +615,24 @@ class LibraryViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::li
 }
 
 class PlayerViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::playerProjection) {
+    internal val favoriteRadioStations = root.favoriteRadioStations
+    val storyPosts: StateFlow<List<com.luc4n3x.levyra.data.storypost.StoryPost>> get() = root.storyPosts.posts
+    fun showStoryPostVideo() = root.showStoryPostVideo()
+    fun setPlayerFocus(enabled: Boolean) = root.setInterfaceSettings(root.state.value.interfaceSettings.copy(playerFocusEnabled = enabled))
+    val mixChapters get() = root.mixChapters
+    val sectionLoop get() = root.sectionLoop
+    fun openAlbum(album: AlbumHit) = root.openAlbumFromPlayer(album)
+    fun openMixChapters() = root.openMixChapters()
+    fun openAutoMixStudio() = root.openAutoMixStudio()
+    val relayViewModel: LevyraViewModel get() = root
+    fun setNightListeningEnabled(value: Boolean) = root.setNightListeningEnabled(value)
     fun toggleFollowArtist(artist: com.luc4n3x.levyra.domain.ArtistHit) = root.toggleFollowArtist(artist)
     fun addToPlaylist(playlistId: String, track: Track) = root.addToPlaylist(playlistId, track)
     fun addToQueue(track: Track) = root.addToQueue(track)
     fun closePlayer() = root.closePlayer()
     fun createPlaylist(name: String, firstTrack: Track? = null) = root.createPlaylist(name, firstTrack)
     fun cycleSpeed() = root.cycleSpeed()
+    fun advanceSectionLoop() = root.advanceSectionLoop()
     fun playSimilarSong(track: Track) = root.playSimilarSong(track)
     fun startSongRadio() = root.startSongRadio()
     fun openSleepTimer() = root.openSleepTimer()
@@ -548,17 +678,23 @@ class PlayerViewModel(root: LevyraViewModel) : LevyraScreenViewModel(root, ::pla
     fun setMotionArtworkEnabled(value: Boolean) = root.setMotionArtworkEnabled(value)
     fun refreshCurrentMotionArtwork() = root.refreshCurrentMotionArtwork()
     fun toggleFavorite(track: Track) = root.toggleFavorite(track)
+    fun setTrackFeedback(track: Track, kind: com.luc4n3x.levyra.domain.RecommendationFeedbackKind) =
+        root.setTrackFeedback(track, kind)
     fun togglePlay() = root.togglePlay()
     fun toggleRepeat() = root.toggleRepeat()
     fun toggleShuffle() = root.toggleShuffle()
     fun toggleVideoMode() = root.toggleVideoMode()
     fun selectVideoSubtitle(trackId: String?) = root.selectVideoSubtitle(trackId)
     fun selectVideoQuality(targetLabel: String?) = root.selectVideoQuality(targetLabel)
+    val videoSources: StateFlow<VideoSourceUiState> get() = root.videoSources
+    fun loadVideoSources() = root.loadVideoSources()
+    fun selectVideoSource(videoId: String) = root.selectVideoSource(videoId)
     fun setTemporaryPlaybackSpeed(value: Float) = root.setTemporaryPlaybackSpeed(value)
     fun setPlayerVisualMode(mode: PlayerVisualMode) = root.setPlayerVisualMode(mode)
     fun setPlayerBackground(mode: PlayerBackgroundMode) = root.setPlayerBackground(mode)
     fun setReactiveAuraPreset(preset: ReactiveAuraPreset) = root.setReactiveAuraPreset(preset)
     fun setReactiveAuraIntensity(intensity: Int) = root.setReactiveAuraIntensity(intensity)
+    fun setPlayerVolumeBar(visible: Boolean) = root.setPlayerVolumeBar(visible)
 }
 
 class LevyraScreenViewModelFactory internal constructor(
@@ -669,7 +805,6 @@ private fun LevyraUiState.withFrozenHomeContent(previous: LevyraUiState): Levyra
         homeAlbumsLoading = keepWhen(keepAlbums, previous.homeAlbumsLoading, homeAlbumsLoading),
         isLoadingHome = keepWhen(keepSections, previous.isLoadingHome, isLoadingHome),
         homeError = keepWhen(keepSections, previous.homeError, homeError),
-        isDeviceOffline = previous.isDeviceOffline,
         downloads = previous.downloads,
         releaseRadar = previous.releaseRadar.ifEmpty { releaseRadar },
         similarArtists = previous.similarArtists.ifEmpty { similarArtists }
@@ -779,6 +914,7 @@ private fun LevyraUiState.withoutExcludedArtists(): LevyraUiState {
     val filteredRadar = exclusions.filterReleaseRadar(releaseRadar)
     val filteredTracks = exclusions.filterTracks(tracks)
     val filteredForgotten = exclusions.filterTracks(forgottenFavorites)
+    val filteredFollowed = exclusions.filterFollowedArtists(followedArtists)
     val unchanged = filteredSections === homeSections &&
         filteredAlbums === homeAlbums &&
         filteredArtists === homeArtists &&
@@ -787,7 +923,8 @@ private fun LevyraUiState.withoutExcludedArtists(): LevyraUiState {
         filteredResonance === homeResonanceTracks &&
         filteredRadar === releaseRadar &&
         filteredTracks === tracks &&
-        filteredForgotten === forgottenFavorites
+        filteredForgotten === forgottenFavorites &&
+        filteredFollowed === followedArtists
     if (unchanged) return this
     return copy(
         homeSections = filteredSections,
@@ -798,7 +935,8 @@ private fun LevyraUiState.withoutExcludedArtists(): LevyraUiState {
         homeResonanceTracks = filteredResonance,
         releaseRadar = filteredRadar,
         tracks = filteredTracks,
-        forgottenFavorites = filteredForgotten
+        forgottenFavorites = filteredForgotten,
+        followedArtists = filteredFollowed
     )
 }
 
@@ -911,6 +1049,7 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
     val otherSections = input.homeSections.filter {
         !isVerifiedHomeReleaseSectionTitle(it.title, input.languageCode) &&
             !isHomeQuickPicksSectionTitle(it.title) &&
+            !isHomeSongMixesSectionTitle(it.title) &&
             !isHomePersonalOrbitSectionTitle(it.title, input.languageCode)
     }
     val contentAvailability = HomeContentAvailability(
@@ -937,7 +1076,7 @@ private fun buildHomeDerivedState(input: HomeDerivedInput): HomeDerivedState {
         chartTracks = if (input.showCharts) moodRank(input.charts) else emptyList(),
         preferenceScore = ::moodPreferenceScore,
         isYandexSource = input.activeSource == com.luc4n3x.levyra.feature.source.SourceId.YANDEX
-    )
+    ).filterNot { candidate -> input.artistExclusions.excludesTrack(candidate.track) }
     val visibleCollectionSections = otherSections.filter { section ->
         isHomeSectionVisible(section.title, input)
     }
@@ -989,6 +1128,9 @@ private fun buildQuickPicks(input: HomeDerivedInput): HomeSection? {
         .filter(String::isNotBlank)
         .toHashSet()
     val candidates = input.artistExclusions.filterTracks(buildList {
+        input.quickPickSeeds
+            .filterNot { LevyraStartupCatalog.isStartupSeedId(it.id) }
+            .let(::addAll)
         input.homeSections
             .firstOrNull { isHomeQuickPicksSectionTitle(it.title) }
             ?.tracks
@@ -1070,6 +1212,7 @@ private fun buildHomeResonanceTracks(input: HomeDerivedInput): List<Track> {
     }
         .asSequence()
         .filter { it.id.length == 11 && isReliableHomeMusicCandidate(it) }
+        .filterNot(input.artistExclusions::excludesTrack)
         .distinctBy { it.id }
         .sortedWith(
             compareByDescending<Track> {
@@ -1161,6 +1304,16 @@ private fun isHomeQuickPicksSectionTitle(title: String): Boolean {
         normalized.contains("quick pick") ||
         normalized.contains("scelte per te")
 }
+
+private val HomeSongMixesSectionTitles = setOf(
+    "song mixes", "mix brani", "миксы из треков", "мікси з пісень", "song-mixe", "mix de titres", "sang-mix",
+    "mixy skladeb", "mixaje de melodii", "μίξεις τραγουδιών", "노래 믹스", "歌曲合辑", "歌曲合輯", "ميكسات الأغاني",
+    "מיקסים של שירים", "गानों के मिक्स", "tuyển tập bài hát", "มิกซ์เพลง", "миксове по песни", "sangmikser",
+    "ترکیب آهنگ‌ها", "adunan lagu", "миксеви песама", "përzierjet e këngëve", "loo miksid", "mga mix ng kanta"
+)
+
+private fun isHomeSongMixesSectionTitle(title: String): Boolean =
+    title.trim().lowercase(Locale.ROOT) in HomeSongMixesSectionTitles
 
 private fun isHomePersonalOrbitSectionTitle(title: String, languageCode: String = "en"): Boolean {
     val normalized = title.trim().lowercase(Locale.ROOT)
@@ -1320,6 +1473,8 @@ internal fun LocalLibraryUiState.completedScanSongs(): List<Track>? =
 
 internal data class SearchProjection(
     val currentTrack: Track?,
+    val exploreFreshTracks: List<Track>,
+    val exploreWorldFreshTracks: List<Track>,
     val isVideoMode: Boolean,
     val userName: String,
     val exploreSamples: List<Track>,
@@ -1357,6 +1512,8 @@ internal data class SearchProjection(
 
 internal fun searchProjection(state: LevyraUiState): SearchProjection = SearchProjection(
     currentTrack = state.currentTrack,
+    exploreFreshTracks = state.exploreFreshTracks,
+    exploreWorldFreshTracks = state.exploreWorldFreshTracks,
     isVideoMode = state.isVideoMode,
     userName = state.userName,
     exploreSamples = state.exploreSamples,
@@ -1466,6 +1623,8 @@ internal data class LibraryProjection(
     val smartOfflineSettings: com.luc4n3x.levyra.domain.LevyraSmartOfflineSettings,
     val favoriteIds: Set<String>,
     val favorites: List<Track>,
+    val favoriteTimestamps: Map<String, Long>,
+    val mostPlayedTracks: List<Track>,
     val followedArtists: List<FollowedArtist>,
     val isPlaying: Boolean,
     val isResolving: Boolean,
@@ -1480,6 +1639,18 @@ internal data class LibraryProjection(
     val queueUnavailableUris: Set<String>
 )
 
+internal fun libraryBrowseInput(state: LevyraUiState): LibraryBrowseInput = LibraryBrowseInput(
+    favorites = state.favorites,
+    favoriteTimestamps = state.favoriteTimestamps,
+    playlists = state.playlists,
+    downloads = state.downloads,
+    recentListens = state.recentListens,
+    mostPlayedTracks = state.mostPlayedTracks,
+    followedArtists = state.followedArtists,
+    sort = state.interfaceSettings.librarySort,
+    direction = state.interfaceSettings.librarySortDirection
+)
+
 internal fun libraryProjection(state: LevyraUiState): LibraryProjection = LibraryProjection(
     currentTrack = state.currentTrack,
     downloadProgressByTrackId = state.downloadProgressByTrackId,
@@ -1492,6 +1663,8 @@ internal fun libraryProjection(state: LevyraUiState): LibraryProjection = Librar
     smartOfflineSettings = state.smartOfflineSettings,
     favoriteIds = state.favoriteIds,
     favorites = state.favorites,
+    favoriteTimestamps = state.favoriteTimestamps,
+    mostPlayedTracks = state.mostPlayedTracks,
     followedArtists = state.followedArtists,
     isPlaying = state.isPlaying,
     isResolving = state.isResolving,
@@ -1524,6 +1697,7 @@ internal data class PlayerProjection(
     val isPlaying: Boolean,
     val isResolving: Boolean,
     val isVideoMode: Boolean,
+    val lyricsLatencyProfiles: com.luc4n3x.levyra.data.LyricsLatencyProfiles,
     val selectedVideoSubtitleId: String?,
     val lyrics: List<LyricLine>,
     val lyricsLoading: Boolean,
@@ -1541,8 +1715,10 @@ internal data class PlayerProjection(
     val radioEnabled: Boolean,
     val queue: List<Track>,
     val artistExclusions: ArtistExclusions,
+    val recommendationFeedback: RecommendationFeedback,
     val canPlaySimilarSongNow: Boolean,
-    val canQueueSimilarSong: Boolean
+    val canQueueSimilarSong: Boolean,
+    val playlists: List<Playlist>
 )
 
 internal fun playerProjection(state: LevyraUiState): PlayerProjection = PlayerProjection(
@@ -1563,6 +1739,7 @@ internal fun playerProjection(state: LevyraUiState): PlayerProjection = PlayerPr
     isPlaying = state.isPlaying,
     isResolving = state.isResolving,
     isVideoMode = state.isVideoMode,
+    lyricsLatencyProfiles = state.lyricsLatencyProfiles,
     selectedVideoSubtitleId = state.selectedVideoSubtitleId,
     lyrics = state.lyrics,
     lyricsLoading = state.lyricsLoading,
@@ -1580,6 +1757,8 @@ internal fun playerProjection(state: LevyraUiState): PlayerProjection = PlayerPr
     radioEnabled = state.radioEnabled,
     queue = state.queue,
     artistExclusions = state.artistExclusions,
+    recommendationFeedback = state.recommendationFeedback,
     canPlaySimilarSongNow = !state.jam.isActive || state.jam.canControlPlayback,
-    canQueueSimilarSong = !state.jam.isActive || state.jam.canAddTracks
+    canQueueSimilarSong = !state.jam.isActive || state.jam.canAddTracks,
+    playlists = state.playlists
 )

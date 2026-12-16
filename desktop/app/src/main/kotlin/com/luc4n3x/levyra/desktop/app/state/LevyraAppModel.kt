@@ -1,5 +1,12 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+
 package com.luc4n3x.levyra.desktop.app.state
 
+import com.luc4n3x.levyra.desktop.core.storage.ContentFilterStore
+import com.luc4n3x.levyra.domain.AiTrackLabel
+import com.luc4n3x.levyra.desktop.core.account.BrowserCookieImport
+import com.luc4n3x.levyra.desktop.core.account.DesktopPlaylistSync
+import com.luc4n3x.levyra.desktop.core.account.DesktopYoutubeMusicAccounts
 import com.luc4n3x.levyra.desktop.core.extractor.ExtractorRuntime
 import com.luc4n3x.levyra.desktop.core.model.CollectionRef
 import com.luc4n3x.levyra.desktop.core.model.DesktopSettings
@@ -9,12 +16,16 @@ import com.luc4n3x.levyra.desktop.core.storage.LibraryData
 import com.luc4n3x.levyra.desktop.core.storage.LibraryStore
 import com.luc4n3x.levyra.desktop.core.storage.SettingsStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 enum class Destination {
@@ -26,20 +37,39 @@ enum class Destination {
     LOCAL_MUSIC,
     PLAYLIST,
     SETTINGS,
-    NOW_PLAYING
+    NOW_PLAYING,
+    MOODS,
+    PODCAST,
+    RADIO,
+    CURATED,
+    FOR_YOU
 }
 
-class LevyraAppModel(
+class LevyraAppModel internal constructor(
     private val scope: CoroutineScope,
     val paths: AppPaths,
     private val settingsStore: SettingsStore,
     val libraryStore: LibraryStore,
+    val spotifyLibrary: com.luc4n3x.levyra.data.playlistimport.PlaylistImportBatch,
     val catalogController: CatalogController,
     val discoverController: DiscoverController,
+    val soundtrackController: SoundtrackController,
+    val moodsController: MoodsController,
+    val homeFeedController: HomeFeedController,
+    internal val radioController: RadioController,
+    val exploreController: ExploreController,
+    val podcastController: PodcastController,
     val lyricsController: LyricsController,
     val playbackController: PlaybackController,
     val downloadController: OfflineDownloadController,
-    val localMusicController: LocalMusicController
+    val localMusicController: LocalMusicController,
+    val discoveryDeckController: DiscoveryDeckController,
+    val youtubeMusicAccounts: DesktopYoutubeMusicAccounts,
+    val browserCookieImport: BrowserCookieImport,
+    val playlistSync: DesktopPlaylistSync,
+    val relayController: RelayController,
+    val donationGoal: com.luc4n3x.levyra.data.donation.DonationGoalRepository,
+    val contentFilterStore: ContentFilterStore
 ) {
     private val destinationState = MutableStateFlow(Destination.HOME)
     private val previousDestination = MutableStateFlow(Destination.HOME)
@@ -60,20 +90,39 @@ class LevyraAppModel(
             settingsStore.settings.collect { value ->
                 if (value.onboardingCompleted) {
                     ExtractorRuntime.ensureInitialized(value.language, value.contentCountry)
-                    discoverController.load(value.contentCountry)
+                    discoverController.load(value.effectiveChartCountry, value.contentCountry)
+                    soundtrackController.load(value.language.tag)
+                    homeFeedController.load(value.contentCountry, value.language.tag)
                 }
             }
         }
         scope.launch {
+            libraryStore.library
+                .map { library -> library.favorites.size to library.history.firstOrNull()?.track?.id }
+                .distinctUntilChanged()
+                .debounce(DAILY_SEED_DEBOUNCE_MS)
+                .collect {
+                    val value = settingsStore.settings.value
+                    if (value.onboardingCompleted) homeFeedController.load(value.contentCountry, value.language.tag)
+                }
+        }
+        scope.launch {
             playbackController.messages.collect { message -> noticeFlow.tryEmit(message) }
+        }
+        scope.launch {
+            playbackController.state.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
+                if (playing) discoveryDeckController.onMainPlaybackStarted()
+            }
         }
     }
 
     fun navigate(destination: Destination) {
         if (destinationState.value == destination) return
+        if (destinationState.value == Destination.FOR_YOU) discoveryDeckController.close()
         if (destinationState.value == Destination.COLLECTION) {
             catalogController.clearCollectionHistory()
         }
+        com.luc4n3x.levyra.desktop.app.DesktopCrashHandler.record("screen ${destinationState.value} -> $destination")
         previousDestination.value = destinationState.value
         destinationState.value = destination
     }
@@ -84,7 +133,14 @@ class LevyraAppModel(
                 return
             }
         }
+        if (destinationState.value == Destination.FOR_YOU) discoveryDeckController.close()
+        com.luc4n3x.levyra.desktop.app.DesktopCrashHandler.record("back ${destinationState.value} -> ${previousDestination.value}")
         destinationState.value = previousDestination.value
+    }
+
+    fun openDiscoveryDeck() {
+        navigate(Destination.FOR_YOU)
+        discoveryDeckController.openSession()
     }
 
     fun toggleQueue() {
@@ -105,6 +161,27 @@ class LevyraAppModel(
         navigate(Destination.COLLECTION)
     }
 
+    fun openTrackList(ref: CollectionRef, tracks: List<Track>) {
+        if (destinationState.value == Destination.COLLECTION) {
+            catalogController.pushCollectionHistory()
+        } else {
+            catalogController.clearCollectionHistory()
+        }
+        catalogController.showTracks(ref, tracks)
+        navigate(Destination.COLLECTION)
+    }
+
+    fun openTrendingArtist(name: String) {
+        val cached = soundtrackController.artistReferences.value[name.lowercase()]
+        if (cached != null) {
+            openCollection(cached)
+        } else {
+            catalogController.clearCollectionHistory()
+            catalogController.openArtist(name)
+            navigate(Destination.COLLECTION)
+        }
+    }
+
     fun openCollectionFromUrl(url: String) {
         if (destinationState.value == Destination.COLLECTION) {
             catalogController.pushCollectionHistory()
@@ -114,9 +191,36 @@ class LevyraAppModel(
         catalogController.openCollectionFromUrl(url) { navigate(Destination.COLLECTION) }
     }
 
+    fun toggleFollowArtist(artist: CollectionRef) {
+        scope.launch { libraryStore.toggleFollowArtist(artist) }
+    }
+
+    fun togglePinnedArtist(artist: CollectionRef) {
+        scope.launch { libraryStore.togglePinnedArtist(artist) }
+    }
+
+    fun toggleBlockTrack(track: Track) {
+        if (!contentFilterStore.isBlocked(track)) playbackController.forgetManualPick(track)
+        scope.launch(Dispatchers.IO) { contentFilterStore.toggleBlock(track) }
+    }
+
+    fun setTrackAiLabel(track: Track, label: AiTrackLabel?) {
+        if (label?.confirmsAi == true) playbackController.forgetManualPick(track)
+        scope.launch(Dispatchers.IO) { contentFilterStore.setUserLabel(track, label) }
+    }
+
+    fun toggleExcludedArtist(artist: CollectionRef) {
+        scope.launch { libraryStore.toggleExcludedArtist(artist) }
+    }
+
+    fun downloadArtistTracks(tracks: List<Track>) {
+        scope.launch { tracks.forEach(downloadController::enqueue) }
+    }
+
     fun refreshDiscover() {
         if (settingsStore.current.onboardingCompleted) {
-            discoverController.load(settingsStore.current.contentCountry, force = true)
+            val settings = settingsStore.current
+            discoverController.load(settings.effectiveChartCountry, settings.contentCountry, force = true)
         }
     }
 
@@ -137,3 +241,5 @@ class LevyraAppModel(
         noticeFlow.tryEmit(message)
     }
 }
+
+private const val DAILY_SEED_DEBOUNCE_MS = 20_000L

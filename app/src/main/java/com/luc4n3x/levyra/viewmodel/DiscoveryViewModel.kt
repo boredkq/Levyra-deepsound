@@ -3,9 +3,15 @@ package com.luc4n3x.levyra.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.luc4n3x.levyra.domain.ExploreCategory
 import com.luc4n3x.levyra.domain.LevyraLanguageCatalog
+import com.luc4n3x.levyra.feature.discovery.BubbleLevel
+import com.luc4n3x.levyra.feature.discovery.DiscoveryLens
+import com.luc4n3x.levyra.feature.discovery.DiscoveryRequest
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.feature.discovery.DiscoveryCard
+import com.luc4n3x.levyra.feature.discovery.resolveDailyDiscovery
+import com.luc4n3x.levyra.feature.discovery.discoveryTrackKey
 import com.luc4n3x.levyra.feature.discovery.DiscoveryDecision
 import com.luc4n3x.levyra.feature.discovery.DiscoveryDeck
 import com.luc4n3x.levyra.feature.discovery.DiscoveryEngine
@@ -22,7 +28,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 enum class DiscoveryFeedStatus { Idle, Loading, Ready, Empty, Error }
@@ -51,7 +60,10 @@ data class DiscoveryUiState(
     val refreshing: Boolean = false,
     val weeklyPlaylistId: String = "",
     val savedThisWeek: Int = 0,
-    val message: DiscoveryMessage? = null
+    val message: DiscoveryMessage? = null,
+    val request: DiscoveryRequest = DiscoveryRequest(),
+    val scenes: List<ExploreCategory> = emptyList(),
+    val daily: List<DiscoveryCard> = emptyList()
 ) {
     val teaser: List<DiscoveryCard> get() = listOfNotNull(deck.current) + deck.upcoming
 }
@@ -78,6 +90,16 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
     private var previewArmed = false
     private var mainResumeToken: String? = null
     private var messageId = 0L
+    private val bubblePreferences = root.getApplication<android.app.Application>()
+        .getSharedPreferences(BUBBLE_PREFERENCES, android.content.Context.MODE_PRIVATE)
+    private var scenesJob: Job? = null
+    private var dailyJob: Job? = null
+    private var dailyDay = -1L
+
+    init {
+        val level = BubbleLevel.fromStorage(bubblePreferences.getString(KEY_LEVEL, null))
+        feed.update { it.copy(request = DiscoveryRequest(level = level)) }
+    }
 
     val state: StateFlow<DiscoveryUiState> = combine(
         feed,
@@ -88,6 +110,11 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), DiscoveryUiState())
 
     init {
+        viewModelScope.launch {
+            root.state.map { it.showOnboarding }.distinctUntilChanged().collect { onboarding ->
+                if (!onboarding && feed.value.daily.isEmpty()) warmDaily()
+            }
+        }
         viewModelScope.launch {
             root.state.map { it.isPlaying }.distinctUntilChanged().collect { mainPlaying ->
                 if (mainPlaying && (previewArmed || previewPlayer.state.value.audible)) {
@@ -110,6 +137,7 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
     }
 
     fun warm() {
+        warmDaily()
         if (loadJob?.isActive == true) return
         val language = languageCode()
         val stale = System.currentTimeMillis() - loadedAtMs > FEED_TTL_MS
@@ -119,12 +147,67 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
         if (needsLoad) load(keepVisible = current.deck.current != null && language == loadedLanguage)
     }
 
+    fun warmDaily() {
+        val today = LocalDate.now().toEpochDay()
+        if (dailyJob?.isActive == true || dailyDay == today) return
+        dailyJob = viewModelScope.launch {
+            for (retryDelayMs in DAILY_RETRY_DELAYS_MS) {
+                delay(retryDelayMs)
+                val daily = buildDaily(today)
+                if (daily.isNotEmpty()) {
+                    dailyDay = today
+                    feed.update { it.copy(daily = daily) }
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private suspend fun buildDaily(today: Long): List<DiscoveryCard> = withContext(Dispatchers.Default) {
+        val profile = root.discoveryProfile()
+        val personalSeeds = profile.seeds.ifEmpty { runCatchingSafely { root.onboardingDiscoverySeeds() }.orEmpty() }
+        dailyFrom(profile.copy(seeds = personalSeeds), today).ifEmpty {
+            val chartSeeds = runCatchingSafely { root.chartDiscoverySeeds(profile.market) }.orEmpty()
+            dailyFrom(profile.copy(seeds = chartSeeds), today)
+        }
+    }
+
+    private suspend fun dailyFrom(profile: com.luc4n3x.levyra.feature.discovery.DiscoveryTasteProfile, today: Long): List<DiscoveryCard> {
+        if (profile.seeds.isEmpty()) return emptyList()
+        val cards = runCatchingSafely { engine.daily(profile, interactionStore.load(), today, familiarArtistKeys()) }.orEmpty()
+        return resolveDailyDiscovery(cards, homeVisibleTrackKeys(), familiarArtistKeys())
+    }
+
     fun refresh() {
         rotation++
         load(keepVisible = true)
     }
 
     fun retry() = load(keepVisible = false)
+
+    fun setLevel(level: BubbleLevel) {
+        val current = feed.value.request
+        if (current.level == level) return
+        bubblePreferences.edit().putString(KEY_LEVEL, level.storageValue).apply()
+        feed.update { it.copy(request = it.request.copy(level = level)) }
+        rotation++
+        load(keepVisible = false)
+    }
+
+    fun setLens(lens: DiscoveryLens) {
+        if (feed.value.request.lens == lens) return
+        feed.update { it.copy(request = it.request.copy(lens = lens)) }
+        rotation++
+        load(keepVisible = false)
+    }
+
+    fun loadScenes() {
+        if (feed.value.scenes.isNotEmpty() || scenesJob?.isActive == true) return
+        scenesJob = viewModelScope.launch {
+            val scenes = runCatchingSafely { root.discoveryScenes() }.orEmpty()
+            feed.update { it.copy(scenes = scenes) }
+        }
+    }
 
     fun openSession() {
         sessionActive = true
@@ -192,6 +275,22 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
         previewPlayer.stop()
         val lead = savedTrackFor(card)
         root.playAudioFrom(listOf(lead) + deck.upcoming.map(::savedTrackFor), lead)
+    }
+
+    fun playDaily(cards: List<DiscoveryCard>, start: DiscoveryCard) {
+        val tracks = cards.map(::savedTrackFor)
+        root.playAudioFrom(tracks, tracks[cards.indexOf(start).coerceAtLeast(0)])
+    }
+
+    private fun homeVisibleTrackKeys(): Set<String> = root.state.value.run {
+        sequenceOf(tracks, quickPickSeeds, personalOrbitTracks, charts, homeResonanceTracks, forgottenFavorites, similarSongs, recentListens, mostPlayedTracks, favorites)
+            .flatten()
+            .mapTo(HashSet(), ::discoveryTrackKey)
+    }
+
+    private fun familiarArtistKeys(): Set<String> = root.state.value.run {
+        sequenceOf(recentListens, favorites, mostPlayedTracks).flatten()
+            .mapTo(HashSet()) { com.luc4n3x.levyra.feature.discovery.discoveryPrimaryArtistKey(it.artist) }
     }
 
     fun openSavedPlaylist() {
@@ -289,18 +388,19 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
         val language = languageCode()
         feed.update { current ->
             if (keepVisible && current.deck.current != null) current.copy(refreshing = true)
-            else current.copy(status = DiscoveryFeedStatus.Loading, refreshing = false)
+            else current.copy(status = DiscoveryFeedStatus.Loading, deck = DiscoveryDeck(), refreshing = false)
         }
         loadJob = viewModelScope.launch {
             try {
                 interactions = runCatchingSafely { interactionStore.load() } ?: interactions
-                val result = engine.build(root.discoveryProfile(), interactions, FEED_SIZE, dayRotation())
+                val result = buildFeed(interactions, dayRotation())
                 loadedLanguage = language
                 loadedAtMs = System.currentTimeMillis()
                 failedKeys.clear()
+                val cards = result.cards.filterNot { interactions.seen(it.key) }
                 feed.update { current ->
                     when {
-                        result.cards.isNotEmpty() -> current.copy(status = DiscoveryFeedStatus.Ready, deck = DiscoveryDeck(result.cards), refreshing = false)
+                        cards.isNotEmpty() -> current.copy(status = DiscoveryFeedStatus.Ready, deck = DiscoveryDeck(cards), refreshing = false)
                         keepVisible && current.deck.current != null -> current.copy(refreshing = false)
                         result.allSourcesFailed -> current.copy(status = DiscoveryFeedStatus.Error, deck = DiscoveryDeck(), refreshing = false)
                         else -> current.copy(status = DiscoveryFeedStatus.Empty, deck = DiscoveryDeck(), refreshing = false)
@@ -324,15 +424,19 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
         moreJob = viewModelScope.launch {
             val known = feed.value.deck.cards.associate { it.key to 0L }
             val result = runCatchingSafely {
-                engine.build(root.discoveryProfile(), interactions.copy(dismissed = interactions.dismissed + known), FEED_SIZE, dayRotation() + 1)
+                buildFeed(interactions.copy(dismissed = interactions.dismissed + known), dayRotation() + 1)
             } ?: return@launch
             if (result.cards.isNotEmpty()) {
                 feed.update { it.copy(deck = it.deck.appended(result.cards), status = DiscoveryFeedStatus.Ready) }
                 prefetchAhead()
-            } else if (feed.value.deck.current == null) {
+            } else if (feed.value.deck.current == null && feed.value.status == DiscoveryFeedStatus.Ready) {
                 feed.update { it.copy(status = DiscoveryFeedStatus.Empty) }
             }
         }
+    }
+
+    private suspend fun buildFeed(current: DiscoveryInteractions, feedRotation: Long) = feed.value.request.let { request ->
+        withContext(Dispatchers.Default) { engine.build(root.discoveryProfile(), current, FEED_SIZE, feedRotation, request) }
     }
 
     private fun post(kind: DiscoveryMessageKind) {
@@ -376,5 +480,8 @@ class DiscoveryViewModel internal constructor(private val root: LevyraViewModel)
         const val PREFETCH_AHEAD = 2
         const val RESOLVED_CACHE_SIZE = 16
         const val FEED_TTL_MS = 6L * 60L * 60L * 1000L
+        val DAILY_RETRY_DELAYS_MS = longArrayOf(0L, 15_000L, 60_000L, 180_000L)
+        const val BUBBLE_PREFERENCES = "levyra_discovery_bubble"
+        const val KEY_LEVEL = "level"
     }
 }

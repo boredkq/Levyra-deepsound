@@ -1,167 +1,97 @@
 # Contributing to Levyra
 
-Thank you for contributing to Levyra.
+I maintain Levyra for Android, Windows, and Linux and review pull requests here. You can contribute a bug fix, a translation, documentation, accessibility work, or a UI improvement. You do not need to work on every platform to open a pull request.
 
-Levyra moves quickly, so focused pull requests are much easier to review and test than large PRs that touch multiple subsystems at once. You do not need to understand the entire codebase to contribute; just keep the scope well-defined and test your changes.
+## Levyra First Steps
 
-## Before you start
+If this is your first contribution to Levyra, start with a small, self-contained task rather than a large change.
 
-| Change | What to do |
-| --- | --- |
-| Small bug fix, documentation, translations, or UI polish | Open a focused PR directly |
-| Feature touching multiple areas | Discuss it in an issue first |
-| Major architecture, database changes, or new modules | Open an RFC issue first |
-| Security vulnerability | Follow [SECURITY.md](SECURITY.md) and report it privately |
+### 1. Find a task
 
-Please keep unrelated cleanups out of functional PRs. In particular, avoid broad refactors, reformatting sweeps, dependency bumps, or moving files unless directly relevant to the change.
+- Browse open [`help wanted`](https://github.com/LUC4N3X/Levyra-deepsound/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) issues or the general [issue tracker](https://github.com/LUC4N3X/Levyra-deepsound/issues) to find open bugs and feature requests.
+- Translate strings in your browser on [Crowdin](https://crowdin.com/project/levyra) without any local Git setup; see [docs/LOCALIZATION.md](../docs/LOCALIZATION.md).
+- Check the [contributor roadmap section](../docs/site/roadmap.md#open-to-contributors) to see which project tracks are open to community pull requests.
 
-Key guidelines to keep in mind:
+Before starting on an issue, read its comments to confirm nobody is already working on it, and leave a short note if you plan to take it.
 
-- Preserve existing behavior and user data outside the scope of your change.
-- Work with existing architecture and patterns rather than introducing parallel systems.
-- Do not mark checks as passed unless they actually ran and passed.
-- Never commit credentials, private tokens, or sensitive personal data.
-- Maintain Levyra's distinct design and interaction identity.
+For a small fix, documentation update, translation, or UI polish, you can open a pull request directly. If a change touches playback, audio DSP, stream extraction, Room migrations, security, or multiple modules, open an [issue](https://github.com/LUC4N3X/Levyra-deepsound/issues) or ask in [GitHub Discussions](https://github.com/LUC4N3X/Levyra-deepsound/discussions) before writing code.
 
-Helpful links: [Development guide](../docs/site/development.md) | [AGENTS.md](../AGENTS.md) | [Security policy](SECURITY.md) | [Code of Conduct](CODE_OF_CONDUCT.md)
+### 2. Set up your environment
 
----
-
-<details>
-<summary><strong>Development setup</strong></summary>
-
-<br>
-
-Fork the repository, clone your fork, and create a branch from `main`:
+Fork the repository on GitHub, clone your fork, and add the main repository as `upstream`:
 
 ```bash
-git clone https://github.com/<your-user>/Levyra-deepsound.git
+git clone https://github.com/<your-username>/Levyra-deepsound.git
 cd Levyra-deepsound
-git checkout main
-git pull --ff-only
-git checkout -b <your-branch-name>
+git remote add upstream https://github.com/LUC4N3X/Levyra-deepsound.git
 ```
 
-Always use the Gradle wrapper scripts provided in the repository:
+Install only the toolchain needed for the area you plan to change:
 
-Android:
+- **Android (`app/`).** Install JDK 17 and Android SDK Platform 37. Build with `./gradlew :app:assembleDebug` on Linux/macOS or `.\gradlew.bat :app:assembleDebug` in Windows PowerShell.
+- **Desktop (`desktop/`).** Install JDK 21 LTS and VLC 3.0.x / libVLC on Windows or Linux. Run `cd desktop` followed by `./gradlew check` on Linux or `.\gradlew.bat check` on Windows.
+- **Documentation (`docs/`, `docs/site/`, `.github/`).** You do not need an Android SDK or JDK. Install `docs/requirements.txt` and run `mkdocs build --strict` when editing pages under `docs/site/`.
+
+Always use the repository's Gradle wrapper instead of a system Gradle installation. See the [development guide](../docs/site/development.md), [desktop/README.md](../desktop/README.md), and [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for platform toolchains and module boundaries.
+
+### 3. Make one focused change
+
+Sync with `upstream/main` and create a dedicated branch:
 
 ```bash
-./gradlew assembleDebug
+git fetch upstream
+git checkout -b fix/short-description upstream/main
 ```
 
-Windows:
+Keep each pull request focused on one problem. Leave unrelated refactors, formatting changes, dependency bumps, file moves, and generated files out of your diff.
 
-```powershell
-.\gradlew.bat assembleDebug
-```
+Follow the conventions of the module you edit. Preserve existing behavior and user data outside your fix, especially in playback, queues, Room migrations, downloads, playlists, credentials, provider fallbacks, and lifecycle state. Never reset a database or user preferences to simplify an implementation.
 
-For complete Windows Desktop toolchain requirements, MSI packaging commands, and ADB device qualification scripts, refer to the [development guide](../docs/site/development.md).
+For UI changes, follow Levyra's existing spacing, typography, shapes, motion, and accessibility labels. Avoid blocking work on the UI thread and avoid unnecessary recomposition.
 
-</details>
+The full repository engineering rules live in [AGENTS.md](../AGENTS.md).
 
-<details>
-<summary><strong>Code and UI guidelines</strong></summary>
+### 4. Verify locally
 
-<br>
+Run the narrowest checks that cover your change first, such as module unit tests, a debug build, or `mkdocs build --strict`.
 
-Follow the architectural patterns and ownership conventions already present in the modules you touch. Avoid refactoring stable, working code purely for aesthetic reasons.
-
-Exercise extra care around core audio subsystems: Media3 playback, queue management, Room migrations, playlists, favorites, offline downloads, credentials, provider fallbacks, and lifecycle state. Regressions in these areas can have widespread side effects.
-
-For UI changes, respect existing spacing, typography, corner radii, motion tokens, and accessibility labels. Avoid cluttering screens with unnecessary controls, and be mindful of recomposition performance and UI thread overhead.
-
-Include screenshots or brief screen recordings for visual changes.
-
-Never reset or overwrite user databases or preferences to simplify an implementation.
-
-</details>
-
-<details>
-<summary><strong>Testing</strong></summary>
-
-<br>
-
-Run targeted checks first: a focused unit test, module build, manual verification on device, or desktop test depending on your changes.
-
-Before committing changes, run the fast quality gate:
+Before committing and before opening a pull request, run the fast quality gate:
 
 ```bash
 python3 scripts/ai_quality_gate.py --profile fast
 ```
 
-Before pushing your branch or opening a PR, run the full quality gate:
+CI runs the full validation suite on your pull request. Run `python3 scripts/ai_quality_gate.py --profile full` locally only when a maintainer asks for it.
+
+For Android changes affecting playback, MediaSession, startup, lifecycle, or memory use, also run `.\scripts\levyra-device-qualification.ps1` in PowerShell when a test device is available.
+
+If a check cannot run in your environment, say which check did not run and why. Only report checks as passed when you ran them and saw them pass.
+
+### 5. Push and open your pull request
+
+Push your branch to your fork:
 
 ```bash
-python3 scripts/ai_quality_gate.py --profile full
+git push -u origin fix/short-description
 ```
 
-If an environment-specific check cannot run locally, state clearly what was skipped and why.
+Open a pull request against `main` on `LUC4N3X/Levyra-deepsound` and fill in `.github/pull_request_template.md`:
 
-For Android changes touching playback, MediaSession, startup, lifecycle, or memory performance, run the device test harness:
+- State what was wrong or missing, what you changed, and what users will see.
+- List the exact checks you ran and any checks you could not run.
+- Link the related issue (`Closes #123` or `Related to #123`).
+- Include before-and-after screenshots or a short recording for visual changes.
 
-```powershell
-.\scripts\levyra-device-qualification.ps1
-```
+If review turns up an unrelated bug or improvement, open a separate issue or pull request for it.
 
-</details>
+## AI tools
 
-<details>
-<summary><strong>Pull requests</strong></summary>
+You can use AI coding tools, but you are responsible for every line you submit. Read the generated diff, remove unrelated changes, verify APIs against the codebase, and run the tests yourself. Do not submit invented APIs, proprietary code, or code under an incompatible license. A model saying a change works is not a test.
 
-<br>
+## Security and licensing
 
-Keep your pull request description concise and informative:
+Do not commit tokens, passwords, keystores, signing keys, populated `.env` or `local.properties` files, or user data. Report security vulnerabilities privately through [SECURITY.md](SECURITY.md).
 
-- What problem is being solved
-- What was changed
-- User-facing impacts
-- What was tested
-- Any checks that were skipped or could not run
+Levyra uses the [GNU GPL v3.0](../LICENSE). Verify that any reused code is GPL-3.0 compatible and preserve required copyright notices and attribution.
 
-For UI changes, include before-and-after screenshots. For bug fixes, include reproduction steps if helpful.
-
-If code review reveals an unrelated issue, handle it in a separate issue or PR rather than expanding the current one.
-
-</details>
-
-<details>
-<summary><strong>AI-assisted contributions</strong></summary>
-
-<br>
-
-Using AI coding tools is fine, but you remain responsible for the code you submit.
-
-Review all generated code before committing, remove unnecessary changes, verify APIs against the current codebase, and run tests. Ensure that no proprietary code, fake APIs, or license violations are introduced.
-
-An AI model claiming code works is not a substitute for running actual tests.
-
-</details>
-
-<details>
-<summary><strong>Security and licensing</strong></summary>
-
-<br>
-
-Do not commit API tokens, passwords, keystores, private signing keys, populated `.env` or `local.properties` files, or user data.
-
-Potential security issues should always be reported via [SECURITY.md](SECURITY.md), never in public PRs or issues.
-
-Levyra is licensed under the [GNU GPL v3.0](../LICENSE). If adapting code from external projects, verify that the license is GPL-3.0 compatible and retain all required upstream copyright and license notices.
-
-</details>
-
----
-
-## Pre-submission checklist
-
-- [ ] The change has a single, well-defined purpose.
-- [ ] Unrelated refactors and generated files are omitted.
-- [ ] Existing behavior and user data are preserved.
-- [ ] Targeted tests and quality gates were executed.
-- [ ] Any skipped or unverified checks are noted in the PR description.
-- [ ] Visual UI changes include screenshots or recordings.
-- [ ] No secrets or sensitive data are committed.
-- [ ] Reused code includes proper license compatibility and attribution.
-
-Please keep technical discussions constructive and respectful. Our [Code of Conduct](CODE_OF_CONDUCT.md) applies across all project interactions.
+Keep all discussions respectful. The [Code of Conduct](CODE_OF_CONDUCT.md) applies across issues, pull requests, and discussions.

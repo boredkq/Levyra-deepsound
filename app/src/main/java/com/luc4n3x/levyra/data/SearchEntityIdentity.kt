@@ -24,14 +24,14 @@ internal fun searchSongMetadataKey(track: Track): String {
     val artist = artistIdentityKey(primaryArtistSegment(track.artist))
     val durationSeconds = track.durationMs / 1_000L
     if (title.isBlank() || artist.isBlank() || durationSeconds <= 0L) return ""
-    return "recording:$title|$artist|$durationSeconds"
+    return "recording:$title|$artist|$durationSeconds|${track.explicit}"
 }
 
 private fun searchSongLooseMetadataKey(track: Track): String {
     val title = albumRecommendationTextKey(track.title)
     val artist = artistIdentityKey(primaryArtistSegment(track.artist))
     if (title.isBlank() || artist.isBlank()) return ""
-    return "recording:$title|$artist"
+    return "recording:$title|$artist|${track.explicit}"
 }
 
 internal fun searchAlbumCanonicalKey(album: AlbumHit): String {
@@ -203,22 +203,12 @@ internal fun mergeSpotifyAndYoutubeSongs(existing: List<Track>, incoming: List<T
             }
         }
 
-        val candidates = availableYoutubeIndices.map { ordered[it] }.filter {
-            compatibleMetadataAlbum(spotifyTrack, it)
-        }
+        val candidates = availableYoutubeIndices.map { ordered[it] }.filter { compatibleSearchEdition(spotifyTrack, it) }
         val matched = SpotifyYouTubeMatcher.findBestMatch(spotifyTrack, candidates)?.candidate
-        val cachedVideoId = spotifyTrack.id
-            .takeIf { it.startsWith("spotify:", ignoreCase = true) }
-            ?.let(matchCache::get)
-            ?.videoId
-            .orEmpty()
 
         val youtubeIndex = matched
             ?.let { match -> availableYoutubeIndices.firstOrNull { ordered[it].id == match.id } }
-            ?: youtubeIndexById[cachedVideoId]?.takeIf { index ->
-                index in availableYoutubeIndices && compatibleMetadataAlbum(spotifyTrack, ordered[index]) &&
-                    SpotifyYouTubeMatcher.scoreMatch(spotifyTrack, ordered[index]) >= SpotifyYouTubeMatcher.DEFAULT_CONFIDENCE_THRESHOLD
-            }
+            ?: cachedYoutubeIndex(spotifyTrack, ordered, availableYoutubeIndices, youtubeIndexById, matchCache)
 
         if (youtubeIndex != null) {
             youtubeBySpotifyIndex[spotifyIndex] = youtubeIndex
@@ -261,23 +251,38 @@ internal fun mergeSpotifyAndYoutubeSongs(existing: List<Track>, incoming: List<T
             continue
         }
 
-        val track = ordered[index]
-        if (
-            searchTrackKind(track) == SearchTrackKind.Spotify &&
-            track.id.startsWith("spotify:", ignoreCase = true) &&
-            track.counterpartVideoId.isBlank() &&
-            track.audioVideoId.isBlank()
-        ) {
-            val cached = matchCache.get(track.id)
-            if (cached != null) {
-                result.add(enrichWithCachedData(track, cached))
-                continue
-            }
-        }
-        result.add(track)
+        result.add(withCachedCounterpart(ordered[index], matchCache))
     }
 
     return result
+}
+
+private fun compatibleSearchEdition(spotifyTrack: Track, candidate: Track): Boolean =
+    compatibleMetadataAlbum(spotifyTrack, candidate) && compatibleExplicitEdition(spotifyTrack, candidate)
+
+private fun cachedYoutubeIndex(
+    spotifyTrack: Track,
+    ordered: List<Track>,
+    availableYoutubeIndices: Set<Int>,
+    youtubeIndexById: Map<String, Int>,
+    matchCache: SpotifyYouTubeMatchCache
+): Int? {
+    if (!spotifyTrack.id.startsWith("spotify:", ignoreCase = true)) return null
+    val cachedVideoId = matchCache.get(spotifyTrack.id)?.videoId.orEmpty()
+    return youtubeIndexById[cachedVideoId]?.takeIf { index ->
+        index in availableYoutubeIndices && compatibleSearchEdition(spotifyTrack, ordered[index]) &&
+            SpotifyYouTubeMatcher.scoreMatch(spotifyTrack, ordered[index]) >= SpotifyYouTubeMatcher.DEFAULT_CONFIDENCE_THRESHOLD
+    }
+}
+
+private fun withCachedCounterpart(track: Track, matchCache: SpotifyYouTubeMatchCache): Track {
+    val eligible = searchTrackKind(track) == SearchTrackKind.Spotify &&
+        track.id.startsWith("spotify:", ignoreCase = true) &&
+        track.counterpartVideoId.isBlank() &&
+        track.audioVideoId.isBlank()
+    if (!eligible) return track
+    val cached = matchCache.get(track.id) ?: return track
+    return if (cached.explicit == track.explicit) enrichWithCachedData(track, cached) else track
 }
 
 private fun isSearchMusicVideo(track: Track): Boolean =
@@ -299,7 +304,7 @@ private fun absorbMusicVideo(entry: Track, video: Track): Track {
     return entry.copy(
         audioVideoId = audioId,
         counterpartVideoId = if (officialVideo && !hasVideoCounterpart) video.id.trim() else entry.counterpartVideoId,
-        explicit = entry.explicit || video.explicit,
+        explicit = if (isSpotifySearchTrack(entry)) entry.explicit else entry.explicit || video.explicit,
         youtubeViewCount = maxOf(entry.youtubeViewCount, video.youtubeViewCount)
     )
 }
@@ -313,6 +318,7 @@ private fun absorbMatchedMusicVideos(tracks: List<Track>): List<Track> {
         val video = tracks[videoIndex]
         if (!isSearchMusicVideo(video)) continue
         val entryIndex = entryIndices
+            .filter { compatibleExplicitEdition(tracks[it], video) }
             .map { it to SpotifyYouTubeMatcher.scoreMatch(tracks[it], video) }
             .filter { (_, score) -> score >= RECORDING_VIDEO_CONFIDENCE }
             .maxByOrNull { (_, score) -> score }
@@ -397,6 +403,12 @@ private fun hasSharedYoutubeIdentity(first: Track, second: Track): Boolean {
         .any(firstIds::contains)
 }
 
+internal fun compatibleExplicitEdition(first: Track, second: Track): Boolean {
+    if (first.explicit == second.explicit) return true
+    val identity = searchSongIdentityKey(first)
+    return (identity.isNotBlank() && identity == searchSongIdentityKey(second)) || hasSharedYoutubeIdentity(first, second)
+}
+
 private fun sameSearchRecording(first: Track, second: Track): Boolean {
     if ((isSpotifySearchTrack(first) || isSpotifySearchTrack(second)) && !compatibleMetadataAlbum(first, second)) {
         return false
@@ -404,6 +416,7 @@ private fun sameSearchRecording(first: Track, second: Track): Boolean {
     val firstIdentity = searchSongIdentityKey(first)
     if (firstIdentity.isNotBlank() && firstIdentity == searchSongIdentityKey(second)) return true
     if (hasSharedYoutubeIdentity(first, second)) return true
+    if (first.explicit != second.explicit) return false
 
     if ((isSpotifySearchTrack(first) || isSpotifySearchTrack(second)) &&
         SpotifyYouTubeMatcher.scoreMatch(first, second) < SpotifyYouTubeMatcher.DEFAULT_CONFIDENCE_THRESHOLD
@@ -448,50 +461,105 @@ private fun mergeTopResultDisplayDuplicates(tracks: List<Track>): List<Track> {
 internal fun selectSearchTopResultTracks(
     topTrack: Track?,
     songs: List<Track>,
-    limit: Int = 3
+    limit: Int = 3,
+    artistBrowseId: String = ""
 ): List<Track> {
     val hero = topTrack ?: return emptyList()
     val merged = mergeTopResultDisplayDuplicates(deduplicateSearchSongs(listOf(hero) + songs))
-    val resolvedHero = merged.firstOrNull { candidate ->
-        sameSearchRecording(hero, candidate)
-    }?.let { candidate -> playableRecordingFor(candidate, merged) ?: candidate }
+    val resolvedHero = resolveTopResultHero(hero, merged)
+    val scope = TopResultArtistScope(resolvedHero, songs, artistBrowseId)
+    if (!scope.hasIdentity) return listOf(resolvedHero)
+    val leadTrack = scope.leadTrack()
+    val rows = scope.rows(merged, leadTrack).take(limit.coerceIn(1, 3) - 1)
+    return listOf(leadTrack) + rows
+}
+
+private fun resolveTopResultHero(hero: Track, merged: List<Track>): Track =
+    merged.firstOrNull { candidate -> sameSearchRecording(hero, candidate) }
+        ?.let { candidate -> playableRecordingFor(candidate, merged) ?: candidate }
         ?: playableRecordingFor(hero, merged)
         ?: hero
-    val heroTitle = com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(resolvedHero.title)
-    val heroArtist = primaryArtistSegment(resolvedHero.artist).ifBlank { resolvedHero.artist.trim() }
-    val heroBrowseIds = resolvedHero.artistBrowseIds
-        .map { it.trim().lowercase(Locale.ROOT) }
-        .filter(String::isNotBlank)
-        .toSet()
-    val boundedLimit = limit.coerceIn(1, 3)
 
-    return buildList {
-        add(resolvedHero)
-        if (heroArtist.isBlank() && heroBrowseIds.isEmpty()) return@buildList
-        val sameArtist = merged
-            .filterNot { it.id == resolvedHero.id || hasNoPlayableIdentity(it) }
-            .filter { candidate ->
-                val candidateBrowseIds = candidate.artistBrowseIds
-                    .asSequence()
-                    .map { it.trim().lowercase(Locale.ROOT) }
-                    .filter(String::isNotBlank)
-                    .toSet()
-                val sharesBrowseId = heroBrowseIds.isNotEmpty() && candidateBrowseIds.any(heroBrowseIds::contains)
-                val candidateArtist = primaryArtistSegment(candidate.artist).ifBlank { candidate.artist.trim() }
-                sharesBrowseId || (heroArtist.isNotBlank() && artistIdentityMatches(heroArtist, candidateArtist))
-            }
-        val (sameTitle, otherTitles) = sameArtist.partition { candidate ->
-            heroTitle.core.isNotBlank() &&
-                com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(candidate.title).core == heroTitle.core
-        }
-        val versions = sameTitle.filter { candidate ->
-            com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(candidate.title).versionSignature != heroTitle.versionSignature
-        }
-        (versions + otherTitles)
-            .take(boundedLimit - 1)
-            .forEach(::add)
-    }.take(boundedLimit)
+private fun topResultTitleKey(track: Track): String =
+    com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(track.title)
+        .let { title -> title.core + "|" + title.versionSignature }
+
+private class TopResultArtistScope(
+    private val hero: Track,
+    private val songs: List<Track>,
+    artistBrowseId: String
+) {
+    private val heroTitle = com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(hero.title)
+    private val heroArtist = primaryArtistSegment(hero.artist).ifBlank { hero.artist.trim() }
+    private val heroBrowseIds = normalizedBrowseIds(hero)
+    private val verifiedBrowseId = artistBrowseId.trim().lowercase(Locale.ROOT)
+
+    val hasIdentity: Boolean get() = heroArtist.isNotBlank() || heroBrowseIds.isNotEmpty()
+
+    fun matches(candidate: Track): Boolean {
+        val candidateBrowseIds = normalizedBrowseIds(candidate)
+        if (verifiedBrowseId.isNotBlank() && candidateBrowseIds.isNotEmpty()) return verifiedBrowseId in candidateBrowseIds
+        if (heroBrowseIds.isNotEmpty() && candidateBrowseIds.any(heroBrowseIds::contains)) return true
+        val candidateArtist = primaryArtistSegment(candidate.artist).ifBlank { candidate.artist.trim() }
+        return heroArtist.isNotBlank() && artistIdentityMatches(heroArtist, candidateArtist)
+    }
+
+    fun withYoutubePlays(track: Track): Track {
+        if (track.youtubeViewCount >= 0L) return track
+        val key = topResultTitleKey(track)
+        return songs.firstOrNull { candidate ->
+            isYoutubeMusicSong(candidate) && matches(candidate) && topResultTitleKey(candidate) == key &&
+                compatibleExplicitEdition(track, candidate)
+        } ?: track
+    }
+
+    fun leadTrack(): Track {
+        val heroWithPlays = withYoutubePlays(hero)
+        if (heroWithPlays.youtubeViewCount >= 0L) return heroWithPlays
+        val heroKey = topResultTitleKey(hero)
+        return songs.firstOrNull { candidate ->
+            isYoutubeMusicSong(candidate) && matches(candidate) &&
+                (topResultTitleKey(candidate) != heroKey || compatibleExplicitEdition(hero, candidate))
+        } ?: heroWithPlays
+    }
+
+    fun rows(merged: List<Track>, leadTrack: Track): List<Track> {
+        val leadKey = topResultTitleKey(leadTrack)
+        return merged
+            .filterNot { it.id == hero.id || hasNoPlayableIdentity(it) }
+            .filter(::matches)
+            .filterNot(::isSameHeroRecording)
+            .sortedBy { candidate -> if (isHeroVersion(candidate)) 0 else 1 }
+            .map(::withYoutubePlays)
+            .filterNot { candidate -> candidate.id == leadTrack.id || topResultTitleKey(candidate) == leadKey }
+            .sortedBy { candidate -> if (isYoutubeMusicSong(candidate)) 0 else 1 }
+            .distinctBy(::topResultTitleKey)
+    }
+
+    private fun isSameHeroRecording(candidate: Track): Boolean =
+        sharesHeroTitle(candidate) && versionOf(candidate) == heroTitle.versionSignature
+
+    private fun isHeroVersion(candidate: Track): Boolean =
+        sharesHeroTitle(candidate) && versionOf(candidate) != heroTitle.versionSignature
+
+    private fun sharesHeroTitle(candidate: Track): Boolean =
+        heroTitle.core.isNotBlank() && com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(candidate.title).core == heroTitle.core
+
+    private fun versionOf(candidate: Track) =
+        com.luc4n3x.levyra.nexus.identity.MusicIdentityText.title(candidate.title).versionSignature
+
+    private fun normalizedBrowseIds(track: Track): Set<String> =
+        track.artistBrowseIds
+            .asSequence()
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter(String::isNotBlank)
+            .toSet()
 }
+
+private fun isYoutubeMusicSong(track: Track): Boolean =
+    searchTrackKind(track) == SearchTrackKind.Youtube &&
+        track.videoType.trim().equals(MUSIC_VIDEO_TYPE_AUDIO, ignoreCase = true) &&
+        track.youtubeViewCount >= 0L
 
 private fun hasNoPlayableIdentity(track: Track): Boolean =
     !isLocalSearchTrack(track) && track.streamUrl.isBlank() && !preservesPersonalMetadata(track) &&
@@ -643,6 +711,11 @@ private fun resolveMergedVideoId(mergedId: String, current: Track, candidate: Tr
         .orEmpty()
 }
 
+internal fun isPlaceholderTrackAlbum(album: String): Boolean {
+    val clean = album.trim()
+    return clean.isEmpty() || clean.equals("YouTube Music", ignoreCase = true) || clean.equals("YouTube", ignoreCase = true)
+}
+
 private fun selectBestDuration(metadataDonor: Track, current: Track, candidate: Track): Long {
     if (metadataDonor.durationMs > 0L) return metadataDonor.durationMs
     if (current.durationMs > 0L) return current.durationMs
@@ -655,6 +728,7 @@ private fun compatibleMetadataAlbum(first: Track, second: Track): Boolean =
 internal fun richerSong(current: Track, candidate: Track): Track {
     if (preservesPersonalMetadata(current)) return current
     if (preservesPersonalMetadata(candidate)) return candidate
+    if (!compatibleExplicitEdition(current, candidate)) return current
     val isAnySpotify = isSpotifySearchTrack(current) || isSpotifySearchTrack(candidate)
     if (isAnySpotify && !compatibleMetadataAlbum(current, candidate)) return current
     val metadataDonor = selectSongMetadataDonor(current, candidate)
@@ -693,7 +767,8 @@ internal fun richerSong(current: Track, candidate: Track): Track {
         artist = metadataDonor.artist.ifBlank { current.artist.ifBlank { candidate.artist } },
         thumbnailUrl = metadataDonor.thumbnailUrl.ifBlank { current.thumbnailUrl.ifBlank { candidate.thumbnailUrl } },
         largeThumbnailUrl = metadataDonor.largeThumbnailUrl.ifBlank { current.largeThumbnailUrl.ifBlank { candidate.largeThumbnailUrl } },
-        album = metadataDonor.album.ifBlank { current.album.ifBlank { candidate.album } },
+        album = sequenceOf(metadataDonor.album, current.album, candidate.album).firstOrNull { !isPlaceholderTrackAlbum(it) }
+            ?: metadataDonor.album.ifBlank { current.album.ifBlank { candidate.album } },
         albumBrowseId = current.albumBrowseId.ifBlank { candidate.albumBrowseId },
         artistBrowseIds = current.artistBrowseIds.ifEmpty { candidate.artistBrowseIds },
         durationMs = selectBestDuration(metadataDonor, current, candidate),
@@ -712,7 +787,7 @@ internal fun richerSong(current: Track, candidate: Track): Track {
         discTotal = metadataDonor.discTotal.takeIf { it > 0 } ?: current.discTotal.takeIf { it > 0 } ?: candidate.discTotal,
         albumArtist = metadataDonor.albumArtist.ifBlank { current.albumArtist.ifBlank { candidate.albumArtist } },
         canonicalAlbumUrl = metadataDonor.canonicalAlbumUrl.ifBlank { current.canonicalAlbumUrl.ifBlank { candidate.canonicalAlbumUrl } },
-        explicit = current.explicit || candidate.explicit,
+        explicit = if (isAnySpotify) metadataDonor.explicit else current.explicit || candidate.explicit,
         source = when {
             isLocalSearchTrack(playbackDonor) -> playbackDonor.source
             isAnySpotify && videoId.isNotBlank() -> "spotify_youtube"

@@ -19,11 +19,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.luc4n3x.levyra.data.ArtworkFetchPriority
+import com.luc4n3x.levyra.data.ArtworkTier
+import com.luc4n3x.levyra.data.ArtworkTierOverride
 import com.luc4n3x.levyra.data.LevyraArtworkCache
 import kotlinx.coroutines.delay
 
@@ -87,6 +91,9 @@ internal fun Modifier.artworkDissolve(
         }
     }
 
+internal fun cachedArtworkKey(keys: Collection<MemoryCache.Key>, candidates: List<String>): MemoryCache.Key? =
+    candidates.firstNotNullOfOrNull { candidate -> keys.firstOrNull { it.key == candidate } }
+
 private class SeamlessArtworkMemory {
     var lastKey: MemoryCache.Key? = null
 }
@@ -122,6 +129,8 @@ internal fun SeamlessArtworkImage(
     url: String,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    placeholderUrl: String? = null,
+    highResolution: Boolean = false,
     fallback: @Composable () -> Unit
 ) {
     if (url.isBlank()) {
@@ -131,11 +140,23 @@ internal fun SeamlessArtworkImage(
     val context = LocalContext.current
     val memory = remember { SeamlessArtworkMemory() }
     var phase by remember(url) { mutableStateOf(SeamlessArtworkPhase.Loading) }
-    val bridged = remember(url) { memory.lastKey != null }
-    val request = remember(context, url) {
+    val sameArtworkKey = remember(context, url, placeholderUrl) {
+        placeholderUrl?.takeIf(String::isNotBlank)?.let { cardUrl ->
+            SingletonImageLoader.get(context).memoryCache?.let { cache ->
+                cachedArtworkKey(cache.keys, listOf(cardUrl, url, LevyraArtworkCache.small(url)))
+            }
+        }
+    }
+    val previousArtworkKey = memory.lastKey.takeUnless { highResolution }
+    val bridged = remember(url, highResolution) { sameArtworkKey == null && previousArtworkKey != null }
+    val request = remember(context, url, highResolution) {
         ImageRequest.Builder(context)
             .data(LevyraArtworkCache.large(url))
-            .placeholderMemoryCacheKey(memory.lastKey)
+            .apply {
+                extras.set(ArtworkFetchPriority, true)
+                if (highResolution) extras.set(ArtworkTierOverride, ArtworkTier.Full)
+            }
+            .placeholderMemoryCacheKey(sameArtworkKey ?: previousArtworkKey)
             .crossfade(SEAMLESS_ARTWORK_CROSSFADE_MS)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)

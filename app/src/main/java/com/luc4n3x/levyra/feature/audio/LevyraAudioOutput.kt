@@ -1,7 +1,10 @@
 package com.luc4n3x.levyra.feature.audio
 
+import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -10,8 +13,9 @@ import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.luc4n3x.levyra.domain.SmartAudioDeviceCategory
 import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,13 +92,48 @@ internal fun stableLevyraAudioRouteKey(type: Int, address: String?): String? {
     return "audio-$type-$digest"
 }
 
+internal fun smartAudioDeviceKey(route: LevyraAudioOutputRoute): String {
+    val stableAddressKey = route.stableKey?.takeIf { route.bluetooth }
+    if (stableAddressKey != null) return stableAddressKey
+    if (route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return "speaker"
+    val name = route.displayName.trim().lowercase(Locale.ROOT)
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest("${route.type}:$name".toByteArray(Charsets.UTF_8))
+        .take(8)
+        .joinToString("") { byte -> "%02x".format(Locale.ROOT, byte.toInt() and 0xff) }
+    return "output-${route.type}-$digest"
+}
+
+internal fun smartAudioDefaultCategory(route: LevyraAudioOutputRoute): SmartAudioDeviceCategory = when {
+    route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> SmartAudioDeviceCategory.SPEAKER
+    route.type == AudioDeviceInfo.TYPE_BUS -> SmartAudioDeviceCategory.CAR
+    route.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+        route.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+        route.type == AudioDeviceInfo.TYPE_USB_ACCESSORY -> SmartAudioDeviceCategory.USB
+    route.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+        route.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+        route.type == AudioDeviceInfo.TYPE_LINE_ANALOG -> SmartAudioDeviceCategory.WIRED
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && route.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ->
+        SmartAudioDeviceCategory.BLUETOOTH_SPEAKER
+    route.bluetooth -> SmartAudioDeviceCategory.BLUETOOTH_HEADPHONES
+    else -> SmartAudioDeviceCategory.OTHER
+}
+
 @Composable
 fun rememberLevyraAudioOutputState(): LevyraAudioOutputState {
-    val state by LevyraAudioOutputRepository.state.collectAsState()
+    val state by LevyraAudioOutputRepository.state.collectAsStateWithLifecycle()
     return state
 }
 
+private const val MI_PLAY_DETAIL_ACTION = "miui.intent.action.ACTIVITY_MIPLAY_DETAIL"
+private const val MI_PLAY_SERVICE_PACKAGE = "com.milink.service"
+private const val MI_PLAY_AUDIO_SERVICE = "com.miui.miplay.audio.service.CoreService"
+private const val MI_PLAY_RECORDER_CLASS = "miui.media.MiuiAudioPlaybackRecorder"
+private const val MI_PLAY_FOREGROUND_ALLOWLIST_ENTRY = "com.milink.service:hide_foreground"
+private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+
 fun openLevyraSystemOutputSwitcher(context: Context): Boolean {
+    if (openLevyraMiPlayOutputSwitcher(context)) return true
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         val shown = runCatching {
             MediaRouter2.getInstance(context).showSystemOutputSwitcher()
@@ -109,6 +148,38 @@ fun openLevyraSystemOutputSwitcher(context: Context): Boolean {
         true
     }.getOrDefault(false)
 }
+
+private fun openLevyraMiPlayOutputSwitcher(context: Context): Boolean = runCatching {
+    val packageManager = context.packageManager
+    packageManager.getServiceInfo(
+        ComponentName(MI_PLAY_SERVICE_PACKAGE, MI_PLAY_AUDIO_SERVICE),
+        PackageManager.MATCH_ALL
+    )
+    context.classLoader.loadClass(MI_PLAY_RECORDER_CLASS)
+    val detail = packageManager.resolveActivity(
+        Intent(MI_PLAY_DETAIL_ACTION),
+        PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
+    )?.activityInfo
+        ?.takeIf { miPlayForegroundAllowed(packageManager) }
+        ?: return@runCatching false
+    context.startActivity(
+        Intent(MI_PLAY_DETAIL_ACTION)
+            .setClassName(detail.packageName, detail.name)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+    true
+}.getOrDefault(false)
+
+@SuppressLint("DiscouragedApi")
+private fun miPlayForegroundAllowed(packageManager: PackageManager): Boolean = runCatching {
+    val resources = packageManager.getResourcesForApplication(SYSTEM_UI_PACKAGE)
+    val allowlistId = resources.getIdentifier(
+        "system_foreground_notification_whitelist",
+        "array",
+        SYSTEM_UI_PACKAGE
+    )
+    allowlistId != 0 && MI_PLAY_FOREGROUND_ALLOWLIST_ENTRY in resources.getStringArray(allowlistId)
+}.getOrDefault(false)
 
 internal fun queryLevyraAudioOutputState(
     audioManager: AudioManager,

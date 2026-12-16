@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Recommend
 import androidx.compose.material.icons.rounded.Shuffle
@@ -27,7 +29,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,12 +53,22 @@ import com.luc4n3x.levyra.domain.ArtistProfile
 import com.luc4n3x.levyra.domain.ArtistRelease
 import com.luc4n3x.levyra.domain.PlaylistHit
 import com.luc4n3x.levyra.domain.artistBiographyEditorial
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
 import com.luc4n3x.levyra.ui.i18n.appleArtistInfoCopy
+import com.luc4n3x.levyra.ui.i18n.artistCatalogCopy
 import com.luc4n3x.levyra.ui.i18n.searchDiscographyCopy
 import com.luc4n3x.levyra.ui.i18n.speedDialCopy
 import com.luc4n3x.levyra.ui.theme.*
+import androidx.compose.material.icons.rounded.DownloadDone
+import com.luc4n3x.levyra.domain.BatchDownload
+import com.luc4n3x.levyra.domain.BatchDownloadKind
+import com.luc4n3x.levyra.domain.BatchDownloadState
+import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.domain.batchDownloadKey
+import com.luc4n3x.levyra.ui.i18n.downloadProgressCopy
+import com.luc4n3x.levyra.ui.theme.LevyraCyan
 
 internal fun LazyListScope.artistReleaseItems(artist: ArtistProfile, strings: LevyraStrings, onOpenRelease: (ArtistRelease, String) -> Unit) {
     if (LevyraIsSpotify) {
@@ -82,13 +96,13 @@ internal fun LazyListScope.artistReleaseSection(
 ) {
     if (releases.isEmpty()) return
     item(key = "$key-title", contentType = "artist-section-title") { Box(modifier = Modifier.padding(horizontal = 20.dp)) { ArtistSectionTitle(title) } }
-    item(key = key, contentType = "artist-release-row") { Box(modifier = Modifier.padding(start = 20.dp)) { ArtistReleaseRow(releases, artistName, onOpenRelease) } }
+    item(key = key, contentType = "artist-release-row") { ArtistReleaseRow(releases, artistName, onOpenRelease) }
 }
 
 internal fun LazyListScope.artistPlaylistSection(key: String, title: String, playlists: List<PlaylistHit>, onOpenPlaylist: (PlaylistHit) -> Unit) {
     if (playlists.isEmpty()) return
     item(key = "$key-title", contentType = "artist-section-title") { Box(modifier = Modifier.padding(horizontal = 20.dp)) { ArtistSectionTitle(title) } }
-    item(key = key, contentType = "artist-playlist-row") { Box(modifier = Modifier.padding(start = 20.dp)) { ArtistPlaylistRow(playlists, onOpenPlaylist) } }
+    item(key = key, contentType = "artist-playlist-row") { ArtistPlaylistRow(playlists, onOpenPlaylist) }
 }
 
 internal fun LazyListScope.appleMusicArtistClosingItems(
@@ -135,6 +149,51 @@ internal fun LazyListScope.appleMusicArtistClosingItems(
     }
 }
 
+@Immutable
+internal class ArtistCatalogActions(
+    val playAll: () -> Unit,
+    val shuffleAll: () -> Unit,
+    val downloadAll: () -> Unit,
+    val downloadBatch: BatchDownload? = null,
+    val downloadedTrackIds: Set<String> = emptySet()
+)
+
+internal fun artistDownloadBatch(batches: List<BatchDownload>, profile: ArtistProfile?): BatchDownload? {
+    profile ?: return null
+    val key = batchDownloadKey(BatchDownloadKind.Artist, profile.browseId, profile.name)
+    if (key.isBlank()) return null
+    return batches.firstOrNull {
+        it.key == key && it.total > 0 && it.state != BatchDownloadState.Completed && it.state != BatchDownloadState.Cancelled
+    }
+}
+
+@Composable
+internal fun artistDownloadAllLabel(): String {
+    val strings = LocalLevyraStrings.current
+    val batch = LocalArtistCatalogActions.current?.downloadBatch
+    return if (batch != null) {
+        downloadProgressCopy(strings.code).downloadedOf(batch.completed, batch.total)
+    } else {
+        strings.artistCatalogCopy().downloadAllSongs
+    }
+}
+
+@Composable
+internal fun ArtistTrackDownloadedMark(track: Track): Boolean {
+    val downloaded = LocalArtistCatalogActions.current?.downloadedTrackIds?.contains(track.id) == true
+    if (downloaded) {
+        Icon(
+            imageVector = Icons.Rounded.DownloadDone,
+            contentDescription = LocalLevyraStrings.current.downloaded,
+            tint = LevyraCyan.copy(alpha = 0.82f),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+    return downloaded
+}
+
+internal val LocalArtistCatalogActions = staticCompositionLocalOf<ArtistCatalogActions?> { null }
+
 @Composable
 internal fun ArtistOptionsMenu(
     expanded: Boolean,
@@ -147,12 +206,32 @@ internal fun ArtistOptionsMenu(
 ) {
     val strings = LocalLevyraStrings.current
     val speedDialCopy = remember(strings) { strings.speedDialCopy() }
+    val catalogCopy = remember(strings) { strings.artistCatalogCopy() }
+    val catalog = LocalArtistCatalogActions.current
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(20.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
+        if (catalog != null) {
+            DropdownMenuItem(
+                text = { Text(catalogCopy.playAllSongs) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    catalog.playAll()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(artistDownloadAllLabel()) },
+                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    catalog.downloadAll()
+                }
+            )
+        }
         if (onShuffle != null) {
             DropdownMenuItem(
                 text = { Text(strings.shuffle) },
@@ -201,11 +280,13 @@ private fun artistBiographyBody(biography: ArtistBiography): String {
     return presentation.paragraphs.filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { presentation.previewText }
 }
 
+private val ArtistShelfContentPadding = PaddingValues(horizontal = 20.dp)
+
 @Composable
 private fun ArtistReleaseRow(releases: List<ArtistRelease>, artistName: String, onOpen: (ArtistRelease, String) -> Unit) {
     val width = artistShelfCardWidth()
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(releases, key = { "rel-${it.browseId.ifBlank { it.title }}" }) { release ->
+    LazyRow(contentPadding = ArtistShelfContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(releases, key = { "rel-${it.browseId.ifBlank { it.title }}" }, contentType = { "ArtistPageSections-releases" }) { release ->
             ArtistShelfCard(
                 title = release.title,
                 subtitle = release.year.ifBlank { release.subtitle },
@@ -221,8 +302,8 @@ private fun ArtistReleaseRow(releases: List<ArtistRelease>, artistName: String, 
 @Composable
 private fun ArtistPlaylistRow(playlists: List<PlaylistHit>, onOpen: (PlaylistHit) -> Unit) {
     val width = artistShelfCardWidth()
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(playlists, key = { "playlist-${it.playlistId.ifBlank { it.browseId.ifBlank { it.title } }}" }) { playlist ->
+    LazyRow(contentPadding = ArtistShelfContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(playlists, key = { "playlist-${it.playlistId.ifBlank { it.browseId.ifBlank { it.title } }}" }, contentType = { "ArtistPageSections-playlists" }) { playlist ->
             ArtistShelfCard(
                 title = playlist.title,
                 subtitle = listOf(playlist.author, playlist.trackCountLabel).filter(String::isNotBlank).joinToString(" • "),
@@ -268,7 +349,7 @@ private fun ArtistShelfCard(title: String, subtitle: String, imageUrl: String, p
             Text(title, color = AppleMusicDesign.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = AppleMusicDesign.secondaryLabel, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         } else {
-            Text(title, color = LevyraText, style = LevyraType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LevyraMediaTitle(title, color = LevyraText, style = LevyraType.cardTitle)
             Text(subtitle, color = LevyraMuted, style = LevyraType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -276,7 +357,8 @@ private fun ArtistShelfCard(title: String, subtitle: String, imageUrl: String, p
 
 private val ArtistShelfCardWidth = 140.dp
 internal const val AppleHeroArtworkMaxPx = 1600
-internal const val AppleHeroWaitMs = 4_000L
+internal const val AppleHeroWaitMs = 1_500L
+internal const val ArtistTonePx = 600
 internal const val AppleReleaseArtworkPx = 400
 private const val AppleBubbleArtworkPx = 300
 private val AppleSimilarTitleGap = 14.dp

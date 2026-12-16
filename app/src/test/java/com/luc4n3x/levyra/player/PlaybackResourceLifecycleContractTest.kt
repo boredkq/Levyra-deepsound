@@ -11,7 +11,7 @@ class PlaybackResourceLifecycleContractTest {
     fun `transition player excludes video renderers and has one release path`() {
         val service = readSource("player/PlaybackService.kt")
         val transitionStart = service.indexOf("private fun buildTransitionPlayer")
-        val transitionEnd = service.indexOf("private suspend fun fadePlayers", transitionStart)
+        val transitionEnd = service.indexOf("private suspend fun runCrossfadeRamp", transitionStart)
         val transition = service.substring(transitionStart, transitionEnd)
         val videoRendererOverride = transition
             .substringAfter("override fun buildVideoRenderers")
@@ -44,7 +44,7 @@ class PlaybackResourceLifecycleContractTest {
     @Test
     fun `primary audio processors are owned by the service instance`() {
         val service = readSource("player/PlaybackService.kt")
-        val viewModel = readSource("viewmodel/LevyraViewModel.kt")
+        val viewModel = readPackageSources("viewmodel")
 
         assertTrue(service.contains("private val normalizationProcessor = NormalizationAudioProcessor()"))
         assertTrue(service.contains("private fun applyPremiumAudioSettingsInternal"))
@@ -63,8 +63,24 @@ class PlaybackResourceLifecycleContractTest {
         assertTrue(prepare.contains("if (!currentAudioSettings.preloadNextTrack) return false"))
     }
 
+    @Test
+    fun `motion gesture gate reads the local player not the cached session wrapper`() {
+        val service = readSource("player/PlaybackService.kt")
+        val sync = service
+            .substringAfter("private fun syncMotionGestureContext")
+            .substringBefore("private fun handleMotionFlipToPause")
+
+        assertTrue(sync.contains("val playing = activePlayer?.isPlaying == true"))
+        assertFalse(sync.contains("mediaSession"))
+    }
+
     private fun readSource(relativePath: String): String =
         Files.readString(sourceFile(relativePath)).replace("\r\n", "\n")
+
+    private fun readPackageSources(relativeDir: String): String =
+        Files.newDirectoryStream(sourceFile(relativeDir), "*.kt").use { files ->
+            files.sorted().joinToString("\n") { Files.readString(it).replace("\r\n", "\n") }
+        }
 
     private fun sourceFile(relativePath: String): Path = sequenceOf(
         Path.of("app/src/main/java/com/luc4n3x/levyra/$relativePath"),

@@ -4,14 +4,22 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.luc4n3x.levyra.data.YoutubeMusicMoodPlaylist
 import com.luc4n3x.levyra.data.YoutubeMusicRepository
+import com.luc4n3x.levyra.domain.ExploreCategory
 import com.luc4n3x.levyra.data.youtubemusic.YoutubeMusicAccountRepository
+import com.luc4n3x.levyra.data.youtubemusic.YoutubeMusicMixes
+import com.luc4n3x.levyra.data.youtubemusic.isYoutubeMusicGeneratedMix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.YoutubeMusicHomeChip
 import com.luc4n3x.levyra.domain.YoutubeMusicHomeFeed
 import com.luc4n3x.levyra.domain.YoutubeMusicHomeShelf
+import com.luc4n3x.levyra.domain.YoutubeMusicHomeItem
+import com.luc4n3x.levyra.domain.YoutubeMusicHomeItemKind
+import com.luc4n3x.levyra.domain.YoutubeMusicHomeShelfStyle
+import com.luc4n3x.levyra.data.toHit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,11 +63,13 @@ private const val MAX_CACHED_PREVIEWS = 24
 class YouTubeMusicHomeViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = YoutubeMusicRepository(application)
     private val account = YoutubeMusicAccountRepository(application)
+    private val generatedMixes = YoutubeMusicMixes(application, repository)
     private val _state = MutableStateFlow(YouTubeMusicHomeUiState())
     val state: StateFlow<YouTubeMusicHomeUiState> = _state.asStateFlow()
     private val _previews = MutableStateFlow<Map<String, List<Track>>>(emptyMap())
     val previews: StateFlow<Map<String, List<Track>>> = _previews.asStateFlow()
     private val previewRequests = HashSet<String>()
+    private var previewGeneration = 0L
     private var job: Job? = null
     private var generation = 0L
 
@@ -67,30 +77,49 @@ class YouTubeMusicHomeViewModel(application: Application) : AndroidViewModel(app
         val current = _state.value
         val same = current.language == language && current.browseId == browseId
         if (!force && same && (current.loading || current.shelves.isNotEmpty())) return
+        if (force) refreshGeneratedMixes()
         fetch(language, current.selectedChip.takeIf { same }.orEmpty(), keepChips = same, browseId = browseId)
     }
 
     fun requestPreview(playlistId: String) {
-        if (playlistId.isBlank() || _previews.value.containsKey(playlistId) || !previewRequests.add(playlistId)) return
+        if (playlistId.isBlank() || _previews.value.containsKey(playlistId)) return
+        loadPreview(playlistId)
+    }
+
+    private fun loadPreview(playlistId: String) {
+        if (playlistId.isBlank() || !previewRequests.add(playlistId)) return
         val language = _state.value.language
+        val generation = previewGeneration.takeIf { isYoutubeMusicGeneratedMix(playlistId) }
+        fun current() = generation == null || generation == previewGeneration
         viewModelScope.launch {
             val tracks = try {
-                repository.playlist(playlistId, language, PREVIEW_TRACK_LIMIT)?.tracks.orEmpty()
+                playlistDetail(playlistId, language, PREVIEW_TRACK_LIMIT)?.tracks.orEmpty()
             } catch (error: CancellationException) {
-                previewRequests.remove(playlistId)
+                if (current()) previewRequests.remove(playlistId)
                 throw error
             } catch (error: Exception) {
                 Timber.w(error, "YouTube Music style playlist preview failed")
-                previewRequests.remove(playlistId)
+                if (current()) previewRequests.remove(playlistId)
                 return@launch
             }
-            _previews.update { current ->
-                val next = current + (playlistId to tracks)
+            if (!current()) return@launch
+            _previews.update { previews ->
+                val next = previews + (playlistId to tracks)
                 if (next.size <= MAX_CACHED_PREVIEWS) next else next.entries.drop(next.size - MAX_CACHED_PREVIEWS).associate { it.key to it.value }
             }
             previewRequests.remove(playlistId)
         }
     }
+
+    private fun refreshGeneratedMixes() {
+        previewGeneration++
+        generatedMixes.refresh()
+        previewRequests.removeAll(::isYoutubeMusicGeneratedMix)
+        _previews.value.keys.filter(::isYoutubeMusicGeneratedMix).forEach(::loadPreview)
+    }
+
+    private suspend fun playlistDetail(playlistId: String, language: String, limit: Int) =
+        generatedMixes.playlist(playlistId, language, limit) ?: repository.playlist(playlistId, language, limit)
 
     fun selectChip(params: String) {
         val current = _state.value
@@ -191,4 +220,28 @@ class YouTubeMusicHomeViewModel(application: Application) : AndroidViewModel(app
             YoutubeMusicHomeFeed()
         }
     }
+}
+
+private fun curatedMoodShelfKey(category: ExploreCategory): String = "mood-${category.params}"
+
+internal fun curatedMoodShelf(category: ExploreCategory, playlists: List<YoutubeMusicMoodPlaylist>): YoutubeMusicHomeShelf? {
+    val items = playlists.filter { it.playlistId.isNotBlank() }.map { playlist ->
+        YoutubeMusicHomeItem(
+            key = "mood-${playlist.playlistId}",
+            kind = YoutubeMusicHomeItemKind.Playlist,
+            title = playlist.title,
+            subtitle = playlist.description,
+            thumbnailUrl = playlist.thumbnailUrl,
+            playlist = playlist.toHit()
+        )
+    }
+    if (items.isEmpty()) return null
+    return YoutubeMusicHomeShelf(
+        key = curatedMoodShelfKey(category),
+        title = category.title,
+        strapline = "",
+        thumbnailUrl = "",
+        style = YoutubeMusicHomeShelfStyle.Cards,
+        items = items
+    )
 }

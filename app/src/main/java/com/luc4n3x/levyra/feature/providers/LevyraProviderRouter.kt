@@ -8,6 +8,7 @@ import com.luc4n3x.levyra.domain.AlbumHit
 import com.luc4n3x.levyra.domain.SearchResults
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.hasVideoPlaybackPayload
+import com.luc4n3x.levyra.nexus.identity.MusicIdentityText
 import com.luc4n3x.levyra.feature.source.SourceId
 import com.luc4n3x.levyra.player.LevyraMediaCache
 import com.luc4n3x.levyra.player.fullyCachedPlaybackTrack
@@ -131,7 +132,8 @@ class LevyraProviderHealthTracker(
 }
 
 class YoutubeMusicCatalogProvider(
-    private val repository: YoutubeMusicRepository
+    private val repository: YoutubeMusicRepository,
+    private val generatedMixes: (suspend (String, String, Int) -> YoutubeMusicPlaylistDetail?)? = null
 ) : LevyraCatalogProvider {
     override val id: String = "youtube_music"
     override val priority: Int = 10
@@ -146,7 +148,7 @@ class YoutubeMusicCatalogProvider(
     }
 
     override suspend fun playlist(playlistId: String, languageCode: String, limit: Int): YoutubeMusicPlaylistDetail? {
-        return repository.playlist(playlistId, languageCode, limit)
+        return generatedMixes?.invoke(playlistId, languageCode, limit) ?: repository.playlist(playlistId, languageCode, limit)
     }
 }
 
@@ -180,12 +182,7 @@ class MemoryCatalogProvider(
         return tokens.count { token -> text.contains(token) } * 10
     }
 
-    private fun normalize(value: String): String {
-        return value.lowercase()
-            .replace(Regex("[^a-z0-9àèéìòóùçñäöüß\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-    }
+    private fun normalize(value: String): String = MusicIdentityText.normalize(value)
 }
 
 class CachedPlaybackProvider(
@@ -368,9 +365,9 @@ class LevyraProviderRouter(
     private fun orderedPlaybackProviders(track: Track): List<LevyraPlaybackProvider> {
         val owning = playbackProviders.filter { it.owns(track) }
         val base = owning.ifEmpty { playbackProviders }
-        val available = base.filter { healthTracker.available(it.id) }
-        val source = available.ifEmpty { base }
-        return source.sortedBy { healthTracker.score(it.id, it.priority) }
+        val (available, coolingDown) = base.partition { healthTracker.available(it.id) }
+        return available.sortedBy { healthTracker.score(it.id, it.priority) } +
+            coolingDown.sortedBy { healthTracker.score(it.id, it.priority) }
     }
 
     private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L

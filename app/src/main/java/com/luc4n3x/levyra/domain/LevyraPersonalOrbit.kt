@@ -1,30 +1,22 @@
 package com.luc4n3x.levyra.domain
 
+import com.luc4n3x.levyra.nexus.text.ReusableRegex
+import com.luc4n3x.levyra.nexus.text.replace
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 object LevyraPersonalOrbit {
-    const val DISPLAY_LIMIT = 20
+    const val DISPLAY_LIMIT = 27
 
     private const val RECORDING_DURATION_TOLERANCE_MS = 12_000L
+    private const val NORMALIZED_TEXT_CACHE_LIMIT = 1_024
+
+    private val normalizedTitleCache = ConcurrentHashMap<String, String>()
+    private val normalizedArtistsCache = ConcurrentHashMap<String, List<String>>()
 
     private const val DEFAULT_ARTWORK_SIZE = 1200
-    private const val HTTPS_SCHEME = "https://"
-
-    private val artworkWidthHeightPattern = Regex("=w(\\d+)-h(\\d+)")
-    private val artworkSizePattern = Regex("=s(\\d+)")
     private val artworkOptionsPattern = Regex("=[a-z0-9-]+$")
-    private val googleArtworkHosts = listOf("googleusercontent.com", "ggpht.com")
-
-    private fun isGoogleArtworkUrl(url: String): Boolean {
-        if (!url.startsWith(HTTPS_SCHEME, ignoreCase = true)) return false
-        val authorityEnd = url.indexOf('/', HTTPS_SCHEME.length)
-        if (authorityEnd < 0) return false
-        val authority = url.substring(HTTPS_SCHEME.length, authorityEnd)
-        if (authority.contains('@') || authority.contains(':')) return false
-        val host = authority.lowercase(Locale.ROOT)
-        return googleArtworkHosts.any { allowed -> host == allowed || host.endsWith(".$allowed") }
-    }
     private val squareArtWidthHeightPattern = Regex("=w\\d+-h\\d+")
     private val squareArtSizePattern = Regex("=s\\d+")
     private val youtubeVideoIdPattern = Regex("^[A-Za-z0-9_-]{11}$")
@@ -33,15 +25,15 @@ object LevyraPersonalOrbit {
         Regex("youtu\\.be/([A-Za-z0-9_-]{11})"),
         Regex("/(?:shorts|embed|live|vi)/([A-Za-z0-9_-]{11})")
     )
-    private val bracketAnnotationPattern = Regex(
+    private val bracketAnnotationPattern = ReusableRegex(
         """(?i)[(\[]\s*(?:(?:official\s+)?(?:music\s+)?(?:video|audio)|lyrics?|visuali[sz]er|feat\.?|ft\.?|featuring)[^)\]]*[)\]]"""
     )
-    private val trailingFeaturePattern = Regex("""(?i)\b(?:feat\.?|ft\.?|featuring)\b.*$""")
-    private val displayAnnotationPattern = Regex(
+    private val trailingFeaturePattern = ReusableRegex("""(?i)\b(?:feat\.?|ft\.?|featuring)\b.*$""")
+    private val displayAnnotationPattern = ReusableRegex(
         """(?i)\b(?:(?:official\s+)?(?:music\s+)?(?:video|audio)|lyrics?|visuali[sz]er)\b"""
     )
     // Android regexes are Unicode-aware by default and reject the unsupported (?U) flag.
-    private val artistSeparatorPattern = Regex(
+    private val artistSeparatorPattern = ReusableRegex(
         """(?:(?<=\s)(?:feat\.?|featuring|ft\.?|and|with|e|ed|y|et|und|[,&;+])(?=\s)|(?<=[\p{L}\p{M}\p{N}])[,;&+](?=\s))""",
         RegexOption.IGNORE_CASE
     )
@@ -50,8 +42,8 @@ object LevyraPersonalOrbit {
     // bracketAnnotationPattern only removes the video/lyrics/feat variants, so
     // the shelf-level collapse needs a broader sweep.
     private val versionAnnotationPattern = Regex("""[(\[][^)\]]*[)\]]""")
-    private val nonMusicWordPattern = Regex("""[^\p{L}\p{M}\p{N}\s]""")
-    private val whitespacePattern = Regex("""\s+""")
+    private val nonMusicWordPattern = ReusableRegex("""[^\p{L}\p{M}\p{N}\s]""")
+    private val whitespacePattern = ReusableRegex("""\s+""")
     private val officialArtworkHosts = listOf(
         "mzstatic.com",
         "dzcdn.net",
@@ -70,11 +62,35 @@ object LevyraPersonalOrbit {
         val artistSet: Set<String> = artists.toSet()
     }
 
-    private data class NormalizedTasteSeed(
-        val artists: Set<String>,
-        val album: String,
-        val moodTags: Set<String>
-    )
+    private class TasteIndex(seeds: List<Track>) {
+        val isEmpty: Boolean = seeds.isEmpty()
+        private val seedsByArtist = HashMap<String, MutableList<Int>>()
+        private val albumCounts = HashMap<String, Int>()
+        private val moodCounts = HashMap<String, Int>()
+
+        init {
+            seeds.forEachIndexed { seedIndex, seed ->
+                normalizedArtists(seed.artist).toSet().forEach { artist ->
+                    seedsByArtist.getOrPut(artist) { ArrayList(1) }.add(seedIndex)
+                }
+                albumCounts.merge(normalizedMusicTitle(seed.album), 1, Int::plus)
+                seed.moodTags.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }.forEach { mood ->
+                    moodCounts.merge(mood, 1, Int::plus)
+                }
+            }
+        }
+
+        fun artistHits(artists: Set<String>): Int {
+            if (artists.size == 1) return seedsByArtist[artists.first()]?.size ?: 0
+            val matchingSeeds = HashSet<Int>()
+            artists.forEach { artist -> seedsByArtist[artist]?.let(matchingSeeds::addAll) }
+            return matchingSeeds.size
+        }
+
+        fun albumHits(album: String): Int = if (album.isBlank()) 0 else albumCounts[album] ?: 0
+
+        fun moodHits(moods: Set<String>): Int = moods.sumOf { mood -> moodCounts[mood] ?: 0 }
+    }
 
     private data class RankedTrack(
         val track: Track,
@@ -131,34 +147,29 @@ object LevyraPersonalOrbit {
         })
         val restoredOrbit = viable(cachedOrbit).filterNot(excluded)
         val favoritesPool = viable(favorites)
-        val fallbackTracks = viable(donorPool).filterNot(excluded)
         val discoveryPool = viable(discoveries).filterNot(excluded)
-        val tasteSeeds = distinctRecordings(playbackHistory + favoritesPool + restoredOrbit)
-        val normalizedTasteSeeds = tasteSeeds.map { seed ->
-            NormalizedTasteSeed(
-                artists = normalizedArtists(seed.artist).toSet(),
-                album = normalizedMusicTitle(seed.album),
-                moodTags = seed.moodTags.map { it.lowercase(Locale.ROOT) }.toSet()
-            )
+
+        fun orderedFallback(): List<Track> {
+            val tasteIndex = TasteIndex(distinctRecordings(playbackHistory + favoritesPool + restoredOrbit))
+            return viable(donorPool).filterNot(excluded)
+                .map { candidate ->
+                    RankedTrack(
+                        track = candidate,
+                        affinity = tasteAffinity(candidate, tasteIndex, normalizedLanguage),
+                        metadata = recordingMetadataScore(candidate),
+                        title = normalizedMusicTitle(candidate.title)
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<RankedTrack> { it.affinity }
+                        .thenByDescending { it.metadata }
+                        .thenBy { it.title }
+                )
+                .map(RankedTrack::track)
         }
 
-        val orderedFallback = fallbackTracks
-            .map { candidate ->
-                RankedTrack(
-                    track = candidate,
-                    affinity = tasteAffinity(candidate, normalizedTasteSeeds, normalizedLanguage),
-                    metadata = recordingMetadataScore(candidate),
-                    title = normalizedMusicTitle(candidate.title)
-                )
-            }
-            .sortedWith(
-                compareByDescending<RankedTrack> { it.affinity }
-                    .thenByDescending { it.metadata }
-                    .thenBy { it.title }
-            )
-            .map(RankedTrack::track)
-
         val selected = ArrayList<Track>(max)
+        val selectedFingerprints = ArrayList<RecordingFingerprint>(max)
         val discoveryReserve = minOf(discoveryPool.size, SmartOrbitEngine.DISCOVERY_SLOTS, max / 4)
         var cap = max - discoveryReserve
 
@@ -167,11 +178,15 @@ object LevyraPersonalOrbit {
             source.forEach { candidate ->
                 if (selected.size >= cap) return
                 if (!predicate(candidate)) return@forEach
-                val duplicateIndex = selected.indexOfFirst { sameRecording(it, candidate) }
+                val fingerprint = recordingFingerprint(candidate)
+                val duplicateIndex = selectedFingerprints.indexOfFirst { fingerprintsMatch(it, fingerprint) }
                 if (duplicateIndex < 0) {
                     selected += candidate
+                    selectedFingerprints += fingerprint
                 } else {
-                    selected[duplicateIndex] = mergeRecordingMetadata(selected[duplicateIndex], candidate)
+                    val merged = mergeRecordingMetadata(selected[duplicateIndex], candidate)
+                    selected[duplicateIndex] = merged
+                    selectedFingerprints[duplicateIndex] = recordingFingerprint(merged)
                 }
             }
         }
@@ -181,25 +196,31 @@ object LevyraPersonalOrbit {
         cap = max
         addTracks(
             discoveryPool
-                .filterNot { discovery -> selected.any { sameRecording(it, discovery) } }
+                .filterNot { discovery ->
+                    val fingerprint = recordingFingerprint(discovery)
+                    selectedFingerprints.any { fingerprintsMatch(it, fingerprint) }
+                }
                 .take(discoveryReserve)
         )
         addTracks(restoredOrbit)
-        addTracks(orderedFallback) {
-            isLanguagePreferred(it, normalizedLanguage) && hasSquareAlbumArtwork(it)
+        if (selected.size < max) {
+            val fallback = orderedFallback()
+            addTracks(fallback) {
+                isLanguagePreferred(it, normalizedLanguage) && hasSquareAlbumArtwork(it)
+            }
+            addTracks(fallback) {
+                !isClearlyForeignForLanguage(it, normalizedLanguage) && hasSquareAlbumArtwork(it)
+            }
+            addTracks(fallback) { hasSquareAlbumArtwork(it) }
+            addTracks(fallback) {
+                isLanguagePreferred(it, normalizedLanguage) && hasAnyArtwork(it)
+            }
+            addTracks(fallback) {
+                !isClearlyForeignForLanguage(it, normalizedLanguage) && hasAnyArtwork(it)
+            }
+            addTracks(fallback) { hasAnyArtwork(it) }
+            addTracks(fallback)
         }
-        addTracks(orderedFallback) {
-            !isClearlyForeignForLanguage(it, normalizedLanguage) && hasSquareAlbumArtwork(it)
-        }
-        addTracks(orderedFallback) { hasSquareAlbumArtwork(it) }
-        addTracks(orderedFallback) {
-            isLanguagePreferred(it, normalizedLanguage) && hasAnyArtwork(it)
-        }
-        addTracks(orderedFallback) {
-            !isClearlyForeignForLanguage(it, normalizedLanguage) && hasAnyArtwork(it)
-        }
-        addTracks(orderedFallback) { hasAnyArtwork(it) }
-        addTracks(orderedFallback)
         return distinctRecordings(selected).take(max)
     }
 
@@ -267,6 +288,12 @@ object LevyraPersonalOrbit {
 
     fun identityKey(track: Track): String =
         recordingIdentityKey(track.title, track.artist).ifBlank { stableKey(track) }
+
+    fun distinctHistory(tracks: List<Track>): List<Track> =
+        tracks.distinctBy(::identityKey).distinctBy(Track::id)
+
+    fun repairStoredHistory(tracks: List<Track>): List<Track> =
+        distinctHistory(tracks.map(::withoutVideoArtwork)).take(DISPLAY_LIMIT)
 
     internal fun musicTitleKey(track: Track): String = normalizedMusicTitle(track.title)
 
@@ -350,7 +377,7 @@ object LevyraPersonalOrbit {
 
     fun croppedArtworkUrl(url: String, width: Int, height: Int, maxSize: Int = DEFAULT_ARTWORK_SIZE): String {
         val clean = url.trim()
-        if (!isGoogleArtworkUrl(clean) || clean.indexOf('?') >= 0 || width <= 0 || height <= 0) return clean
+        if (!GoogleArtworkUrl.isGoogleArtworkUrl(clean) || clean.indexOf('?') >= 0 || width <= 0 || height <= 0) return clean
         val options = artworkOptionsPattern.find(clean) ?: return clean
         if (options.range.first < clean.lastIndexOf('/')) return clean
         val limit = maxSize.coerceIn(64, 4096)
@@ -360,32 +387,7 @@ object LevyraPersonalOrbit {
         return clean.replaceRange(options.range, "=w$targetWidth-h$targetHeight-p-l90-rj")
     }
 
-    fun upscaledArtworkUrl(url: String, size: Int = DEFAULT_ARTWORK_SIZE): String {
-        val clean = url.trim()
-        if (clean.isEmpty()) return clean
-        if (!isGoogleArtworkUrl(clean)) return clean
-        if (clean.indexOf('?') >= 0) return clean
-        val path = clean
-        val target = size.coerceIn(64, 4096)
-        val resized = artworkWidthHeightPattern.find(path)?.let { match ->
-            val width = match.groupValues[1].toIntOrNull() ?: return@let null
-            val height = match.groupValues[2].toIntOrNull() ?: return@let null
-            if (width <= 0 || height <= 0) return@let null
-            val scaledWidth: Int
-            val scaledHeight: Int
-            if (width >= height) {
-                scaledWidth = target
-                scaledHeight = ((target.toLong() * height) / width).toInt().coerceAtLeast(1)
-            } else {
-                scaledHeight = target
-                scaledWidth = ((target.toLong() * width) / height).toInt().coerceAtLeast(1)
-            }
-            path.replaceRange(match.range, "=w$scaledWidth-h$scaledHeight")
-        } ?: artworkSizePattern.find(path)?.let { match ->
-            path.replaceRange(match.range, "=s$target")
-        } ?: path
-        return resized
-    }
+    fun upscaledArtworkUrl(url: String, size: Int = DEFAULT_ARTWORK_SIZE): String = GoogleArtworkUrl.resize(url, size)
 
     fun isVideoFrameArtworkUrl(url: String): Boolean {
         val lower = url.lowercase(Locale.ROOT)
@@ -412,7 +414,13 @@ object LevyraPersonalOrbit {
         .filter(::isReliableMusicCandidate)
         .filter(::hasSquareAlbumArtwork)
         .groupBy { normalizedMusicTitle(it.title) }
-        .mapValues { (_, candidates) -> candidates.sortedByDescending(::artworkScore) }
+        .mapValues { (_, candidates) ->
+            if (candidates.size < 2) {
+                candidates
+            } else {
+                candidates.map { it to artworkScore(it) }.sortedByDescending { it.second }.map { it.first }
+            }
+        }
 
     private fun artworkScore(track: Track): Int {
         val url = albumArtworkUrl(track).orEmpty().lowercase(Locale.ROOT)
@@ -473,7 +481,18 @@ object LevyraPersonalOrbit {
         return true
     }
 
-    private fun normalizedMusicTitle(value: String): String = value
+    private fun normalizedMusicTitle(value: String): String =
+        normalizedTitleCache[value] ?: computeNormalizedMusicTitle(value).also { rememberNormalized(normalizedTitleCache, value, it) }
+
+    private fun normalizedArtists(value: String): List<String> =
+        normalizedArtistsCache[value] ?: computeNormalizedArtists(value).also { rememberNormalized(normalizedArtistsCache, value, it) }
+
+    private fun <T : Any> rememberNormalized(cache: ConcurrentHashMap<String, T>, key: String, value: T) {
+        if (cache.size >= NORMALIZED_TEXT_CACHE_LIMIT) cache.clear()
+        cache[key] = value
+    }
+
+    private fun computeNormalizedMusicTitle(value: String): String = value
         .lowercase(Locale.ROOT)
         .replace(bracketAnnotationPattern, " ")
         .replace(trailingFeaturePattern, " ")
@@ -482,7 +501,7 @@ object LevyraPersonalOrbit {
         .replace(whitespacePattern, " ")
         .trim()
 
-    private fun normalizedArtists(value: String): List<String> = value
+    private fun computeNormalizedArtists(value: String): List<String> = value
         .lowercase(Locale.ROOT)
         .replace(artistSeparatorPattern, "|")
         .split('|')
@@ -526,18 +545,15 @@ object LevyraPersonalOrbit {
 
     private fun tasteAffinity(
         track: Track,
-        seeds: List<NormalizedTasteSeed>,
+        seeds: TasteIndex,
         languageCode: String
     ): Int {
-        if (seeds.isEmpty()) {
+        if (seeds.isEmpty) {
             return (if (isLanguagePreferred(track, languageCode)) 80 else 0) + recordingMetadataScore(track)
         }
-        val candidateArtists = normalizedArtists(track.artist).toSet()
-        val candidateAlbum = normalizedMusicTitle(track.album)
-        val candidateMoods = track.moodTags.map { it.lowercase(Locale.ROOT) }.toSet()
-        val artistHits = seeds.count { seed -> candidateArtists.intersect(seed.artists).isNotEmpty() }
-        val albumHits = seeds.count { seed -> seed.album == candidateAlbum && candidateAlbum.isNotBlank() }
-        val moodHits = seeds.sumOf { seed -> candidateMoods.intersect(seed.moodTags).size }
+        val artistHits = seeds.artistHits(normalizedArtists(track.artist).toSet())
+        val albumHits = seeds.albumHits(normalizedMusicTitle(track.album))
+        val moodHits = seeds.moodHits(track.moodTags.mapTo(HashSet()) { it.lowercase(Locale.ROOT) })
         return artistHits * 180 + albumHits * 70 + moodHits * 18 +
             (if (isLanguagePreferred(track, languageCode)) 55 else 0) +
             recordingMetadataScore(track)
@@ -563,12 +579,13 @@ object LevyraPersonalOrbit {
 
     private fun languageMarkers(languageCode: String): List<String> {
         val normalized = LevyraLanguageCatalog.normalize(languageCode)
-        val localeMarkers = when (normalized) {
+        val localeMarkers = when (LevyraContentLocales.contentLanguage(normalized)) {
             "it" -> listOf("italia", "italian", "italiano", "italiana")
             "es" -> listOf("españa", "espanol", "español", "latino", "reggaeton")
             "fr" -> listOf("france", "français", "francaise", "française")
             "de" -> listOf("deutsch", "deutschland", "deutschrap")
-            "pt" -> listOf("portugal", "brasil", "brasileiro", "brasileira", "funk", "sertanejo")
+            "pt" -> listOf("portugal", "português", "portuguesa", "fado")
+            "pt-BR" -> listOf("brasil", "brasileiro", "brasileira", "funk", "sertanejo", "mpb")
             "nl" -> listOf("nederland", "nederlands")
             "pl" -> listOf("polsk", "polska")
             "ro" -> listOf("românia", "romania", "românesc")

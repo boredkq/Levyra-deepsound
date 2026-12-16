@@ -2,7 +2,6 @@ package com.luc4n3x.levyra.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -19,10 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -54,6 +55,7 @@ internal fun Modifier.homeHeaderParallax(state: LazyListState): Modifier = graph
     val offset = state.firstVisibleItemScrollOffset.toFloat()
     val collapse = homeHeaderCollapse(offset, size.height)
     alpha = 1f - collapse
+    compositingStrategy = CompositingStrategy.ModulateAlpha
     translationY = offset * HomeHeaderParallax
     val scale = 1f - 0.04f * collapse
     scaleX = scale
@@ -66,7 +68,6 @@ internal fun HomeCollapsedTopBar(
     listState: LazyListState,
     statusBarTop: Dp,
     userName: String,
-    canvas: Color,
     onSearch: () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
@@ -89,21 +90,15 @@ internal fun HomeCollapsedTopBar(
     )
     if (reveal <= 0f) return
     val title = remember(strings, userName, greetingHour) { strings.formatGreeting(userName, greetingHour) }
-    val solidShare = (statusBarTop + barHeight) / (statusBarTop + barHeight + HOME_COLLAPSED_BAR_FADE)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(statusBarTop + barHeight + HOME_COLLAPSED_BAR_FADE)
-            .graphicsLayer { alpha = reveal }
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to canvas,
-                        solidShare to canvas,
-                        1f to canvas.copy(alpha = 0f)
-                    )
-                )
-            )
+            .graphicsLayer {
+                alpha = reveal
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            .then(if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) Modifier.background(homeCollapsedBarVeil()) else Modifier)
     ) {
         Row(
             modifier = Modifier
@@ -119,14 +114,14 @@ internal fun HomeCollapsedTopBar(
             Text(
                 text = title,
                 color = LevyraText,
-                style = LevyraType.sectionTitle.copy(fontWeight = FontWeight.Black, letterSpacing = (-0.4).sp),
+                style = if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold) else LevyraType.sectionTitle.copy(fontWeight = FontWeight.Black, letterSpacing = (-0.4).sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() }
             )
-            HomeHeaderIconButton(
+            if (!com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) HomeHeaderIconButton(
                 icon = Icons.Rounded.Search,
                 contentDescription = strings.search,
                 polygon = MaterialShapes.Cookie4Sided,
@@ -137,5 +132,11 @@ internal fun HomeCollapsedTopBar(
 }
 
 private val HOME_COLLAPSED_BAR_PADDING = 8.dp
-private val HOME_COLLAPSED_BAR_FADE = 20.dp
 private val HOME_COLLAPSED_BAR_SLIDE = 12.dp
+private val HOME_COLLAPSED_BAR_FADE = 16.dp
+
+@Composable
+private fun homeCollapsedBarVeil(): Brush {
+    val canvas = homeCanvasColor(LevyraIsLight)
+    return remember(canvas) { Brush.verticalGradient(0f to canvas, 0.82f to canvas, 1f to canvas.copy(alpha = 0f)) }
+}

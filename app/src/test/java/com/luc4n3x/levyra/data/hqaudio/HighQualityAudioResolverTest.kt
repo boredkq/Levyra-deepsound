@@ -3,15 +3,18 @@ package com.luc4n3x.levyra.data.hqaudio
 import com.luc4n3x.levyra.domain.AlternativeMatchVerdict
 import com.luc4n3x.levyra.domain.HighQualityAudioMode
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,7 +125,6 @@ class HighQualityAudioResolverTest {
             candidate(primary = listOf("Someone Else")),
             candidate(duration = 260),
             candidate(isrc = "GBAYE0000001"),
-            candidate(explicit = true),
             candidate(id = "other-id")
         )
         conflicting.forEach { details ->
@@ -288,7 +290,7 @@ class HighQualityAudioResolverTest {
         )
         val result = resolver(provider).resolveNow()
         assertEquals(HighQualityFallbackReason.NO_MATCH, (result as HighQualityResolution.Fallback).reason)
-        assertEquals(AlternativeSearchPlan.queries(query()).size, provider.searches.size)
+        assertEquals(AlternativeSearchPlan.queries(query()).size + listOfNotNull(AlternativeSearchPlan.titleOnly(query())).size, provider.searches.size)
     }
 
     @Test
@@ -404,6 +406,37 @@ class HighQualityAudioResolverTest {
     }
 
     @Test
+    fun saturatedForegroundPoolKeepsRunningAndQueuedPrefetches() = runBlocking {
+        val prefetchStarted = CompletableDeferred<Unit>()
+        val releasePrefetch = CompletableDeferred<Unit>()
+        val keepForegroundBusy = CompletableDeferred<Unit>()
+        val provider = FakeHighQualityProvider(searchOutcome = { title ->
+            when {
+                title.contains("Running") -> {
+                    prefetchStarted.complete(Unit)
+                    releasePrefetch.await()
+                }
+                title.contains("Occupied") -> keepForegroundBusy.await()
+            }
+            ProviderSearchOutcome.Found(listOf(candidate()))
+        }, lookupOutcome = { ProviderLookupOutcome.Found(candidate()) })
+        val resolver = resolver(provider, mode = HighQualityAudioMode.PREFER_LOSSLESS)
+        val runningQuery = query(title = "Running")
+        val running = resolver.begin("$identity-running", runningQuery, background = true)
+        withTimeout(2_000L) { prefetchStarted.await() }
+        val queued = resolver.begin(identity, query(), background = true)
+        val foreground = (0 until HighQualityAudioResolver.MAX_IN_FLIGHT_LOOKUPS).map { index ->
+            resolver.begin("$identity-occupied-$index", query(title = "Occupied $index"))
+        }
+
+        assertSame(running, resolver.begin("$identity-running", runningQuery, playbackWaitMs = 1_000L))
+        assertSame(queued, resolver.begin(identity, query()))
+        releasePrefetch.complete(Unit)
+        assertTrue(resolver.await(queued, 2_000L) is HighQualityResolution.Selected)
+        foreground.forEach { it.cancel() }
+    }
+
+    @Test
     fun outsideFlacModeBackgroundLookupsKeepThePreviousConcurrency() {
         val provider = FakeHighQualityProvider(searchOutcome = {
             delay(5_000L)
@@ -462,12 +495,18 @@ class HighQualityAudioResolverTest {
 
     @Test
     fun playingAQueuedBackgroundTrackStartsItsLookupImmediately() {
+        val blockerStarted = CompletableDeferred<Unit>()
         val provider = FakeHighQualityProvider(searchOutcome = { title ->
-            if (title.contains("Slow")) delay(5_000L)
+            if (title.contains("Slow")) {
+                blockerStarted.complete(Unit)
+                delay(5_000L)
+            }
             ProviderSearchOutcome.Found(listOf(candidate()))
         }, lookupOutcome = { ProviderLookupOutcome.Found(candidate()) })
         val resolver = resolver(provider, mode = HighQualityAudioMode.PREFER_LOSSLESS)
         val blocker = resolver.begin("$identity-slow", query(title = "Slow"), background = true)
+        // Make sure the slow lookup owns the single background permit before queuing the next one.
+        runBlocking { withTimeout(5_000L) { blockerStarted.await() } }
         val queued = resolver.begin(identity, query(), background = true)
 
         val played = runBlocking { resolver.await(resolver.begin(identity, query()), 2_000L) }

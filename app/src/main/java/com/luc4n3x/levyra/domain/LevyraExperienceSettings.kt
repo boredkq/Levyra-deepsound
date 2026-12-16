@@ -34,6 +34,16 @@ enum class LevyraVisualPerformance {
     }
 }
 
+enum class ArtworkCropMode(val storageId: String) {
+    Center("center"),
+    Smart("smart"),
+    SmartNoZoom("smart_no_zoom");
+
+    companion object {
+        fun from(value: String?): ArtworkCropMode = entries.firstOrNull { it.storageId == value } ?: Center
+    }
+}
+
 enum class LibrarySort {
     Recent,
     Title,
@@ -70,21 +80,23 @@ enum class LibrarySortDirection {
 
 enum class PlayerVisualMode {
     Artwork,
-    CanvasCard,
+    Cinema,
     CanvasImmersive,
     Expressive,
     Pulse,
-    Halo,
+    Stack,
     Folio,
-    Flow;
+    Flow,
+    Ember;
 
     companion object {
         fun from(value: String): PlayerVisualMode =
             entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
                 ?: when (value.trim().lowercase()) {
-                    "canvas_card", "card" -> CanvasCard
+                    "canvascard", "canvas_card", "card", "sleeve" -> Cinema
                     "canvas_immersive", "immersive" -> CanvasImmersive
                     "editorial" -> Expressive
+                    "halo", "liner_notes", "linernotes", "liner notes" -> Stack
                     else -> Artwork
                 }
     }
@@ -183,7 +195,10 @@ enum class LevyraSkin {
     Ivory,
     SpotifyStyle,
     AppleMusicStyle,
-    YouTubeMusicStyle;
+    YouTubeMusicStyle,
+    QobuzStyle,
+    Atelier,
+    Mono;
 
     companion object {
         fun from(value: String): LevyraSkin = entries.firstOrNull { it.name == value } ?: Default
@@ -192,8 +207,8 @@ enum class LevyraSkin {
 
 val LevyraSkin.supportsDockMorph: Boolean
     get() = when (this) {
-        LevyraSkin.Default, LevyraSkin.Nocturne78, LevyraSkin.Prism, LevyraSkin.Torque, LevyraSkin.Ivory -> true
-        LevyraSkin.SpotifyStyle, LevyraSkin.AppleMusicStyle, LevyraSkin.YouTubeMusicStyle -> false
+        LevyraSkin.Default, LevyraSkin.Nocturne78, LevyraSkin.Prism, LevyraSkin.Torque, LevyraSkin.Ivory, LevyraSkin.Mono -> true
+        LevyraSkin.SpotifyStyle, LevyraSkin.AppleMusicStyle, LevyraSkin.YouTubeMusicStyle, LevyraSkin.QobuzStyle, LevyraSkin.Atelier -> false
     }
 
 enum class DockScrollEffect(val storageId: String) {
@@ -206,10 +221,15 @@ enum class DockScrollEffect(val storageId: String) {
     }
 }
 
-fun LevyraInterfaceSettings.effectiveDockScrollEffect(): DockScrollEffect =
-    if (skin.supportsDockMorph) dockScrollEffect else DockScrollEffect.Tide
+fun LevyraInterfaceSettings.effectiveDockScrollEffect(navigation: NavStyle = NavStyle.Original): DockScrollEffect = when {
+    !skin.supportsDockMorph -> DockScrollEffect.Tide
+    navigation == NavStyle.LiquidCapsule -> DockScrollEffect.Merge
+    dockScrollEffect == DockScrollEffect.Merge && !navigation.supportsDockMorph -> DockScrollEffect.Tide
+    else -> dockScrollEffect
+}
 
-fun LevyraInterfaceSettings.dockMorphActive(): Boolean = effectiveDockScrollEffect() == DockScrollEffect.Merge
+fun LevyraInterfaceSettings.dockMorphActive(navigation: NavStyle = NavStyle.Original): Boolean =
+    effectiveDockScrollEffect(navigation) == DockScrollEffect.Merge
 
 data class LevyraInterfaceSettings(
     val compactHome: Boolean = false,
@@ -232,22 +252,31 @@ data class LevyraInterfaceSettings(
     val canvasQuality: LevyraCanvasQuality = LevyraCanvasQuality.Auto,
     val canvasSource: LevyraCanvasSource = LevyraCanvasSource.Auto,
     val visualPerformance: LevyraVisualPerformance = LevyraVisualPerformance.Full,
+    val artworkCrop: ArtworkCropMode = ArtworkCropMode.Center,
     val liquidGlassEnabled: Boolean = true,
     val glassBlur: Int = DEFAULT_GLASS_LEVEL,
     val glassTransparency: Int = DEFAULT_GLASS_LEVEL,
     val glassTint: Int = DEFAULT_GLASS_LEVEL,
+    val glassLook: Int = DEFAULT_GLASS_LEVEL,
     val glassRefraction: Boolean = true,
     val motionArtworkWifiOnly: Boolean = false,
     val enhanceVideoMetadata: Boolean = false,
+    val keepScreenOnWhilePlaying: Boolean = false,
     val pureBlack: Boolean = false,
+    val startupAnimation: Boolean = true,
+    val listEntrance: ListEntranceStyle = ListEntranceStyle.Default,
+    val listEntranceOnlyFirst: Boolean = false,
     val hapticFeedback: Boolean = true,
     val immersive: LevyraImmersiveSettings = LevyraImmersiveSettings(),
+    val floatingNav: LevyraFloatingNavSettings = LevyraFloatingNavSettings(),
     val musicVideoPreference: MusicVideoPlaybackPreference = MusicVideoPlaybackPreference.Automatic,
     val lastMusicVideoMode: Boolean = false,
+    val playerFocusEnabled: Boolean = false,
     val playerVisualMode: PlayerVisualMode = PlayerVisualMode.Flow,
     val playerBackground: PlayerBackgroundMode = PlayerBackgroundMode.Dynamic,
     val reactiveAuraPreset: ReactiveAuraPreset = ReactiveAuraPreset.Recommended,
     val reactiveAuraIntensity: Int = DEFAULT_REACTIVE_AURA_INTENSITY,
+    val playerVolumeBar: Boolean = true,
     val playerColorMode: PlayerColorMode = PlayerColorMode.Dynamic,
     val playerColorAccent: Int = PlayerColorMode.DEFAULT_ACCENT,
     val librarySort: LibrarySort = LibrarySort.Recent,
@@ -264,8 +293,10 @@ data class LevyraInterfaceSettings(
         glassBlur = glassBlur.coerceIn(0, 100),
         glassTransparency = glassTransparency.coerceIn(0, 100),
         glassTint = glassTint.coerceIn(0, 100),
+        glassLook = glassLook.coerceIn(0, 100),
         reactiveAuraIntensity = reactiveAuraIntensity.coerceIn(0, 100),
-        playerColorAccent = playerColorAccent or 0xFF000000.toInt()
+        playerColorAccent = playerColorAccent or 0xFF000000.toInt(),
+        floatingNav = floatingNav.normalized()
     )
 
     companion object {
@@ -294,12 +325,24 @@ enum class LevyraDownloadFolderMode {
     }
 }
 
+enum class LevyraDownloadDestination {
+    Private,
+    Public;
+
+    companion object {
+        fun from(value: String, destinationTreeUri: String): LevyraDownloadDestination =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+                ?: if (destinationTreeUri.isNotBlank()) Public else Private
+    }
+}
+
 data class LevyraDownloadSettings(
     val wifiOnly: Boolean = false,
     val chargingOnly: Boolean = false,
     val resumable: Boolean = true,
     val maxConcurrentDownloads: Int = 2,
     val preset: LevyraDownloadPreset = LevyraDownloadPreset.Automatic,
+    val destination: LevyraDownloadDestination = LevyraDownloadDestination.Private,
     val folderMode: LevyraDownloadFolderMode = LevyraDownloadFolderMode.ArtistAlbum,
     val destinationTreeUri: String = "",
     val maxRateKbps: Int = 0,
@@ -363,6 +406,16 @@ data class LevyraBackupSettings(
 
 enum class LevyraVaultStatus { Idle, Running, Completed, Error }
 
+data class VaultSyncFileState(
+    val uri: String? = null,
+    val displayName: String = "",
+    val lastWriteAtMs: Long = 0L,
+    val writesEnabled: Boolean = false,
+    val accessLost: Boolean = false
+)
+
+enum class VaultSyncFileAction { Create, UseExisting, UpdateNow, Restore, Unlink }
+
 internal fun LevyraDownloadSettings.shouldSkipExistingDownload(
     trackId: String,
     downloadedTrackIds: Set<String>
@@ -391,5 +444,6 @@ data class OfflineDownloadTask(
     val artist: String,
     val state: String,
     val progress: Int,
-    val error: String
+    val error: String,
+    val ownership: DownloadOwnership = DownloadOwnership.MANUAL
 )

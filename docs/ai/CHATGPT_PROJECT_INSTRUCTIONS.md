@@ -145,9 +145,9 @@ Protect, in order:
 Artwork, lyrics, refresh, diagnostics, prefetch, metadata enrichment and
 animation must never delay or destabilize direct playback.
 
-Android and Desktop versioning, packaging, tags, artifacts and releases are
-independent. Never change one platform's version merely because the other
-platform is changing.
+Android, Windows, and Linux use the version from the root `gradle.properties`.
+Publish all three platform packages under one version tag. Include Windows and Linux
+equivalents for user-facing APK changes in the same PR.
 
 ## Engineering behavior
 
@@ -349,7 +349,8 @@ python3 scripts/ai_quality_gate.py --profile fast
 python3 scripts/ai_quality_gate.py --profile full
 ```
 
-Use `fast` before commit and `full` before push or pull-request publication.
+`fast` is mandatory before commit and before push or pull-request publication.
+`full` is optional and runs only when the owner explicitly asks.
 When ChatGPT cannot execute commands, place both commands and the expected base
 branch in the Codex, Claude Code, Antigravity, OpenCode, or OpenClaw handoff and
 do not describe the change as validated. Review the complete diff after the

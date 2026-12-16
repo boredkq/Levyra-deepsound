@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui.library
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.components.LevyraBackButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -76,7 +77,8 @@ internal fun PlaylistStudioLibraryPane(
     animated: Boolean,
     onToggle: (Track) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    defaultCreation: Boolean = false
 ) {
     val strings = LocalLevyraStrings.current
     val haptics = LocalLevyraHaptics.current
@@ -98,7 +100,11 @@ internal fun PlaylistStudioLibraryPane(
                 .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LevyraBackButton(onClick = onClose, contentDescription = strings.back)
+            if (defaultCreation) {
+                DefaultLibraryBackButton(onClick = onClose, contentDescription = strings.back)
+            } else {
+                LevyraBackButton(onClick = onClose, contentDescription = strings.back)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = strings.playlistStudioAddSongs,
@@ -228,8 +234,8 @@ private fun StudioCandidateRow(
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = LevyraText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,

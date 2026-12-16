@@ -38,15 +38,20 @@ class MotionArtworkRestorePolicyContractTest {
     }
 
     @Test
-    fun `spotify artwork wins over other covers and is never replaced`() {
-        val apply = readSource("viewmodel/LevyraViewModel.kt")
+    fun `apple artwork wins over spotify and other covers and is never replaced`() {
+        val apply = readSource("viewmodel/OfficialMetadataController.kt")
             .substringAfter("private suspend fun applyOfficialOrbitArtworkBatch(")
             .substringBefore("fun normalizedMetadataText(")
             .filterNot(Char::isWhitespace)
         val lookup = apply.indexOf("valenriched=enrichedByKey[LevyraPersonalOrbit.identityKey(item)]?:returnitem")
 
         assertTrue(lookup >= 0)
-        assertTrue(apply.contains("valkeepsArtwork=LevyraPersonalOrbit.hasSquareAlbumArtwork(item)&&(isSpotifyArtworkUrl(item.thumbnailUrl)||!isSpotifyArtworkUrl(enriched.thumbnailUrl))"))
+        assertTrue(apply.contains("valkeepsArtwork=LevyraPersonalOrbit.hasSquareAlbumArtwork(item)&&artworkPreference(item.thumbnailUrl)>=artworkPreference(enriched.thumbnailUrl)"))
+        val preference = readSource("viewmodel/OfficialMetadataController.kt")
+            .substringAfter("private fun artworkPreference(")
+            .substringBefore("}")
+            .filterNot(Char::isWhitespace)
+        assertTrue(preference.indexOf("isAppleArtworkUrl(url)->2") in 0 until preference.indexOf("isSpotifyArtworkUrl(url)->1"))
         assertTrue(apply.contains("thumbnailUrl=if(keepsArtwork)item.thumbnailUrlelse"))
         assertFalse(apply.contains("scoreMatch(item,enriched)"))
         assertFalse(apply.contains("sameSpotifyAlbum(item.album,enriched.album)"))

@@ -2,9 +2,14 @@ package com.luc4n3x.levyra.player.queue
 
 import android.content.Context
 import com.luc4n3x.levyra.data.local.DEFAULT_QUEUE_SPACE_ID
+import com.luc4n3x.levyra.data.locallibrary.withoutPreferredLocalStream
 import com.luc4n3x.levyra.data.runCatchingPreservingCancellation
+import com.luc4n3x.levyra.domain.ContentFilterReason
+import com.luc4n3x.levyra.domain.ContentFilterRules
+import com.luc4n3x.levyra.domain.RecommendationFeedback
 import com.luc4n3x.levyra.domain.RepeatMode
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.domain.reasonFor
 import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,6 +32,17 @@ import timber.log.Timber
 
 private val YOUTUBE_VIDEO_ID_PATTERN =
     Regex("(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{6,})")
+
+internal const val MAX_MANUAL_PICKS = 64
+
+internal fun boundedManualPicks(current: Set<String>, additions: List<Track>): Set<String> {
+    if (additions.isEmpty()) return current
+    val identities = additions.map(::playbackQueueIdentity)
+    val merged = LinkedHashSet<String>(current.size + identities.size)
+    current.forEach { if (it !in identities) merged += it }
+    merged += identities
+    return if (merged.size <= MAX_MANUAL_PICKS) merged else merged.drop(merged.size - MAX_MANUAL_PICKS).toSet()
+}
 
 internal fun queueTracksAfterAddLast(current: List<Track>, additions: List<Track>): List<Track> {
     val identities = current.mapTo(hashSetOf(), ::playbackQueueIdentity)
@@ -248,8 +264,64 @@ class PersistentQueueEngine internal constructor(
     private var playNextIntent: PlayNextIntent? = null
     private val tombstones = AutoQueueTombstones()
     @Volatile private var transientPlaybackActive: Boolean = false
+    val isTransientPlaybackActive: Boolean get() = transientPlaybackActive
+    @Volatile private var transientPreserved: PlaybackQueueSnapshot? = null
+    val transientPreservedSnapshot: PlaybackQueueSnapshot? get() = transientPreserved?.takeIf { transientPlaybackActive }
+
+    fun updateTransientPreserved(snapshot: PlaybackQueueSnapshot) {
+        if (transientPlaybackActive) transientPreserved = snapshot
+    }
+    @Volatile private var feedback: RecommendationFeedback = RecommendationFeedback.Empty
+    private var feedbackPublished = false
+    @Volatile private var contentFilter: ContentFilterRules = ContentFilterRules.Inactive
+    @Volatile private var manualPicks: Set<String> = emptySet()
+    private val _contentFilterSkips = MutableStateFlow(0L)
 
     val state: StateFlow<PlaybackQueueSnapshot> = _state.asStateFlow()
+    val contentFilterSkips: StateFlow<Long> = _contentFilterSkips.asStateFlow()
+
+    fun setRecommendationFeedback(feedback: RecommendationFeedback) {
+        synchronized(lock) {
+            feedbackPublished = true
+            this.feedback = feedback
+        }
+    }
+
+    fun seedRecommendationFeedback(feedback: RecommendationFeedback) {
+        synchronized(lock) {
+            if (feedbackPublished) return
+            feedbackPublished = true
+            this.feedback = feedback
+        }
+    }
+
+    fun setContentFilter(rules: ContentFilterRules) {
+        contentFilter = rules
+    }
+
+    fun contentFilterRules(): ContentFilterRules = contentFilter
+
+    fun markManualPicks(tracks: List<Track>) {
+        synchronized(lock) { manualPicks = boundedManualPicks(manualPicks, tracks) }
+    }
+
+    fun forgetManualPick(track: Track) {
+        val identity = playbackQueueIdentity(track)
+        synchronized(lock) { manualPicks = manualPicks - identity }
+    }
+
+    fun contentFilterReason(track: Track, rules: ContentFilterRules = contentFilter): ContentFilterReason? {
+        if (rules.isInactive) return null
+        val reason = rules.reasonFor(track) ?: return null
+        if (rules.exemptsManualPick() && playbackQueueIdentity(track) in manualPicks) return null
+        return reason
+    }
+
+    fun isSkippedInAutoplay(track: Track): Boolean =
+        feedback.isExplicitlyAvoided(track) || contentFilterReason(track) != null
+
+    fun firstPlayableIndex(): Int? =
+        _state.value.tracks.indexOfFirst { !isSkippedInAutoplay(it) }.takeIf { it >= 0 }
 
     val spaces: Flow<List<QueueSpaceSummary>> = store.spaces
 
@@ -262,6 +334,7 @@ class PersistentQueueEngine internal constructor(
         fallbackRadioEnabled: Boolean = false
     ): PlaybackQueueSnapshot = switchMutex.withLock {
         transientPlaybackActive = false
+        transientPreserved = null
         val restored = runCatching { store.load(store.activeSpaceId()) }
             .onFailure { Timber.w(it, "Persistent queue restore failed") }
             .getOrNull()
@@ -442,6 +515,7 @@ class PersistentQueueEngine internal constructor(
     ): PlaybackQueueSnapshot = mutate(structural = true, immediatePersist = true) { current ->
         tombstones.resetAutomatic(current.spaceId)
         playNextIntent = null
+        manualPicks = emptySet()
         val normalized = tracks.filter { it.title.isNotBlank() }.distinctBy(::playbackQueueIdentity)
         val safeIndex = if (normalized.isEmpty()) -1 else currentIndex.coerceIn(0, normalized.lastIndex)
         val previousIdentity = current.currentTrack?.let(::playbackQueueIdentity)
@@ -474,6 +548,7 @@ class PersistentQueueEngine internal constructor(
         positionPersistJob?.cancel()
         val durableSnapshot = preservedSnapshot.toPersistent()
         transientPlaybackActive = true
+        transientPreserved = preservedSnapshot
         synchronized(lock) { playNextIntent = null }
         scope.launch {
             persistMutex.withLock {
@@ -508,6 +583,7 @@ class PersistentQueueEngine internal constructor(
 
     fun endTransientPlayback(snapshot: PlaybackQueueSnapshot): PlaybackQueueSnapshot {
         transientPlaybackActive = false
+        transientPreserved = null
         return restoreSnapshot(snapshot)
     }
 
@@ -552,6 +628,7 @@ class PersistentQueueEngine internal constructor(
             if (index !in current.tracks.indices) return@mutate current
             playNextIntent = null
             selected = current.tracks[index]
+            if (index != current.currentIndex) noteContentFilterSkips(current, index)
             selectSnapshot(current, index, positionMs, rememberCurrent)
         }
         return selected
@@ -684,8 +761,14 @@ class PersistentQueueEngine internal constructor(
         current.copy(tracks = nextTracks, generation = current.generation + 1L)
     }
 
-    fun updateTrackMetadata(track: Track): PlaybackQueueSnapshot = mutate(immediatePersist = true) { current ->
+    fun updateTrackMetadata(track: Track): PlaybackQueueSnapshot {
         val identity = playbackQueueIdentity(track)
+        val snapshot = _state.value
+        if (snapshot.tracks.none { playbackQueueIdentity(it) == identity }) return snapshot
+        return updateQueuedTrackMetadata(track, identity)
+    }
+
+    private fun updateQueuedTrackMetadata(track: Track, identity: String): PlaybackQueueSnapshot = mutate(immediatePersist = true) { current ->
         var changed = false
         val updatedTracks = current.tracks.map { existing ->
             if (playbackQueueIdentity(existing) != identity) {
@@ -788,8 +871,8 @@ class PersistentQueueEngine internal constructor(
         var result: Track? = null
         mutate(immediatePersist = true) { current ->
             if (current.tracks.isEmpty() || current.currentIndex !in current.tracks.indices) return@mutate current
-            if (respectRepeatOne && current.repeatMode == RepeatMode.One) {
-                val repeated = current.currentTrack
+            val repeated = current.currentTrack
+            if (respectRepeatOne && current.repeatMode == RepeatMode.One && repeated?.let(::isSkippedInAutoplay) != true) {
                 if (expectedIdentity != null && repeated?.let(::playbackQueueIdentity) != expectedIdentity) return@mutate current
                 result = repeated
                 return@mutate current.copy(positionMs = 0L)
@@ -799,29 +882,49 @@ class PersistentQueueEngine internal constructor(
             if (expectedIdentity != null && playbackQueueIdentity(selected) != expectedIdentity) return@mutate current
             advancePlayNextIntent(current, target)
             result = selected
+            noteContentFilterSkips(current, target)
             selectSnapshot(current, target, 0L, rememberCurrent = true)
         }
         return result
     }
 
+    fun nextPlayableIndex(snapshot: PlaybackQueueSnapshot): Int? = nextTargetIndex(snapshot)
+
     private fun nextTargetIndex(current: PlaybackQueueSnapshot): Int? {
         if (current.tracks.isEmpty() || current.currentIndex !in current.tracks.indices) return null
-        return if (current.shuffleEnabled) {
-            val order = normalizedShuffleOrder(current)
-            val cursor = order.indexOf(current.currentIndex).takeIf { it >= 0 } ?: current.shuffleCursor.coerceAtLeast(0)
-            val nextCursor = cursor + 1
-            when {
-                nextCursor < order.size -> order[nextCursor]
-                current.repeatMode == RepeatMode.All -> order.firstOrNull()
-                else -> null
-            }
+        val cursor = if (current.shuffleEnabled) {
+            normalizedShuffleOrder(current).indexOf(current.currentIndex).takeIf { it >= 0 }
+                ?: current.shuffleCursor.coerceAtLeast(0)
         } else {
-            when {
-                current.currentIndex < current.tracks.lastIndex -> current.currentIndex + 1
-                current.repeatMode == RepeatMode.All -> 0
-                else -> null
-            }
+            current.currentIndex
         }
+        return forwardQueueIndices(current, cursor).firstOrNull { !isSkippedInAutoplay(current.tracks[it]) }
+    }
+
+    private fun noteContentFilterSkips(current: PlaybackQueueSnapshot, target: Int) {
+        if (contentFilter.isInactive) return
+        if (nextTargetIndex(current) != target) return
+        val cursor = if (current.shuffleEnabled) {
+            normalizedShuffleOrder(current).indexOf(current.currentIndex).takeIf { it >= 0 }
+                ?: current.shuffleCursor.coerceAtLeast(0)
+        } else {
+            current.currentIndex
+        }
+        val skipped = forwardQueueIndices(current, cursor)
+            .takeWhile { it != target }
+            .count { contentFilterReason(current.tracks[it]) != null }
+        if (skipped > 0) _contentFilterSkips.value += skipped
+    }
+
+    private fun forwardQueueIndices(current: PlaybackQueueSnapshot, cursor: Int): Sequence<Int> {
+        val order = if (current.shuffleEnabled) normalizedShuffleOrder(current) else current.tracks.indices.toList()
+        if (order.isEmpty()) return emptySequence()
+        val wraps = current.repeatMode == RepeatMode.All
+        return (1..order.size).asSequence()
+            .map { offset -> cursor + offset }
+            .takeWhile { position -> wraps || position < order.size }
+            .map { position -> order[position % order.size] }
+            .filter { index -> index in current.tracks.indices }
     }
 
     fun previous(): Track? {
@@ -832,14 +935,16 @@ class PersistentQueueEngine internal constructor(
             var target: Int? = null
             while (history.isNotEmpty() && target == null) {
                 val candidate = history.removeAt(history.lastIndex)
-                if (candidate in current.tracks.indices && candidate != current.currentIndex) target = candidate
+                if (
+                    candidate in current.tracks.indices &&
+                    candidate != current.currentIndex &&
+                    !isSkippedInAutoplay(current.tracks[candidate])
+                ) {
+                    target = candidate
+                }
             }
             if (target == null && !current.shuffleEnabled) {
-                target = when {
-                    current.currentIndex > 0 -> current.currentIndex - 1
-                    current.repeatMode == RepeatMode.All -> current.tracks.lastIndex
-                    else -> current.currentIndex.takeIf { it in current.tracks.indices }
-                }
+                target = previousPlayableIndex(current) ?: current.currentIndex.takeIf { it in current.tracks.indices }
             }
             val index = target ?: return@mutate current.copy(history = history)
             playNextIntent = null
@@ -847,6 +952,17 @@ class PersistentQueueEngine internal constructor(
             selectSnapshot(current.copy(history = history), index, 0L, rememberCurrent = false)
         }
         return result
+    }
+
+    private fun previousPlayableIndex(current: PlaybackQueueSnapshot): Int? {
+        val size = current.tracks.size
+        val start = current.currentIndex
+        val wraps = current.repeatMode == RepeatMode.All
+        return (1 until size).asSequence()
+            .map { offset -> start - offset }
+            .takeWhile { position -> wraps || position >= 0 }
+            .map { position -> Math.floorMod(position, size) }
+            .firstOrNull { index -> !isSkippedInAutoplay(current.tracks[index]) }
     }
 
     fun updatePosition(positionMs: Long) {
@@ -862,34 +978,17 @@ class PersistentQueueEngine internal constructor(
     fun upcoming(limit: Int): List<Track> {
         val current = _state.value
         if (limit <= 0 || current.tracks.isEmpty() || current.currentIndex !in current.tracks.indices) return emptyList()
-        val indices = if (current.shuffleEnabled) {
-            val order = normalizedShuffleOrder(current)
-            val cursor = order.indexOf(current.currentIndex).coerceAtLeast(0)
-            buildList {
-                for (offset in 1..limit) {
-                    val candidateCursor = cursor + offset
-                    val index = when {
-                        candidateCursor < order.size -> order[candidateCursor]
-                        current.repeatMode == RepeatMode.All && order.isNotEmpty() -> order[candidateCursor % order.size]
-                        else -> -1
-                    }
-                    if (index >= 0 && index !in this) add(index)
-                }
-            }
+        val cursor = if (current.shuffleEnabled) {
+            normalizedShuffleOrder(current).indexOf(current.currentIndex).coerceAtLeast(0)
         } else {
-            buildList {
-                for (offset in 1..limit) {
-                    val raw = current.currentIndex + offset
-                    val index = when {
-                        raw < current.tracks.size -> raw
-                        current.repeatMode == RepeatMode.All && current.tracks.isNotEmpty() -> raw % current.tracks.size
-                        else -> -1
-                    }
-                    if (index >= 0 && index !in this) add(index)
-                }
-            }
+            current.currentIndex
         }
-        return indices.mapNotNull(current.tracks::getOrNull)
+        return forwardQueueIndices(current, cursor)
+            .distinct()
+            .map(current.tracks::get)
+            .filterNot(::isSkippedInAutoplay)
+            .take(limit)
+            .toList()
     }
 
     fun appendRadioTracks(tracks: List<Track>): PlaybackQueueSnapshot =
@@ -905,7 +1004,7 @@ class PersistentQueueEngine internal constructor(
     ): PlaybackQueueSnapshot = mutate(structural = true, immediatePersist = true) { current ->
         val candidates = radioCandidateTracks(
             existingTracks = current.tracks,
-            candidates = tracks.filterNot { tombstones.isRejected(current.spaceId, it) },
+            candidates = tracks.filterNot { tombstones.isRejected(current.spaceId, it) || contentFilter.reasonFor(it) != null },
             limit = batchSize
         )
         if (candidates.isEmpty()) return@mutate current
@@ -1303,6 +1402,19 @@ data class PlaybackQueueSnapshot(
         get() = tracks.getOrNull(currentIndex)
 }
 
+internal fun PlaybackQueueSnapshot.withRestoredSkipSelection(
+    origin: PlaybackQueueSnapshot,
+    playbackPositionMs: Long
+): PlaybackQueueSnapshot = copy(
+    currentIndex = origin.currentIndex,
+    positionMs = playbackPositionMs.coerceAtLeast(0L),
+    history = origin.history,
+    shuffleCursor = if (shuffleEnabled) shuffleOrder.indexOf(origin.currentIndex) else -1
+)
+
+internal fun manualSkipWrappedToOrigin(origin: PlaybackQueueSnapshot, target: Track, failedAttempts: Int): Boolean =
+    failedAttempts > 0 && playbackQueueIdentity(target) == origin.currentTrack?.let(::playbackQueueIdentity)
+
 internal fun resolvedQueueTrackForHandoff(
     selected: Track,
     expectedNextIdentity: String,
@@ -1318,10 +1430,11 @@ internal fun resolvedQueueTrackForHandoff(
 }
 
 internal fun Track.queueStoredCopy(): Track {
-    val localStream = streamUrl.takeIf { value ->
+    val stored = withoutPreferredLocalStream()
+    val localStream = stored.streamUrl.takeIf { value ->
         value.startsWith("content://", ignoreCase = true) || value.startsWith("file://", ignoreCase = true)
     }.orEmpty()
-    return copy(streamUrl = localStream, videoStreamUrl = "")
+    return stored.copy(streamUrl = localStream, videoStreamUrl = "")
 }
 
 internal fun stableShuffleOrder(tracks: List<Track>, currentIndex: Int, generation: Long): List<Int> {
@@ -1332,7 +1445,13 @@ internal fun stableShuffleOrder(tracks: List<Track>, currentIndex: Int, generati
     return listOf(current) + rest
 }
 
+internal fun Track.offlineQueueFileUri(): String? = streamUrl.takeIf {
+    videoUrl.isBlank() && source.equals("Offline", ignoreCase = true) &&
+        (it.startsWith("content://", ignoreCase = true) || it.startsWith("file://", ignoreCase = true))
+}
+
 internal fun playbackQueueIdentity(track: Track): String {
+    track.offlineQueueFileUri()?.let { return "offline:$it" }
     val videoId = YOUTUBE_VIDEO_ID_PATTERN
         .find(track.videoUrl)
         ?.groupValues

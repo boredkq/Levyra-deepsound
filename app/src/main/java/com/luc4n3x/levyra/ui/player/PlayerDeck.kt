@@ -18,19 +18,21 @@ internal enum class PlayerDeckLayout {
     Levyra,
     Aura,
     Expressive,
-    Poster,
+    Turntable,
     Pulse,
-    Halo,
+    Stack,
     Folio,
     Flow,
-    Sleeve
+    Cinema,
+    Ember
 }
 
 internal val PlayerDeckOrder: List<PlayerVisualMode> = listOf(
     PlayerVisualMode.Flow,
-    PlayerVisualMode.CanvasCard,
+    PlayerVisualMode.Ember,
+    PlayerVisualMode.Cinema,
     PlayerVisualMode.CanvasImmersive,
-    PlayerVisualMode.Halo,
+    PlayerVisualMode.Stack,
     PlayerVisualMode.Folio,
     PlayerVisualMode.Expressive,
     PlayerVisualMode.Artwork,
@@ -38,21 +40,30 @@ internal val PlayerDeckOrder: List<PlayerVisualMode> = listOf(
 )
 
 internal fun PlayerVisualMode.deckLayout(): PlayerDeckLayout = when (this) {
-    PlayerVisualMode.CanvasCard -> PlayerDeckLayout.Sleeve
+    PlayerVisualMode.Cinema -> PlayerDeckLayout.Cinema
     PlayerVisualMode.CanvasImmersive -> PlayerDeckLayout.Aura
-    PlayerVisualMode.Artwork -> PlayerDeckLayout.Poster
+    PlayerVisualMode.Artwork -> PlayerDeckLayout.Turntable
     PlayerVisualMode.Expressive -> PlayerDeckLayout.Expressive
     PlayerVisualMode.Pulse -> PlayerDeckLayout.Pulse
-    PlayerVisualMode.Halo -> PlayerDeckLayout.Halo
+    PlayerVisualMode.Stack -> PlayerDeckLayout.Stack
     PlayerVisualMode.Folio -> PlayerDeckLayout.Folio
     PlayerVisualMode.Flow -> PlayerDeckLayout.Flow
+    PlayerVisualMode.Ember -> PlayerDeckLayout.Ember
 }
 
 internal fun PlayerVisualMode.usesAuraPlayPause(): Boolean =
     deckLayout() == PlayerDeckLayout.Aura
 
+internal fun PlayerVisualMode.usesExpressivePlayPill(): Boolean =
+    deckLayout() == PlayerDeckLayout.Expressive
+
+internal fun PlayerDeckLayout.usesPlayerBackground(): Boolean =
+    this != PlayerDeckLayout.Aura && this != PlayerDeckLayout.Cinema && this != PlayerDeckLayout.Stack && this != PlayerDeckLayout.Turntable
+
+internal fun PlayerDeckLayout.offersVolumeBarToggle(): Boolean = this == PlayerDeckLayout.Aura
+
 internal fun PlayerDeckLayout.showsLyricsFace(): Boolean =
-    this != PlayerDeckLayout.Aura && this != PlayerDeckLayout.Pulse
+    this != PlayerDeckLayout.Aura && this != PlayerDeckLayout.Pulse && this != PlayerDeckLayout.Cinema && this != PlayerDeckLayout.Stack && this != PlayerDeckLayout.Turntable
 
 internal fun resolvePlayerDeckLayout(
     mode: PlayerVisualMode,
@@ -73,7 +84,7 @@ internal fun resolvePlayerDeckVisualMode(
 ): PlayerVisualMode = if (layout == mode.deckLayout() || mode == PlayerVisualMode.Artwork) {
     mode
 } else {
-    PlayerVisualMode.CanvasCard
+    PlayerVisualMode.Cinema
 }
 
 @Immutable
@@ -176,9 +187,12 @@ internal class PlayerDeckSlots(
     val progress: @Composable (style: PlayerProgressStyle) -> Unit,
     val dock: @Composable (Track) -> Unit,
     val dockActions: @Composable (Track) -> List<PlayerDockAction>,
-    val creditsEyebrow: PlayerCreditsEyebrow? = null,
     val lyricsPreview: PlayerLyricsPreview? = null,
-    val artistPanel: PlayerArtistPanel? = null
+    val artistPanel: PlayerArtistPanel? = null,
+    val headerTrailing: @Composable () -> Unit = {},
+    val modeSwitch: @Composable () -> Unit = {},
+    val addToPlaylist: ((Track) -> Unit)? = null,
+    val status: @Composable () -> Unit = {}
 )
 
 internal class PlayerArtistPanel(
@@ -200,14 +214,6 @@ internal class PlayerLyricsPreview(
     val synced: Boolean,
     val positionMs: Long,
     val onOpen: () -> Unit
-)
-
-internal class PlayerCreditsEyebrow(
-    val trackId: String,
-    val heading: String,
-    val names: List<String>,
-    val contentDescription: String,
-    val onClick: () -> Unit
 )
 
 internal val DefaultPlayerVisualMode: PlayerVisualMode = LevyraInterfaceSettings().playerVisualMode

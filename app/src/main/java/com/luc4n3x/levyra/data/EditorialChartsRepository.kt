@@ -6,6 +6,8 @@ import com.luc4n3x.levyra.BuildConfig
 import com.luc4n3x.levyra.data.network.LevyraHttpClientFactory
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.data.spotify.SpotifyMetadataIndex
+import com.luc4n3x.levyra.nexus.text.ReusableRegex
+import com.luc4n3x.levyra.nexus.text.matches
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -54,6 +56,7 @@ internal class EditorialChartsRepository private constructor(context: Context) {
     private val refreshGuard = Any()
     private val storedSnapshotGuard = Any()
     private val cacheFile = AtomicFile(File(appContext.filesDir, CACHE_RELATIVE_PATH))
+    private val validatorFile = File(appContext.filesDir, "$CACHE_RELATIVE_PATH.etag")
     private val httpClient = LevyraHttpClientFactory.media(appContext).newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -81,13 +84,9 @@ internal class EditorialChartsRepository private constructor(context: Context) {
         refreshAsync()
     }
 
-    suspend fun cachedTopTracks(country: String, limit: Int): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun topTracks(country: String, limit: Int): List<Track> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val snapshot = usableSnapshot(now)
-        if (snapshot == null) {
-            warm()
-            return@withContext emptyList()
-        }
+        val snapshot = usableSnapshot(now) ?: refreshAsync().await() ?: return@withContext emptyList()
         if (snapshot.needsRefresh(now)) warm()
         snapshot.tracks(country, limit)
     }
@@ -187,26 +186,35 @@ internal class EditorialChartsRepository private constructor(context: Context) {
         }
         scope.async {
             val stored = usableSnapshot(System.currentTimeMillis())
-            val remote = fetchRemoteSnapshot()
-            if (remote != null) {
-                val selected = if (
+            val fetched = fetchRemoteSnapshot(skipUnchanged = stored != null)
+            if (fetched === RemoteCatalog.Unchanged) {
+                lastRefreshFailureAt = System.currentTimeMillis()
+                stored
+            } else if (fetched is RemoteCatalog.Fresh) {
+                val remote = fetched.snapshot
+                val remoteJson = fetched.json
+                val merged = if (
                     remote.exploreByParams.isEmpty() &&
                     stored?.exploreByParams?.isNotEmpty() == true
                 ) {
-                    mergeExploreCollectionsFromFallback(
-                        primaryJson = remote.rawJson,
-                        fallbackJson = stored.rawJson
-                    )?.let { mergedJson ->
+                    readStoredJson()?.let { storedJson ->
+                        mergeExploreCollectionsFromFallback(primaryJson = remoteJson, fallbackJson = storedJson)
+                    }?.let { mergedJson ->
                         EditorialCatalogParser.parse(
                             body = mergedJson,
                             loadedAt = System.currentTimeMillis()
-                        )
-                    } ?: remote
+                        )?.let { it to mergedJson }
+                    }
+                } else {
+                    null
+                }
+                val selected = merged?.first ?: if (remote.exploreByParams.isEmpty() && stored?.exploreByParams?.isNotEmpty() == true) {
+                    remote.copy(exploreByParams = stored.exploreByParams)
                 } else {
                     remote
                 }
-                persist(selected.rawJson)
-                memorySnapshot = selected
+                if (persist(merged?.second ?: remoteJson)) storeValidator(fetched.validator)
+                replaceMemorySnapshot(selected)
                 lastRefreshFailureAt = 0L
                 selected
             } else {
@@ -234,7 +242,7 @@ internal class EditorialChartsRepository private constructor(context: Context) {
                 unusableStoredStamp = storedStamp
                 return null
             }
-            memorySnapshot = stored
+            replaceMemorySnapshot(stored)
             return stored
         }
     }
@@ -242,17 +250,22 @@ internal class EditorialChartsRepository private constructor(context: Context) {
     private fun usableMemorySnapshot(now: Long): CatalogSnapshot? {
         val cached = memorySnapshot ?: return null
         if (cached.isUsable(now)) return cached
-        memorySnapshot = null
+        replaceMemorySnapshot(null)
         return null
     }
 
-    private suspend fun fetchRemoteSnapshot(): CatalogSnapshot? =
+    private fun replaceMemorySnapshot(snapshot: CatalogSnapshot?) {
+        memorySnapshot = snapshot
+        if (artworkIndex?.first !== snapshot) artworkIndex = null
+    }
+
+    private suspend fun fetchRemoteSnapshot(skipUnchanged: Boolean): RemoteCatalog? =
         suspendCancellableCoroutine { continuation ->
             val request = Request.Builder()
                 .url(CATALOG_URL)
                 .header("Accept", "application/json")
                 .header("User-Agent", "Levyra/${BuildConfig.VERSION_NAME} Android")
-                .cacheControl(CacheControl.FORCE_NETWORK)
+                .cacheControl(CacheControl.Builder().maxAge(0, TimeUnit.SECONDS).build())
                 .build()
             val call = httpClient.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -265,13 +278,23 @@ internal class EditorialChartsRepository private constructor(context: Context) {
                     val snapshot = runCatching {
                         response.use { current ->
                             if (!current.isSuccessful) return@use null
+                            val validator = current.header("ETag")
+                            if (
+                                skipUnchanged &&
+                                current.networkResponse?.code == HTTP_NOT_MODIFIED &&
+                                validator != null &&
+                                validator == storedValidator()
+                            ) {
+                                return@use RemoteCatalog.Unchanged
+                            }
                             val body = current.body
                             val bytes = body.byteStream().readBounded(MAX_CATALOG_BYTES) ?: return@use null
                             if (bytes.isEmpty()) return@use null
+                            val json = bytes.toString(StandardCharsets.UTF_8)
                             EditorialCatalogParser.parse(
-                                body = bytes.toString(StandardCharsets.UTF_8),
+                                body = json,
                                 loadedAt = System.currentTimeMillis(),
-                            )
+                            )?.let { RemoteCatalog.Fresh(it, json, validator) }
                         }
                     }.getOrNull()
                     if (continuation.isActive) continuation.resume(snapshot)
@@ -279,28 +302,40 @@ internal class EditorialChartsRepository private constructor(context: Context) {
             })
         }
 
+    private fun readStoredJson(): String? = runCatching {
+        cacheFile.openRead().use { it.readBounded(MAX_CATALOG_BYTES) }
+    }.getOrNull()?.toString(StandardCharsets.UTF_8)
+
     private fun readStoredSnapshot(now: Long): CatalogSnapshot? {
-        val bytes = runCatching {
-            cacheFile.openRead().use { it.readBounded(MAX_CATALOG_BYTES) }
-        }.getOrNull() ?: return null
+        val json = readStoredJson() ?: return null
         val snapshot = EditorialCatalogParser.parse(
-            body = bytes.toString(StandardCharsets.UTF_8),
+            body = json,
             loadedAt = now,
         ) ?: return null
         return snapshot.takeIf { it.isUsable(now) }
     }
 
-    private fun persist(body: String) {
+    private fun persist(body: String): Boolean {
         val bytes = body.toByteArray(StandardCharsets.UTF_8)
-        if (bytes.size !in 1..MAX_CATALOG_BYTES) return
-        val stream = runCatching { cacheFile.startWrite() }.getOrNull() ?: return
-        try {
+        if (bytes.size !in 1..MAX_CATALOG_BYTES) return false
+        val stream = runCatching { cacheFile.startWrite() }.getOrNull() ?: return false
+        return try {
             stream.write(bytes)
             stream.fd.sync()
             cacheFile.finishWrite(stream)
+            true
         } catch (error: Throwable) {
             cacheFile.failWrite(stream)
             Timber.w(error, "Unable to persist editorial chart catalog")
+            false
+        }
+    }
+
+    private fun storedValidator(): String? = runCatching { validatorFile.readText() }.getOrNull()
+
+    private fun storeValidator(validator: String?) {
+        runCatching {
+            if (validator.isNullOrBlank()) validatorFile.delete() else validatorFile.writeText(validator)
         }
     }
 
@@ -318,6 +353,11 @@ internal class EditorialChartsRepository private constructor(context: Context) {
         return output.toByteArray()
     }
 
+    private sealed interface RemoteCatalog {
+        class Fresh(val snapshot: CatalogSnapshot, val json: String, val validator: String?) : RemoteCatalog
+        data object Unchanged : RemoteCatalog
+    }
+
     companion object {
         @Volatile
         private var instance: EditorialChartsRepository? = null
@@ -333,6 +373,7 @@ internal class EditorialChartsRepository private constructor(context: Context) {
         private const val HTTP_CACHE_BYTES = 4L * 1024L * 1024L
         private const val REFRESH_RETRY_TTL_MS = 5L * 60L * 1000L
         private const val MAX_CATALOG_BYTES = 4 * 1024 * 1024
+        private const val HTTP_NOT_MODIFIED = 304
         private const val CATALOG_URL =
             "https://raw.githubusercontent.com/LUC4N3X/Levyra-deepsound/editorial-data/catalog/editorial.json"
     }
@@ -352,7 +393,6 @@ internal data class CatalogSnapshot(
     val exploreByParams: Map<String, EditorialExploreCollection>,
     val generatedAtMs: Long,
     val loadedAt: Long,
-    val rawJson: String,
     val metadataTracks: List<Track> = emptyList(),
 ) {
     val spotifyMetadata: SpotifyMetadataIndex by lazy { SpotifyMetadataIndex(metadataTracks) }
@@ -390,7 +430,7 @@ internal data class CatalogSnapshot(
 }
 
 internal object EditorialCatalogParser {
-    private val PUBLISHED_YOUTUBE_BROWSE_PARAMS = Regex("[A-Za-z0-9_./=+\\-]+")
+    private val PUBLISHED_YOUTUBE_BROWSE_PARAMS = ReusableRegex("[A-Za-z0-9_./=+\\-]+")
     private val METADATA_COLLECTION_KINDS = setOf("chart", "release", "editorial", "mood", "genre")
 
     fun parse(body: String, loadedAt: Long): CatalogSnapshot? {
@@ -442,7 +482,6 @@ internal object EditorialCatalogParser {
             exploreByParams = exploreByParams,
             generatedAtMs = generatedAtMs,
             loadedAt = loadedAt,
-            rawJson = body,
             metadataTracks = metadataTracks.distinctBy { it.id }.take(10_000),
         )
     }
@@ -452,6 +491,7 @@ internal object EditorialCatalogParser {
         val tracks = ArrayList<Track>(minOf(items.length(), MAX_TRACKS_PER_MARKET))
         val releaseCollection = kind.equals("release", ignoreCase = true)
         val discoveryCollection = kind == "mood" || kind == "genre"
+        val digest = MessageDigest.getInstance("SHA-256")
         for (index in 0 until items.length()) {
             if (tracks.size >= MAX_TRACKS_PER_MARKET) break
             val item = items.optJSONObject(index) ?: continue
@@ -462,7 +502,7 @@ internal object EditorialCatalogParser {
             val releaseDate = album?.optString("releaseDate").orEmpty().trim()
             val albumType = album?.optString("type").orEmpty().trim().lowercase(Locale.ROOT)
             val albumTotalTracks = album?.optInt("totalTracks", 0)?.coerceAtLeast(0) ?: 0
-            val identity = chartIdentity("$title|$artist")
+            val identity = chartIdentity(digest, "$title|$artist")
             val catalogTrackId = publishedCatalogTrackId(item.optString("id"))
                 .ifBlank { "chart-${identity.id}" }
             val palette = PALETTES[identity.seed % PALETTES.size]
@@ -571,18 +611,18 @@ internal object EditorialCatalogParser {
     private fun publishedCatalogTrackId(value: String?): String {
         val normalized = value.orEmpty().trim()
         return normalized.takeIf {
-            it.length in 1..128 && it.matches(Regex("[A-Za-z0-9_-]+"))
+            it.length in 1..128 && it.matches(PublishedTokenPattern)
         }.orEmpty()
     }
 
     private fun publishedYoutubeVideoId(value: String?): String {
         val normalized = value.orEmpty().trim()
-        return normalized.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }.orEmpty()
+        return normalized.takeIf { it.matches(PublishedVideoIdPattern) }.orEmpty()
     }
 
     private fun publishedYoutubeBrowseId(value: String?): String {
         val normalized = value.orEmpty().trim()
-        return normalized.takeIf { it.length <= 128 && it.matches(Regex("[A-Za-z0-9_-]+")) }.orEmpty()
+        return normalized.takeIf { it.length <= 128 && it.matches(PublishedTokenPattern) }.orEmpty()
     }
 
     private fun publishedYoutubeBrowseParams(value: String?): String {
@@ -595,6 +635,7 @@ internal object EditorialCatalogParser {
     internal fun publishedArtworkUrl(value: String?): String {
         val normalized = value.orEmpty().trim()
         if (normalized.isEmpty() || normalized.length > MAX_ARTWORK_URL_LENGTH) return ""
+        if (!normalized.startsWith("https://", ignoreCase = true)) return ""
         val url = normalized.toHttpUrlOrNull() ?: return ""
         if (url.scheme != "https") return ""
         if (url.port != HTTPS_DEFAULT_PORT) return ""
@@ -625,19 +666,24 @@ internal object EditorialCatalogParser {
         }
     }
 
-    private fun chartIdentity(value: String): ChartIdentity {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(StandardCharsets.UTF_8))
-        val seed = digest.take(4).fold(0) { accumulator, byte ->
-            (accumulator shl 8) or (byte.toInt() and 0xFF)
-        } and Int.MAX_VALUE
-        val id = digest.take(8).joinToString("") { byte -> "%02x".format(byte) }
-        return ChartIdentity(seed = seed, id = id)
+    private fun chartIdentity(digest: MessageDigest, value: String): ChartIdentity {
+        val hash = digest.digest(value.toByteArray(StandardCharsets.UTF_8))
+        var seed = 0
+        val id = CharArray(CHART_IDENTITY_BYTES * 2)
+        for (index in 0 until CHART_IDENTITY_BYTES) {
+            val byte = hash[index].toInt() and 0xFF
+            if (index < 4) seed = (seed shl 8) or byte
+            id[index * 2] = HEX_DIGITS[byte ushr 4]
+            id[index * 2 + 1] = HEX_DIGITS[byte and 0x0F]
+        }
+        return ChartIdentity(seed = seed and Int.MAX_VALUE, id = String(id))
     }
 
     private data class ChartIdentity(val seed: Int, val id: String)
 
     private const val SUPPORTED_SCHEMA_VERSION = 1
+    private const val CHART_IDENTITY_BYTES = 8
+    private const val HEX_DIGITS = "0123456789abcdef"
     private const val MAX_TRACKS_PER_MARKET = 100
     private const val EDITORIAL_SOURCE = "Levyra Editorial"
     private const val EDITORIAL_RELEASE_SOURCE = "Levyra Editorial Releases"
@@ -690,3 +736,6 @@ internal fun mergeExploreCollectionsFromFallback(
     }
     primary.toString()
 }.getOrNull()
+
+private val PublishedTokenPattern = ReusableRegex("[A-Za-z0-9_-]+")
+private val PublishedVideoIdPattern = ReusableRegex("[A-Za-z0-9_-]{11}")

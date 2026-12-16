@@ -1,7 +1,6 @@
 package com.luc4n3x.levyra.ui
 
 import com.luc4n3x.levyra.ui.components.LevyraLoadingIndicator
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,7 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -85,10 +87,16 @@ import com.luc4n3x.levyra.ui.library.LibraryEmpty
 import com.luc4n3x.levyra.ui.library.LibraryNowPlayingDock
 import com.luc4n3x.levyra.ui.library.LibraryTrackRow
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaActionRow
+import com.luc4n3x.levyra.ui.media.ImmersiveMediaQuietAction
+import com.luc4n3x.levyra.domain.canBeSaved
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.LibraryAddCheck
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaColors
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaHero
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaPrimaryAction
+import com.luc4n3x.levyra.ui.media.ImmersiveHeroScroll
 import com.luc4n3x.levyra.ui.media.ImmersiveMediaTopBar
+import com.luc4n3x.levyra.ui.media.rememberImmersiveHeroScroll
 import com.luc4n3x.levyra.ui.media.animatedImmersiveMediaColors
 import com.luc4n3x.levyra.ui.media.immersiveHeroHeight
 import com.luc4n3x.levyra.ui.media.immersiveMediaColors
@@ -118,6 +126,8 @@ internal fun PlaylistHitOverlay(
     preview: PlaylistHitPreview,
     currentTrack: Track?,
     isPlaying: Boolean,
+    isResolving: Boolean = false,
+    playbackProgress: () -> Float = { 0f },
     favoriteIds: Set<String>,
     downloadedTrackIds: Set<String>,
     downloadProgressByTrackId: Map<String, Int>,
@@ -139,8 +149,37 @@ internal fun PlaylistHitOverlay(
     onAddTracksToQueue: (List<Track>) -> Unit,
     onAddTracksToPlaylist: (String, List<Track>) -> Unit,
     onCreatePlaylistWithTracks: (String, List<Track>) -> Unit,
-    onDownloadTracks: (List<Track>) -> Unit
+    onDownloadTracks: (List<Track>) -> Unit,
+    onDislikeTracks: (List<Track>) -> Unit,
+    onTrackActions: (Track) -> Unit = {},
+    isSaved: Boolean = false,
+    onToggleSave: (() -> Unit)? = null
 ) {
+    val saveCopy = com.luc4n3x.levyra.ui.i18n.savedPlaylistCopy(LocalLevyraStrings.current.code)
+    val saveLabel = if (isSaved) saveCopy.remove else saveCopy.save
+    val saveEnabled = isSaved || preview.canBeSaved
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) {
+        Box(Modifier.fillMaxSize()) {
+        GlacierCollectionScreen(
+            title = preview.hit.title, tracks = preview.tracks, currentId = currentTrack?.id, isPlaying = isPlaying,
+            onDismiss = onClose, onPlay = onPlayTrack, onPlayAll = onPlay, onShuffle = onShuffle,
+            onTrackActions = onTrackActions, bottomInset = 96.dp,
+            artworkUrl = preview.hit.thumbnailUrl, byline = monoWithoutYoutube(preview.hit.author).ifBlank { "Levyra" }, loading = preview.loading,
+            onDownloadAll = onDownload, onLikeAll = onLikeAll,
+            failedLabel = LocalLevyraStrings.current.albumTracksUnavailable,
+            saveAction = onToggleSave?.let { GlacierSaveAction(isSaved, saveLabel, saveEnabled, it) }
+        )
+        currentTrack?.let { track ->
+            PlaylistHitNowPlayingDock(
+                preview = preview, track = track, isPlaying = isPlaying,
+                onTogglePlayback = onTogglePlayback, onOpenPlayer = onOpenPlayer, onPlayTrack = onPlayTrack,
+                isResolving = isResolving, progress = playbackProgress, animated = animationsEnabled,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+        }
+        return
+    }
     val strings = LocalLevyraStrings.current
     val density = LocalDensity.current
     val listState = rememberSaveable(preview.hit.playlistId, saver = LazyListState.Saver) { LazyListState() }
@@ -185,39 +224,45 @@ internal fun PlaylistHitOverlay(
                 listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > collapseThreshold
             }
         }
+        val heroScroll = rememberImmersiveHeroScroll(listState)
+        val glass = rememberTopBlurGlass()
 
-        ArtworkBackdropWash(
-            artworkUrl = artworkUrl,
-            tint = colors.fieldTop,
-            base = colors.base,
-            modifier = Modifier.fillMaxSize()
-        )
-        PlaylistHitList(
-            preview = preview,
-            currentTrack = currentTrack,
-            isPlaying = isPlaying,
-            favoriteIds = favoriteIds,
-            downloadedTrackIds = downloadedTrackIds,
-            downloadProgressByTrackId = downloadProgressByTrackId,
-            colors = colors,
-            wide = wide,
-            viewportWidth = maxWidth,
-            viewportHeight = maxHeight,
-            topBarHeight = topBarHeight,
-            countLabel = countLabel,
-            artworkUrl = artworkUrl,
-            state = listState,
-            onPlay = onPlay,
-            onShuffle = onShuffle,
-            onDownload = onDownload,
-            onPlayTrack = onPlayTrack,
-            onFavorite = onFavorite,
-            onDownloadTrack = onDownloadTrack,
-            onQueueTrack = onQueueTrack,
-            selection = selection
-        )
+        Box(modifier = Modifier.fillMaxSize().glassBackdropSource(glass)) {
+            ArtworkBackdropWash(
+                artworkUrl = artworkUrl,
+                tint = colors.fieldTop,
+                base = colors.base,
+                modifier = Modifier.fillMaxSize()
+            )
+            PlaylistHitList(
+                preview = preview,
+                currentTrack = currentTrack,
+                isPlaying = isPlaying,
+                favoriteIds = favoriteIds,
+                downloadedTrackIds = downloadedTrackIds,
+                downloadProgressByTrackId = downloadProgressByTrackId,
+                colors = colors,
+                wide = wide,
+                viewportWidth = this@BoxWithConstraints.maxWidth,
+                viewportHeight = this@BoxWithConstraints.maxHeight,
+                topBarHeight = topBarHeight,
+                countLabel = countLabel,
+                artworkUrl = artworkUrl,
+                state = listState,
+                heroScroll = heroScroll,
+                onPlay = onPlay,
+                onShuffle = onShuffle,
+                onDownload = onDownload,
+                onPlayTrack = onPlayTrack,
+                onFavorite = onFavorite,
+                onDownloadTrack = onDownloadTrack,
+                onQueueTrack = onQueueTrack,
+                selection = selection,
+                saveAction = onToggleSave?.let { GlacierSaveAction(isSaved, saveLabel, saveEnabled, it) }
+            )
+        }
         PlaylistHitTopBar(
-            preview, colors, collapsedState, topBarHeight, animationsEnabled,
+            preview, colors, collapsedState, topBarHeight, animationsEnabled, heroScroll, glass,
             onClose = { if (selection.isActive) selection.exit() else onClose() },
             onLikeAll = onLikeAll,
             onSelectAll = { selection.selectAll(selectableIds) }
@@ -253,6 +298,12 @@ internal fun PlaylistHitOverlay(
                         onDownloadTracks(selectedTracks)
                         selection.exit()
                     }
+                },
+                onDislike = selectedTracks.takeIf { it.isNotEmpty() }?.let {
+                    {
+                        onDislikeTracks(selectedTracks)
+                        selection.exit()
+                    }
                 }
             ),
             modifier = Modifier
@@ -267,6 +318,9 @@ internal fun PlaylistHitOverlay(
                 onTogglePlayback = onTogglePlayback,
                 onOpenPlayer = onOpenPlayer,
                 onPlayTrack = onPlayTrack,
+                isResolving = isResolving,
+                progress = playbackProgress,
+                animated = animationsEnabled,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -317,6 +371,7 @@ private fun PlaylistHitList(
     countLabel: String,
     artworkUrl: String,
     state: LazyListState,
+    heroScroll: ImmersiveHeroScroll,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onDownload: () -> Unit,
@@ -324,11 +379,13 @@ private fun PlaylistHitList(
     onFavorite: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
     onQueueTrack: (Track) -> Unit,
-    selection: TrackSelectionState
+    selection: TrackSelectionState,
+    saveAction: GlacierSaveAction?
 ) {
     val strings = LocalLevyraStrings.current
     val tracks = preview.tracks
     val gutter = immersiveMediaGutter(viewportWidth)
+    val trackReveal = rememberLazyRevealMemory(state)
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize(),
@@ -341,12 +398,14 @@ private fun PlaylistHitList(
                 title = preview.hit.title,
                 overline = strings.speedDialCopy().playlist,
                 subtitle = preview.hit.author,
-                metadata = countLabel,
+                metadata = preview.stats.ifBlank { countLabel },
                 colors = colors,
                 wide = wide,
                 viewportWidth = viewportWidth,
                 viewportHeight = viewportHeight,
                 topBarHeight = topBarHeight,
+                scroll = heroScroll,
+                artworkUrl = artworkUrl,
                 onSubtitleClick = null,
                 actions = {
                     ImmersiveMediaActionRow(
@@ -363,14 +422,28 @@ private fun PlaylistHitList(
                         shuffleEnabled = tracks.size > 1,
                         downloadEnabled = tracks.isNotEmpty(),
                         onShuffle = onShuffle,
-                        onDownload = onDownload
+                        onDownload = onDownload,
+                        secondary = {
+                            saveAction?.let { save ->
+                                ImmersiveMediaQuietAction(
+                                    icon = if (save.saved) Icons.Rounded.LibraryAddCheck else Icons.Rounded.LibraryAdd,
+                                    label = save.label,
+                                    enabled = save.enabled,
+                                    colors = colors,
+                                    onClick = save.onToggle,
+                                    active = save.saved,
+                                    toggleable = true
+                                )
+                            }
+                        }
                     )
                 },
                 artwork = {
                     SeamlessArtworkImage(
                         url = artworkUrl,
                         contentDescription = preview.hit.title,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        placeholderUrl = LocalCardTransformImage.current
                     ) {
                         Box(
                             modifier = Modifier
@@ -381,13 +454,31 @@ private fun PlaylistHitList(
                 }
             )
         }
+        val listColors = com.luc4n3x.levyra.ui.media.skinListColors(colors)
+        if (preview.description.isNotBlank()) {
+            item(key = "playlist-hit-description", contentType = "playlist-hit-description") {
+                var expanded by rememberSaveable(preview.hit.playlistId) { mutableStateOf(false) }
+                Text(
+                    text = preview.description,
+                    color = listColors.contentMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = if (wide || com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) TextAlign.Start else TextAlign.Center,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = if (expanded) strings.showLess else strings.showMore) { expanded = !expanded }
+                        .padding(horizontal = gutter, vertical = 8.dp)
+                )
+            }
+        }
         when {
             preview.loading -> item(key = "playlist-hit-loading", contentType = "playlist-hit-state") {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    LevyraLoadingIndicator(modifier = Modifier.size(28.dp), color = colors.accent)
+                    LevyraLoadingIndicator(modifier = Modifier.size(28.dp), color = listColors.accent)
                 }
             }
             tracks.isEmpty() -> item(key = "playlist-hit-empty", contentType = "playlist-hit-state") {
@@ -402,24 +493,26 @@ private fun PlaylistHitList(
             ) { _, track ->
                 val isCurrent = track.id == currentTrack?.id
                 val selectionKey = trackSelectionKey(track)
-                LibraryTrackRow(
-                    track = track,
-                    selected = selection.isSelected(selectionKey),
-                    selectionActive = selection.isActive,
-                    isCurrent = isCurrent,
-                    isPlaying = isCurrent && isPlaying,
-                    isFavorite = track.id in favoriteIds,
-                    isDownloaded = track.id in downloadedTrackIds,
-                    downloadProgress = downloadProgressByTrackId[track.id],
-                    onClick = {
-                        if (selection.isActive) selection.toggle(selectionKey) else onPlayTrack(track)
-                    },
-                    onLongClick = { selection.start(selectionKey) },
-                    onFavorite = { onFavorite(track) },
-                    onDownload = { onDownloadTrack(track) },
-                    onQueue = { onQueueTrack(track) },
-                    modifier = Modifier.padding(horizontal = gutter - LevyraCardDesign.RowHorizontalPadding)
-                )
+                LazyRevealItem(state, entrance = false, revealed = trackReveal, revealKey = "playlist-hit-track-${track.id}") {
+                    LibraryTrackRow(
+                        track = track,
+                        selected = selection.isSelected(selectionKey),
+                        selectionActive = selection.isActive,
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && isPlaying,
+                        isFavorite = track.id in favoriteIds,
+                        isDownloaded = track.id in downloadedTrackIds,
+                        downloadProgress = downloadProgressByTrackId[track.id],
+                        onClick = {
+                            if (selection.isActive) selection.toggle(selectionKey) else onPlayTrack(track)
+                        },
+                        onLongClick = { selection.start(selectionKey) },
+                        onFavorite = { onFavorite(track) },
+                        onDownload = { onDownloadTrack(track) },
+                        onQueue = { onQueueTrack(track) },
+                        modifier = Modifier.padding(horizontal = gutter - LevyraCardDesign.RowHorizontalPadding)
+                    )
+                }
             }
         }
     }
@@ -432,6 +525,8 @@ private fun PlaylistHitTopBar(
     collapsedState: State<Boolean>,
     height: Dp,
     animationsEnabled: Boolean,
+    heroScroll: ImmersiveHeroScroll,
+    glass: GlassBackdropState,
     onClose: () -> Unit,
     onLikeAll: () -> Unit,
     onSelectAll: () -> Unit
@@ -447,6 +542,9 @@ private fun PlaylistHitTopBar(
         animated = animationsEnabled,
         backLabel = strings.back,
         onBack = onClose,
+        heroScroll = heroScroll,
+        glass = glass,
+        artworkUrl = preview.hit.thumbnailUrl,
         actions = {
             Box {
                 PlayerGlassIconButton(
@@ -487,16 +585,7 @@ private fun PlaylistHitTopBar(
                         leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
-                            val id = preview.hit.playlistId.ifBlank { preview.hit.browseId.removePrefix("VL") }
-                            val text = buildString {
-                                append(preview.hit.title)
-                                if (id.isNotBlank()) append("\nhttps://music.youtube.com/playlist?list=").append(id)
-                            }
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, text)
-                            }
-                            context.startActivity(Intent.createChooser(intent, strings.share))
+                            sharePlaylistHit(context, preview.hit, strings)
                         }
                     )
                 }
@@ -513,6 +602,9 @@ private fun PlaylistHitNowPlayingDock(
     onTogglePlayback: () -> Unit,
     onOpenPlayer: () -> Unit,
     onPlayTrack: (Track) -> Unit,
+    isResolving: Boolean,
+    progress: () -> Float,
+    animated: Boolean,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalLevyraStrings.current
@@ -522,6 +614,9 @@ private fun PlaylistHitNowPlayingDock(
     LibraryNowPlayingDock(
         track = track,
         isPlaying = isPlaying,
+        isResolving = isResolving,
+        progress = progress(),
+        animated = animated,
         onToggle = onTogglePlayback,
         onOpen = onOpenPlayer,
         onNext = onNext,
@@ -529,7 +624,7 @@ private fun PlaylistHitNowPlayingDock(
         nextLabel = nextTrack?.let { "${strings.next}: ${it.title}" }.orEmpty(),
         modifier = modifier
             .navigationBarsPadding()
-            .padding(14.dp)
+            .padding(start = 18.dp, end = 18.dp, bottom = 14.dp)
     )
 }
 

@@ -1,0 +1,192 @@
+# Levyra player field notes
+
+Verified lessons from shipped work. Load when the task touches Android Auto,
+transient queues, Cast, background playback, crossfade or service-driven track
+changes.
+
+## Android Auto
+- Current phone hosts render Levyra through the Car App templates
+  (`player/car/LevyraCarAppService.kt`), not the plain media-browser UI. A browse
+  change must be checked in both `AndroidAutoLibrary` and the template screens.
+- Car App 1.9 rejects a custom `Action` without a background color inside
+  `ListTemplate.addAction`; the host shows "unexpected error" and the app dies at
+  launch. Standard actions (`Action.MEDIA_PLAYBACK`) are ignored as floating
+  buttons on Car API 9+ hosts.
+- Template rows carry bitmaps across Binder. Keep row art small (72 px, first 20
+  rows) and cache it; never put full-size covers in a template.
+- Show the service's localized `SessionError` message in the template instead of
+  a generic "content unavailable".
+- The template browser sends the whole sibling list to `setMediaItems`;
+  `onSetMediaItems` must handle radio stations and local tracks inside a list.
+- Auto has about four root tabs: new sections must also appear inside Home.
+- ExoPlayer lets `MediaItem` metadata win over ICY stream titles, so the
+  session only ever showed the station. The service's forwarding player
+  overlays `liveRadioMetadataFlow` in `getMediaMetadata()`. Next/previous on a
+  station walks the favorite stations in Auto order
+  (`AndroidAutoLibrary.adjacentRadioStation`) and is advertised only when the
+  station is a favorite and another one exists.
+- Validation: DHU on the real phone (procedure in `levyra-release-check`
+  field notes). The emulator ships a stub Android Auto and cannot test this.
+
+## Transient queues
+- `PersistentQueueEngine.beginTransientPlayback` saves the caller's durable
+  queue when live radio, alarms and similar transient sessions start;
+  `replaceTransient` and `endTransientPlayback` swap and restore it.
+  `LiveRadioController.liveRadioQueueSnapshot` holds the queue used when
+  leaving radio. Phone and Auto must use these owners, never diverging copies.
+- In a fresh service process the engine starts empty: call
+  `queueEngine.restore(...)` when `state.value.tracks` is empty before
+  `beginTransientPlayback`, or the empty snapshot overwrites the saved queue.
+- Only call `replaceTransient` while transient playback is active, and end a
+  radio session only while radio is still the current track.
+
+## Media3, Cast and background rules
+- With the Cast backend, `CastPlayer` state is a cache refreshed by its own
+  listener, registered after the service's raw-player listener. Inside
+  raw-player callbacks read the callback argument or `activePlayer`, never
+  `mediaSession.player.isPlaying`. The F-Droid flavor (no Cast) cannot
+  reproduce this; validate on an upstream build.
+- Android 16+: a foreground service started from the background (alarms, timers)
+  lacks the audio-control capability, so audio focus is denied and
+  `USAGE_MEDIA` output is muted. Alarm playback uses `USAGE_ALARM` with
+  `handleAudioFocus = false`, restored afterwards.
+- Android 17 background audio hardening (#1426): a target-37 app playing from
+  the background without a foreground service, or with one whose while-in-use
+  grant is `DENIED`, keeps a moving position but `AudioTrack` is muted
+  (`dumpsys audio` shows `mutedState:op`, logcat tag `AudioHardening`). The
+  grant is evaluated only when `startService`/`startForegroundService` runs and
+  only upgrades; a service restarted from the background stays `DENIED` until
+  the app is visible again (opening the app already renews it through the
+  existing service start, measured). The app-managed queue reports `ENDED`
+  while it resolves the next stream, so the session remaps `ENDED` to
+  `BUFFERING` during auto-advance to keep the service in the foreground.
+  Repro on an emulator: `adb shell cmd audio set-enable-hardening enable`,
+  then compare `dumpsys activity services`
+  (`getFgsAllowWiu_forCapabilities`) with `dumpsys audio`.
+- Service-driven transitions (notification, media keys, lock screen, Auto) must
+  clear per-track UI state such as motion artwork in the ViewModel queue
+  collector; test "cover stuck" reports from those paths first.
+- Crossfade handoff uses the media clock and audible-start detection; emulator
+  positions are bursty, so never judge alignment from one sample.
+- The visible activity runs its main thread at nice -20 (`ForegroundUiPriority`).
+  Media3 starts `ExoPlayer:Playback` at -16, where the whole DSP chain runs, so
+  UI bursts on app switch or split-screen resize starved it and caused short
+  stutters on slower SoCs (#1521). The primary, crossfade and Discovery preview
+  players call `raisePlaybackThreadPriority()` to match -20, the highest nice an
+  app can set; any new audible player must call it too.
+  Check with `adb shell ps -T -o tid,ni,comm -p <pid>`.
+- For stale-playback reports collect mediaId, state, playWhenReady, isPlaying,
+  suppression reason, focus and route before claiming a fix.
+- Force a crash for crash-report tests with `adb shell am crash <main pid>`, not
+  the package name (it can hit another process).
+- Notification, media-key and Android Auto skips run through `PlaybackService`,
+  not the ViewModel. Persisted queue tracks lose `streamUrl`, so an Offline track
+  must be re-resolved from `downloaded_tracks` by track id in the service too;
+  otherwise system "next" silently restores the current track (#1398).
+- `adb shell cmd media_session dispatch next` exercises the same path as the
+  notification button; check `dumpsys media_session` title before and after.
+- HQ provider streams are AAC too (`mp4a`, 320 kbps). "AAC 48 kbps" in the
+  player means an old low-quality offline file or YouTube itag 139, not a
+  JioSaavn failure; offline tracks never go through the HQ resolver.
+- Recovery after process death (`restoreCurrentPlayback`) uses the same
+  downloaded-record lookup as the service skip path, so an `Offline` queue entry
+  whose stored `streamUrl` is not local still restores from its download.
+
+## AutoMix (#1305)
+
+- A Kotlin `finally` block that calls a suspend function is copied onto every
+  exit path. In a long transition coroutine this pushed the method past ART's
+  compiler instruction limit, so it ran interpreted. Keep cleanup in a short
+  wrapper and move the body to its own function.
+- In a Media3 Transformer analyzer `BaseAudioProcessor`, the input buffer can be
+  the processor's own output buffer. `replaceOutputBuffer` then clears it and
+  `put` throws "The source buffer is this buffer". Copy the input into a
+  reusable array before calling `replaceOutputBuffer`.
+- A user seek inside the AutoMix planning window must cancel the pending
+  transition so it is planned again from the new position. AutoMix's own
+  seeks happen on the secondary player, or while
+  `isQueueTransitionInProgress` is set, so the guard ignores them.
+- `withTimeoutOrNull(0)` returns null without running its block, even when the
+  awaited deferreds are already complete. When the decision budget is zero, use
+  the results that are already complete instead of a zero timeout.
+- An AutoMix render session is read by the audio thread and changed by the
+  service. Change its status only by compare-and-set, and let `cancel()` stop
+  MIXING and DRAINED sessions too. Otherwise pausing during an overlap leaves
+  the mix running with no secondary player, and the next track starts again
+  from 0:00.
+- Apply the incoming-track gain in float inside the mix renderer, before
+  headroom and the soft clipper. Scaling the 16-bit region in the loader
+  hard-clips the incoming track when normalization asks for more than unity gain.
+- The model download resumes with an HTTP `Range` request. The GitHub release
+  asset URL redirects to a CDN that returns `206` with a matching
+  `Content-Range`, so the partial `.part` file is kept and continued.
+- Session artwork path (#1467): Media3 1.11.1 wraps the session bitmap loader as
+  `CacheBitmapLoader(SizeLimitedBitmapLoader(loader, limit, makeShared = true))`.
+  On API 31+ `makeShared` hands `asShared()` copies to the notification and to
+  `MediaSession.setMetadata`, so a "recycled source in createBitmap" crash there
+  is about a Media3-owned copy: no Levyra code holds that object.
+  Media3 sizes that copy with `Resources.getSystem()`, but the platform
+  `MediaSession` scales with the service's own resources. When the two densities
+  differ, every `setMetadata` rescales the artwork, and on one Xiaomi Android 15
+  build that is where the recycled source surfaced. The loader therefore decodes
+  with `Precision.EXACT` to the smaller of the two limits, so the platform never
+  rescales session artwork.
+- AutoMix always Smart Fade (#1492): `PureDirectSink` wraps the primary
+  `DefaultAudioSink` and did not forward `setOutputStreamOffsetUs`, whose
+  `AudioSink` default is a no-op. Media3 1.11.1 uses that offset only to build
+  `StreamMetadata.positionOffsetUs` for the audio processors, so every processor
+  saw the renderer timebase (about 10^12 us) instead of the position in the
+  window (period position plus `Period.positionInWindowUs`).
+  `AutoMixAudioProcessor` rejected every armed session because its frame
+  counter was always past `captureStartFrame`. Every rejection relaunched the
+  job, which re-planned from `position + 8 s` until only a Smart Fade fit.
+  A wrapper around a Media3 sink must forward every `AudioSink` default method
+  the player relies on. Confirm processor positions with a temporary log of
+  `positionOffsetUs` on a real playback before trusting the processor math.
+- PureDirect Native (#1507): implementing `AudioSink` with Kotlin `by`
+  delegation, or overriding only abstract methods, silently drops Java default
+  methods. `PureDirectSink` had lost `setPreferredDevice`, `setOffloadMode`,
+  `setPlayerId`, `setVirtualDeviceId` and `setAudioOutputProvider`, so route
+  picks and offload settings never reached the standard sink. Forward each
+  default explicitly and keep a test that verifies the forwarding.
+  For decoded (non-raw) sources, Media3 1.11.1 requests float decoder output
+  only when the sink reports float as directly supported; otherwise high-res
+  codec output can reach the sink as 16-bit. Raw PCM keeps its encoding. A
+  direct route that wants the source depth must accept float and rebuild the
+  integer samples (`floatToPcm24` is exact for every 24-bit value).
+  In AOSP, `AudioPolicyManager` skips direct outputs for linear PCM without the
+  direct flag when the rate is 192 kHz or below and the stream has 2 channels or
+  fewer. Public `AudioTrack` cannot set that flag. Mixer attributes, including
+  bit-perfect, are USB-only. Report the internal-output path as "mixer expected"
+  unless Android reads back an applied bit-perfect mixer.
+- Live radio song metadata (#1516): when ICY metadata names a song,
+  `getMediaMetadata()` swaps title and artist for the song, and the station only
+  survives in `albumTitle`. The Android Auto now-playing view does not show the
+  album, so the station goes into `subtitle` as "artist · station" while
+  `artist` stays clean for the artwork lookup. Some stations append
+  " on <station>" to the song title. Strip it from the display title only when
+  its tokens match the station name; for the final artwork-lookup fallback that
+  drops an unconfirmed trailing " on X", keep the original display title so real
+  titles containing " on " (such as "Life on Mars") are never shortened if
+  earlier lookups miss.
+- AutoMix handoff echo (#1560): after `play()`, a seek or a rebuffer, Media3
+  1.11.1 reports the AudioTrack playback head until the track returns an
+  advancing timestamp, which can take up to 2 s (`AudioTimestampPoller`), and
+  then converges on the timestamp position at most 10% faster or slower than
+  real time. The playback head runs ahead of what is heard by the output
+  latency (about 250 ms on Bluetooth), so a fresh player reads ahead of a warm
+  one for up to 2 s plus ten times that latency. Aligning on early samples left
+  the fresh copy behind by the whole latency, and the handover fade sounded like
+  an echo with a half-beat jump. `HandoffAligner` now waits for 2.2 s of played
+  position, decides only when three window medians agree, and starts over after
+  a pause or stall. The muted AutoMix deck starts up to 4 s before the mix
+  reaches unit rate, against a reference extended back from that point, so it
+  is aligned before the handover. Copies of the same track then switch with an
+  80 ms equal-gain fade. Speaker routes hide the bug.
+  The mix side had its own drift: at unit rate the WSOLA deck re-ran the
+  correlation search on every grain, and the stride-4 coarse pass often missed
+  the natural continuation, so after the tempo ramp the incoming deck jumped by
+  multiples of a tone period (up to about 12 ms) on every grain. At unit rate it
+  now keeps the natural continuation while it stays within the search window,
+  holding one fixed offset that `MixRenderer.incomingReferenceSeconds` adds to
+  the alignment reference.

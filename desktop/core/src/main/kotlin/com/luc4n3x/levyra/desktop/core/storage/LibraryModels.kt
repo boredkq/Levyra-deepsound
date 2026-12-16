@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.desktop.core.storage
 
+import com.luc4n3x.levyra.desktop.core.model.CollectionRef
 import com.luc4n3x.levyra.desktop.core.model.Track
 import kotlinx.serialization.Serializable
 
@@ -8,7 +9,8 @@ data class LocalPlaylist(
     val id: String,
     val name: String,
     val createdAt: Long,
-    val tracks: List<Track> = emptyList()
+    val tracks: List<Track> = emptyList(),
+    val updatedAt: Long = 0L
 ) {
     val artworkUrl: String get() = tracks.firstOrNull { it.hasArtwork }?.artworkUrl.orEmpty()
 }
@@ -16,7 +18,8 @@ data class LocalPlaylist(
 @Serializable
 data class HistoryEntry(
     val track: Track,
-    val playedAt: Long
+    val playedAt: Long,
+    val playCount: Int = 1
 )
 
 @Serializable
@@ -24,7 +27,28 @@ data class LibraryData(
     val favorites: List<Track> = emptyList(),
     val playlists: List<LocalPlaylist> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
-    val recentSearches: List<String> = emptyList()
+    val recentSearches: List<String> = emptyList(),
+    val followedArtists: List<CollectionRef> = emptyList(),
+    val pinnedArtists: List<CollectionRef> = emptyList(),
+    val excludedArtists: Map<String, String> = emptyMap(),
+    val playlistSyncs: List<PlaylistSyncLink> = emptyList()
+)
+
+@Serializable
+data class PlaylistSyncLink(
+    val playlistId: String,
+    val accountId: String,
+    val remotePlaylistId: String,
+    val localTitle: String = "",
+    val remoteTitle: String = "",
+    val videoIds: List<String> = emptyList(),
+    val autoSync: Boolean = true,
+    val synced: Boolean = false,
+    val localUpdatedAt: Long = 0L,
+    val lastSyncedAt: Long = 0L,
+    val lastError: String = "",
+    val unmatched: Int = 0,
+    val keptLocal: Int = 0
 )
 
 @Serializable

@@ -3,9 +3,11 @@ package com.luc4n3x.levyra.viewmodel
 import com.luc4n3x.levyra.data.LevyraStartupCatalog
 import com.luc4n3x.levyra.domain.ArtistExclusions
 import com.luc4n3x.levyra.domain.ExcludedArtist
+import com.luc4n3x.levyra.domain.FollowedArtist
 import com.luc4n3x.levyra.domain.HomeSection
 import com.luc4n3x.levyra.domain.LevyraPersonalOrbit
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.ui.HOME_PERSONAL_ORBIT_MAX_TRACKS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -122,6 +124,73 @@ class HomeRenderSnapshotTest {
     }
 
     @Test
+    fun excludedArtistNeverLeadsSoundtrackFromChartsFavoritesOrCurrentTrack() {
+        val blockedChart = track("aaaaaaaaaaa").copy(artist = "Marracash")
+        val blockedFavorite = track("bbbbbbbbbbb").copy(artist = "Marracash feat. Guè")
+        val blockedCurrent = track("ccccccccccc").copy(artist = "Marracash")
+        val allowed = track("ddddddddddd").copy(artist = "Elodie")
+        val excluded = ExcludedArtist("", "Marracash", 1L)
+        val state = LevyraUiState(
+            charts = listOf(blockedChart, allowed),
+            favorites = listOf(blockedFavorite),
+            currentTrack = blockedCurrent,
+            excludedArtists = listOf(excluded),
+            artistExclusions = ArtistExclusions.from(listOf(excluded))
+        )
+
+        val snapshot = buildHomeRenderSnapshot(state)
+        val candidates = snapshot.derived.spotlightCandidates.map { it.track }
+
+        assertTrue(candidates.isNotEmpty())
+        assertFalse(candidates.any { it.artist.startsWith("Marracash") })
+        assertFalse(snapshot.derived.resonanceTracks.any { it.artist.startsWith("Marracash") })
+        assertEquals("Elodie", candidates.first().artist)
+    }
+
+    @Test
+    fun resonanceKeepsAllowedTracksRankedBelowEightExcludedOnes() {
+        val blocked = (0 until 8).map { index ->
+            track("blocked${index}xxx").copy(artist = "Marracash", replayScore = 100)
+        }
+        val allowed = (0 until 3).map { index ->
+            track("allowed${index}xxx").copy(artist = "Elodie", replayScore = 1)
+        }
+        val excluded = ExcludedArtist("", "Marracash", 1L)
+        val state = LevyraUiState(
+            charts = blocked + allowed,
+            excludedArtists = listOf(excluded),
+            artistExclusions = ArtistExclusions.from(listOf(excluded))
+        )
+
+        val resonance = buildHomeRenderSnapshot(state).derived.resonanceTracks
+
+        assertEquals(allowed.map { it.id }.toSet(), resonance.map { it.id }.toSet())
+    }
+
+    @Test
+    fun removingExclusionRestoresArtistToSoundtrackCandidates() {
+        val blocked = track("aaaaaaaaaaa").copy(artist = "Marracash")
+        val excluded = ExcludedArtist("UCmarracash", "Marracash", 1L)
+        val excludedState = LevyraUiState(
+            charts = listOf(blocked),
+            followedArtists = listOf(FollowedArtist("UCmarracash", "Marracash", "https://example.com/m.jpg", 1L)),
+            excludedArtists = listOf(excluded),
+            artistExclusions = ArtistExclusions.from(listOf(excluded))
+        )
+
+        val hidden = buildHomeRenderSnapshot(excludedState)
+        val restored = buildHomeRenderSnapshot(
+            excludedState.copy(excludedArtists = emptyList(), artistExclusions = ArtistExclusions.Empty),
+            hidden
+        )
+
+        assertFalse(hidden.derived.spotlightCandidates.any { it.track.id == blocked.id })
+        assertTrue(hidden.state.followedArtists.isEmpty())
+        assertTrue(restored.derived.spotlightCandidates.any { it.track.id == blocked.id })
+        assertEquals(1, restored.state.followedArtists.size)
+    }
+
+    @Test
     fun publishesLatestStructuralHomeContentAfterScrollingSettles() {
         val initialTrack = track("aaaaaaaaaaa")
         val refreshedTrack = track("bbbbbbbbbbb")
@@ -227,8 +296,8 @@ class HomeRenderSnapshotTest {
         val quickTitles = quickPicks.map(LevyraPersonalOrbit::musicTitleKey).toSet()
 
         assertEquals(20, quickPicks.size)
-        assertEquals(18, displayedOrbit.size)
-        assertEquals(18, displayedOrbit.map(LevyraPersonalOrbit::musicTitleKey).distinct().size)
+        assertEquals(HOME_PERSONAL_ORBIT_MAX_TRACKS, displayedOrbit.size)
+        assertEquals(HOME_PERSONAL_ORBIT_MAX_TRACKS, displayedOrbit.map(LevyraPersonalOrbit::musicTitleKey).distinct().size)
         assertTrue(displayedOrbit.none { LevyraPersonalOrbit.musicTitleKey(it) in quickTitles })
         assertTrue(displayedOrbit.drop(orbit.size).any { it.artist == "Favorite Artist" })
     }

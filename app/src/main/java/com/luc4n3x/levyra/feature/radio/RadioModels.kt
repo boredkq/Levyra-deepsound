@@ -28,7 +28,8 @@ data class RadioStation(
     val votes: Int,
     val clickCount: Int,
     val lastCheckOk: Boolean,
-    val lastPlayedAt: Long = 0L
+    val lastPlayedAt: Long = 0L,
+    val addedAt: Long = 0L
 ) {
     val isCustom: Boolean get() = uuid.startsWith("custom:")
 
@@ -200,6 +201,11 @@ internal object RadioLanguagePreferences {
         preference("ko", "Korean", "KR"),
         preference("hi", "Hindi", "IN"),
         preference("bn", "Bengali", "BD", "IN"),
+        preference("ur", "Urdu", "PK", "IN"),
+        preference("ta", "Tamil", "IN", "LK", "SG", "MY"),
+        preference("te", "Telugu", "IN"),
+        preference("mr", "Marathi", "IN"),
+        preference("gu", "Gujarati", "IN"),
         preference("id", "Indonesian", "ID"),
         preference("ms", "Malay", "MY", "BN", "SG"),
         preference("vi", "Vietnamese", "VN"),
@@ -212,8 +218,14 @@ internal object RadioLanguagePreferences {
         check(values.keys == LevyraLanguageCatalog.languages.map { it.code }.toSet())
     }
 
-    fun forLevyraLanguage(code: String): RadioLanguagePreference =
-        values.getValue(LevyraLanguageCatalog.normalize(code))
+    fun forLevyraLanguage(code: String): RadioLanguagePreference {
+        val preference = values.getValue(LevyraLanguageCatalog.translationCode(code))
+        return if (LevyraLanguageCatalog.normalize(code) == LevyraLanguageCatalog.BRAZILIAN_PORTUGUESE) {
+            preference.copy(preferredCountries = listOf("BR", "PT", "AO"))
+        } else {
+            preference
+        }
+    }
 
     private fun preference(code: String, language: String, vararg countries: String) =
         RadioLanguagePreference(code, listOf(language), countries.toList())
@@ -434,3 +446,89 @@ internal fun liveRadioNowPlaying(
     normalizeRadioName(metadata.title) == normalizeRadioName(stationName) -> ""
     else -> metadata.title
 }
+
+internal data class LiveRadioSongLookupCandidate(
+    val query: Pair<String, String>,
+    val display: Pair<String, String> = query
+)
+
+internal fun liveRadioSongTitleAndArtist(nowPlaying: String, stationName: String): Pair<String, String> {
+    val parts = nowPlaying.split(liveRadioTitleSeparator, limit = 2).map(String::trim)
+    if (parts.size != 2 || parts.any(String::isEmpty)) return nowPlaying to stationName
+    return withoutLiveRadioStationSuffix(parts[1], stationName) to parts[0]
+}
+
+internal fun liveRadioSongLookupCandidates(song: Pair<String, String>): List<LiveRadioSongLookupCandidate> {
+    val withoutTrailingOn = liveRadioStationSuffix.matchEntire(song.first)
+        ?.groupValues
+        ?.get(1)
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+    return listOfNotNull(
+        LiveRadioSongLookupCandidate(query = song),
+        LiveRadioSongLookupCandidate(query = song.second to song.first),
+        withoutTrailingOn?.let { LiveRadioSongLookupCandidate(query = it to song.second, display = song) }
+    ).distinctBy(LiveRadioSongLookupCandidate::query)
+}
+
+internal suspend fun resolveLiveRadioSongArtwork(
+    song: Pair<String, String>,
+    lookup: suspend (Pair<String, String>) -> String?
+): Pair<Pair<String, String>, String>? {
+    for (candidate in liveRadioSongLookupCandidates(song)) {
+        val artwork = lookup(candidate.query)?.takeIf(String::isNotBlank) ?: continue
+        return candidate.display to artwork
+    }
+    return null
+}
+
+internal fun liveRadioSessionSubtitle(artist: String, stationName: String): String = when {
+    stationName.isBlank() || normalizeRadioName(artist) == normalizeRadioName(stationName) -> artist
+    artist.isBlank() -> stationName
+    else -> "$artist · $stationName"
+}
+
+private val liveRadioStationSuffix = Regex("""^(.+)\s+on\s+(.+)$""", RegexOption.IGNORE_CASE)
+
+private fun withoutLiveRadioStationSuffix(title: String, stationName: String): String {
+    val match = liveRadioStationSuffix.matchEntire(title) ?: return title
+    val suffixTokens = normalizeRadioName(match.groupValues[2]).split(' ').filter(String::isNotEmpty).toSet()
+    val stationTokens = normalizeRadioName(stationName).split(' ').filter(String::isNotEmpty).toSet()
+    if (suffixTokens.isEmpty() || stationTokens.isEmpty()) return title
+    val namesStation = suffixTokens == stationTokens ||
+        (suffixTokens.size >= 2 && (stationTokens.containsAll(suffixTokens) || suffixTokens.containsAll(stationTokens)))
+    return if (namesStation) match.groupValues[1].trim() else title
+}
+
+internal fun liveRadioSongLookupTrack(title: String, artist: String): Track = Track(
+    id = "live-radio-song:$artist|$title",
+    title = title,
+    artist = artist,
+    album = "",
+    durationMs = 0L,
+    streamUrl = "",
+    videoUrl = "",
+    thumbnailUrl = "",
+    largeThumbnailUrl = "",
+    source = LIVE_RADIO_SOURCE,
+    moodTags = emptySet(),
+    energy = 50,
+    vocal = 50,
+    replayScore = 0,
+    cacheScore = 0,
+    accentStart = 0,
+    accentEnd = 0
+)
+
+internal fun adjacentLiveRadioStation(
+    stations: List<RadioStation>,
+    currentTrackId: String,
+    forward: Boolean
+): RadioStation? {
+    val index = stations.indexOfFirst { it.uuid == currentTrackId.removePrefix("live-radio:") }
+    if (index < 0 || stations.size < 2) return null
+    return stations[(index + if (forward) 1 else -1).mod(stations.size)]
+}
+
+internal fun liveRadioSkipAvailable(favorites: List<RadioStation>, currentTrackId: String?): Boolean =
+    currentTrackId != null && adjacentLiveRadioStation(favorites, currentTrackId, forward = true) != null

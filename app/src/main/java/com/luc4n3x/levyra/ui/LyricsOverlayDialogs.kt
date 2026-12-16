@@ -841,7 +841,6 @@ import com.luc4n3x.levyra.ui.player.PlayerMorphSlot
 import com.luc4n3x.levyra.ui.player.PlayerSwipeResult
 import com.luc4n3x.levyra.ui.player.PlayerVerticalResult
 import com.luc4n3x.levyra.ui.player.morphCornerRadius
-import com.luc4n3x.levyra.ui.player.playerBackgroundScale
 import com.luc4n3x.levyra.ui.player.playerChromeAlpha
 import com.luc4n3x.levyra.ui.player.playerExpansionFromDrag
 import com.luc4n3x.levyra.ui.player.playerAxisDragGestures
@@ -1015,7 +1014,7 @@ internal fun LyricsVersionDialog(
                         verticalArrangement = Arrangement.spacedBy(9.dp),
                         contentPadding = PaddingValues(bottom = 8.dp)
                     ) {
-                        items(versions, key = { it.id }) { version ->
+                        items(versions, key = { it.id }, contentType = { "LyricsOverlayDialogs-versions" }) { version ->
                             val preview = version.result.lines
                                 .asSequence()
                                 .filterNot { it.isMetadata || it.isInstrumental }

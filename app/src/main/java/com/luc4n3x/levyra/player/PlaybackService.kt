@@ -1,6 +1,6 @@
 package com.luc4n3x.levyra.player
 
-import com.luc4n3x.levyra.data.hqaudio.tidal.TidalAudioProvider
+import com.luc4n3x.levyra.data.hqaudio.RetiredAudioProviders
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -16,6 +16,7 @@ import android.media.MediaRouter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Looper
 import android.os.Bundle
 import android.app.ActivityManager
 import android.os.Debug
@@ -46,6 +47,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -68,12 +71,27 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.luc4n3x.levyra.BuildConfig
 import com.luc4n3x.levyra.MainActivity
+import com.luc4n3x.levyra.automix.plan.AutoMixPreferences
+import com.luc4n3x.levyra.automix.plan.PlannerInput
+import com.luc4n3x.levyra.automix.plan.TransitionPlan
+import com.luc4n3x.levyra.automix.plan.TransitionPlanner
+import com.luc4n3x.levyra.automix.plan.TransitionStyle
+import com.luc4n3x.levyra.automix.analysis.TrackAnalysis
+import com.luc4n3x.levyra.automix.render.MixRenderer
 import com.luc4n3x.levyra.data.FavoritesStore
+import com.luc4n3x.levyra.data.ExcludedArtistsStore
 import com.luc4n3x.levyra.data.LevyraPreferences
+import com.luc4n3x.levyra.data.PlaybackContentFilterRepository
 import com.luc4n3x.levyra.data.PlaybackResolver
+import com.luc4n3x.levyra.data.RecommendationFeedbackStore
 import com.luc4n3x.levyra.data.SPOTIFY_CLIP_ID_PREFIX
 import com.luc4n3x.levyra.data.SpotifyClipCanvasRegistry
 import com.luc4n3x.levyra.data.isSpotifySampleAudioUrl
+import com.luc4n3x.levyra.data.locallibrary.PreferredLocalAudio
+import com.luc4n3x.levyra.data.locallibrary.isPreferredLocalSubstitute
+import com.luc4n3x.levyra.data.locallibrary.isRejectedPreferredLocalStream
+import com.luc4n3x.levyra.data.locallibrary.rejectPreferredLocalStream
+import com.luc4n3x.levyra.data.locallibrary.withoutPreferredLocalStream
 import com.luc4n3x.levyra.data.withSpotifySampleAudio
 import com.luc4n3x.levyra.data.collections.PersonalCollectionHttp
 import com.luc4n3x.levyra.data.collections.PersonalCollectionNetworkPolicy
@@ -84,15 +102,44 @@ import com.luc4n3x.levyra.data.classifyPlaybackFailureReason
 import com.luc4n3x.levyra.data.isTerminalPlaybackFailure
 import com.luc4n3x.levyra.data.playbackRecoveryPlanFor
 import com.luc4n3x.levyra.data.YoutubeMusicRepository
+import com.luc4n3x.levyra.diagnostics.CrashReporting
+import com.luc4n3x.levyra.domain.ArtistExclusions
 import com.luc4n3x.levyra.domain.LevyraAudioSettings
 import com.luc4n3x.levyra.domain.LevyraAutomationSettings
 import com.luc4n3x.levyra.domain.PlaybackBufferMode
 import com.luc4n3x.levyra.domain.ReplayGainMetadata
+import com.luc4n3x.levyra.domain.SmartAudioResolver
+import com.luc4n3x.levyra.domain.SmartResumeCause
+import com.luc4n3x.levyra.domain.SmartResumeMedia
+import com.luc4n3x.levyra.domain.SmartResumeTracker
 import com.luc4n3x.levyra.domain.ReplayGainMode
 import com.luc4n3x.levyra.domain.selectReplayGain
 import com.luc4n3x.levyra.domain.LyricLine
+import com.luc4n3x.levyra.domain.GentleWakeCurve
+import com.luc4n3x.levyra.domain.GentleWakeRuntimeState
+import com.luc4n3x.levyra.domain.GentleWakeSettings
+import com.luc4n3x.levyra.domain.MorningResumeSnapshot
+import com.luc4n3x.levyra.domain.MotionControlSettings
+import com.luc4n3x.levyra.domain.PlaybackPriorityCoordinator
+import com.luc4n3x.levyra.domain.PlaybackSleepTimerMode
+import com.luc4n3x.levyra.domain.SleepWithMusicSettings
 import com.luc4n3x.levyra.domain.Track
+import com.luc4n3x.levyra.player.automix.AutoMixAnalysisRepository
+import com.luc4n3x.levyra.player.automix.AutoMixAudioProcessor
+import com.luc4n3x.levyra.player.automix.AutoMixDeckInfo
+import com.luc4n3x.levyra.player.automix.AutoMixFallbackReason
+import com.luc4n3x.levyra.player.automix.AutoMixLiveState
+import com.luc4n3x.levyra.player.automix.AutoMixMonitor
+import com.luc4n3x.levyra.player.automix.AutoMixNeural
+import com.luc4n3x.levyra.player.automix.AutoMixPcmDecoder
+import com.luc4n3x.levyra.player.automix.AutoMixPhase
+import com.luc4n3x.levyra.player.automix.AutoMixRegionLoader
+import com.luc4n3x.levyra.player.automix.AutoMixRenderSession
+import com.luc4n3x.levyra.player.automix.AutoMixRenderStatus
+import java.time.LocalDate
+import java.time.ZonedDateTime
 import com.luc4n3x.levyra.feature.radio.LIVE_RADIO_SOURCE
+import com.luc4n3x.levyra.feature.radio.LiveRadioArtworkResolver
 import com.luc4n3x.levyra.feature.radio.LiveRadioPlaylistDataSource
 import com.luc4n3x.levyra.feature.radio.LiveRadioStreamMetadata
 import com.luc4n3x.levyra.feature.systemintegration.OPLUS_LYRIC_INFO_KEY
@@ -105,26 +152,46 @@ import com.luc4n3x.levyra.feature.systemintegration.levyraIslandAdapters
 import com.luc4n3x.levyra.feature.systemintegration.levyraIslandPlayerState
 import com.luc4n3x.levyra.feature.radio.RadioUrlPolicy
 import com.luc4n3x.levyra.feature.radio.isLiveRadio
+import com.luc4n3x.levyra.feature.radio.liveRadioNowPlaying
+import com.luc4n3x.levyra.feature.radio.liveRadioSongLookupTrack
+import com.luc4n3x.levyra.feature.radio.liveRadioSessionSubtitle
+import com.luc4n3x.levyra.feature.radio.liveRadioSongTitleAndArtist
 import com.luc4n3x.levyra.feature.radio.liveRadioStreamMetadata
 import com.luc4n3x.levyra.feature.radio.nextLiveRadioStreamMetadata
+import com.luc4n3x.levyra.feature.radio.resolveLiveRadioSongArtwork
 import com.luc4n3x.levyra.feature.cast.RemotePlaybackBackendProvider
 import com.luc4n3x.levyra.feature.cast.RemotePlaybackState
 import com.luc4n3x.levyra.feature.cast.CastHandoffConverter
 import com.luc4n3x.levyra.feature.cast.LocalPlaybackSnapshot
 import com.luc4n3x.levyra.feature.audio.LevyraAudioOutputRepository
+import com.luc4n3x.levyra.feature.audio.LevyraAudioOutputRoute
+import com.luc4n3x.levyra.feature.audio.smartAudioDeviceKey
 import com.luc4n3x.levyra.feature.audio.LevyraAudioRouteSelectionState
 import com.luc4n3x.levyra.feature.audio.findLevyraAudioOutputDevice
 import com.luc4n3x.levyra.feature.audio.queryLevyraAudioOutputState
 import com.luc4n3x.levyra.player.queue.PersistentQueueEngine
 import com.luc4n3x.levyra.player.queue.PlaybackQueueSnapshot
 import com.luc4n3x.levyra.player.queue.playbackQueueIdentity
+import com.luc4n3x.levyra.player.queue.withRestoredSkipSelection
+import com.luc4n3x.levyra.player.queue.manualSkipWrappedToOrigin
+import com.luc4n3x.levyra.data.hqaudio.HighQualityProviderHttpClient
+import com.luc4n3x.levyra.data.hqaudio.lossless.jumo.JumoStreamSpec
+import com.luc4n3x.levyra.player.jumo.JumoDataSource
 import com.luc4n3x.levyra.player.sabr.SabrDataSource
 import com.luc4n3x.levyra.player.sabr.SabrStreamSpec
 import com.luc4n3x.levyra.runtime.RuntimeHooks
 import com.luc4n3x.levyra.runtime.RuntimeSignal
 import com.luc4n3x.levyra.player.enhanced.EnhancedAudioMetrics
+import com.luc4n3x.levyra.player.puredirect.PureDirectController
+import com.luc4n3x.levyra.player.puredirect.PureDirectPcmRoute
+import com.luc4n3x.levyra.player.puredirect.PureDirectSink
+import com.luc4n3x.levyra.player.puredirect.PureDirectState
+import com.luc4n3x.levyra.player.puredirect.PureDirectUsbException
 import com.luc4n3x.levyra.player.enhanced.EnhancedAudioProcessor
 import com.luc4n3x.levyra.player.enhanced.EnhancedAudioSourceFormatListener
+import com.luc4n3x.levyra.player.visualizer.SpectrumClockPublisher
+import com.luc4n3x.levyra.ui.i18n.LevyraLiveRadioCatalog
+import com.luc4n3x.levyra.ui.i18n.legalTermsRequired
 import com.luc4n3x.levyra.widget.LevyraWidgetBridge
 import com.luc4n3x.levyra.widget.LevyraWidgetCenter
 import com.luc4n3x.levyra.widget.studio.WidgetStudioPlaybackSync
@@ -136,6 +203,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -168,6 +236,8 @@ class PlaybackService : MediaLibraryService() {
     private var servicePrefetchRequestToken = 0L
     @Volatile private var preparedQueueNext: PreparedQueueNext? = null
     private var serviceRecoveryJob: Job? = null
+    private var serviceRecoveryRequest: PlaybackRecoveryRequest? = null
+    private val playbackRecoveryGuard = PlaybackRecoveryGuard()
     private var stickyRestoreJob: Job? = null
     private var playbackWatchdogJob: Job? = null
     private var queueTransitionJob: Job? = null
@@ -178,20 +248,37 @@ class PlaybackService : MediaLibraryService() {
     private var lastMemoryRecycleElapsedMs = 0L
     private var transitionPlayer: ExoPlayer? = null
     private var transitionNormalization: NormalizationAudioProcessor? = null
+    private var transitionHeadphoneProcessor: HeadphoneAudioProcessor? = null
+    private var abandonedTransitionKey: String? = null
     private var currentAudioSettings = LevyraAudioSettings()
+    private var requestedAudioSettings = LevyraAudioSettings()
+    private var appliedSmartAudioDeviceKey: String? = null
+    private var smartAudioRouteJob: Job? = null
     private var activeCustomBufferProfile: PlaybackBufferProfile? = null
 
     @Volatile
     private var aaudioOutputRequested = false
     private var primaryAudioSink: AudioSink? = null
+    private var pureDirectSink: PureDirectSink? = null
+    private var pureDirect: PureDirectController? = null
     private var currentAudioNormalization = false
     private val enhancedAudioProcessor = EnhancedAudioProcessor()
     private val normalizationProcessor = NormalizationAudioProcessor()
+    private val autoMixProcessor = AutoMixAudioProcessor()
+    private var autoMixRepository: AutoMixAnalysisRepository? = null
+    private var autoMixRegionLoader: AutoMixRegionLoader? = null
+    private val trackLoudnessMemory by lazy { TrackLoudnessMemory(this) }
     private val equalizerProcessor = LevyraEqualizerAudioProcessor()
     private val parametricEqualizerProcessor = LevyraParametricEqualizerAudioProcessor()
     private val spatialAudioProcessor = StereoSpatialAudioProcessor()
+    private val headphoneAudioProcessor = HeadphoneAudioProcessor()
+    private val nightListeningProcessor = NightListeningAudioProcessor()
+    private val sleepTimbreProcessor = SleepTimbreAudioProcessor()
+    private val adaptiveGainProcessor = AdaptiveGainAudioProcessor(meterOutput = true)
     private val limiterProcessor = TruePeakLimiterAudioProcessor()
+    private val smartResumeTracker = SmartResumeTracker(SystemClock::elapsedRealtime)
     private val visualizerProcessor = VisualizerAudioProcessor()
+    private var spectrumClockPublisher: SpectrumClockPublisher? = null
     private val pcm16OutputProcessor = Pcm16OutputAudioProcessor()
     private val audioOffloadController = AudioOffloadController()
     private lateinit var playbackWakeLock: PowerManager.WakeLock
@@ -270,6 +357,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        private const val GENTLE_WAKE_RAMP_START_GRACE_MS = 10_000L
         private const val RUNNING_LOW_LEVEL = 10
         private const val RUNNING_CRITICAL_LEVEL = 15
         const val EXTRA_VIDEO_URL = "levyra.videoUrl"
@@ -278,6 +366,7 @@ class PlaybackService : MediaLibraryService() {
         const val EXTRA_VIDEO_MODE = "levyra.videoMode"
         const val EXTRA_LIVE_RADIO = "levyra.liveRadio"
         const val EXTRA_PERSONAL_COLLECTION = "levyra.personalCollection"
+        const val EXTRA_STREAM_ONLY = "levyra.streamOnly"
         const val EXTRA_YOUTUBE_LOUDNESS_DB = "levyra.youtubeLoudnessDb"
         const val EXTRA_YOUTUBE_PERCEPTUAL_LOUDNESS_DB = "levyra.youtubePerceptualLoudnessDb"
         const val EXTRA_REPLAY_GAIN_TRACK_DB = "levyra.replayGain.trackDb"
@@ -299,18 +388,31 @@ class PlaybackService : MediaLibraryService() {
         private const val LIVE_RADIO_STALE_PAUSE_MS = 20_000L
         private const val WATCHDOG_STALL_TIMEOUT_MS = 15_000L
         private const val MAX_TRANSITION_LOOKAHEAD_MS = 20_000L
+        private const val AUTOMIX_LOOKAHEAD_MS = 75_000L
+        private const val AUTOMIX_DECISION_MS = 28_000L
+        private val AUTOMIX_RUNNING_PHASES = setOf(AutoMixPhase.ANALYZING, AutoMixPhase.READY, AutoMixPhase.MIXING, AutoMixPhase.HANDOVER)
+        private const val AUTOMIX_PREPARE_SECONDS = 8.0
+        private const val AUTOMIX_REGION_SECONDS = 45.0
+        private const val AUTOMIX_LOW_RAM_REGION_SECONDS = 30.0
+        private const val AUTOMIX_REGION_MARGIN_SECONDS = 10.0
+        private const val AUTOMIX_ALIGN_GRACE_SECONDS = 6.5
+        private const val AUTOMIX_SECONDARY_LEAD_SECONDS = 4.0
+        private const val AUTOMIX_POLL_MS = 100L
+        private const val AUTOMIX_MIN_TRACK_MS = 60_000L
+        private const val AUTOMIX_FALLBACK_CROSSFADE_SECONDS = 6
         private const val TRANSITION_PREPARE_TIMEOUT_MS = 8_000L
         private const val PREPARED_QUEUE_WAIT_MS = 2_000L
+        private const val MANUAL_SKIP_RESOLVE_ATTEMPTS = 3
         private const val PREPARED_QUEUE_MAX_AGE_MS = 15L * 60L * 1_000L
+        private const val SYSTEM_RADIO_START_FETCH = 30
+        private const val SYSTEM_RADIO_START_TRACKS = 20
         private const val PREPARED_QUEUE_PRIME_BYTES = 384L * 1024L
         private const val PRIMARY_HANDOFF_WARN_MS = 5_000L
-        private const val PRIMARY_HANDOFF_SYNC_TIMEOUT_MS = 2_500L
         private const val RECOVERY_CONNECTIVITY_WAIT_MS = 15_000L
         private const val RECOVERY_CONNECTIVITY_POLL_MS = 5_000L
-        private const val PRIMARY_HANDOFF_FADE_MS = 240L
-        private const val PRIMARY_HANDOFF_SYNC_TOLERANCE_MS = 250L
-        private const val PRIMARY_HANDOFF_SYNC_LEAD_MS = 120L
-        private const val TRANSITION_STEP_MS = 50L
+        private const val PRIMARY_HANDOFF_FADE_MS = 80L
+        private const val CROSSFADE_TICK_MS = 25L
+        private const val INCOMING_AUDIBLE_TIMEOUT_MS = 1_500L
         private const val SEEK_TOLERANCE_MS = 1_500L
         private const val AUDIO_ROUTE_SELECTION_VERIFY_MS = 1_200L
         private const val AUDIO_ROUTE_FAILURE_FEEDBACK_MS = 4_000L
@@ -326,11 +428,33 @@ class PlaybackService : MediaLibraryService() {
         private val _sleepTimerStateFlow = MutableStateFlow<PlaybackSleepTimerState>(PlaybackSleepTimerState.Disabled)
         val sleepTimerStateFlow: StateFlow<PlaybackSleepTimerState> = _sleepTimerStateFlow.asStateFlow()
 
+        private val _gentleWakeRuntimeStateFlow = MutableStateFlow(GentleWakeRuntimeState())
+        val gentleWakeRuntimeStateFlow: StateFlow<GentleWakeRuntimeState> = _gentleWakeRuntimeStateFlow.asStateFlow()
+
+        const val ACTION_START_GENTLE_WAKE_SERVICE = "com.luc4n3x.levyra.action.START_GENTLE_WAKE_SERVICE"
+
         private val _liveRadioMetadataFlow = MutableStateFlow(LiveRadioStreamMetadata())
         internal val liveRadioMetadataFlow: StateFlow<LiveRadioStreamMetadata> = _liveRadioMetadataFlow.asStateFlow()
 
+        private val _liveRadioSongArtworkFlow = MutableStateFlow<Pair<String, String>?>(null)
+        internal val liveRadioSongArtworkFlow: StateFlow<Pair<String, String>?> = _liveRadioSongArtworkFlow.asStateFlow()
+        private val liveRadioSongArtworkEnabled = MutableStateFlow(true)
+
+        internal fun setLiveRadioSongArtworkEnabled(enabled: Boolean) {
+            liveRadioSongArtworkEnabled.value = enabled
+        }
+
         private val _enhancedAudioMetricsFlow = MutableStateFlow(EnhancedAudioMetrics())
         val enhancedAudioMetricsFlow: StateFlow<EnhancedAudioMetrics> = _enhancedAudioMetricsFlow.asStateFlow()
+
+        internal val nightListeningTelemetry: NightListeningTelemetry
+            get() = activeService?.nightListeningProcessor?.let { processor ->
+                NightListeningTelemetry(
+                    processing = processor.processing,
+                    gainReductionDb = processor.currentGainReductionDb,
+                    inputLevelDb = processor.currentInputLevelDb
+                )
+            } ?: NightListeningTelemetry()
 
         internal val audioOffloadState: AudioOffloadState
             get() = activeService?.audioOffloadController?.state ?: AudioOffloadState()
@@ -363,6 +487,86 @@ class PlaybackService : MediaLibraryService() {
             val service = activeService ?: return false
             service.sleepTimer.cancel()
             return true
+        }
+
+        fun startSleepWithMusicTimer(minutes: Int, timbreSoftening: Boolean): Boolean {
+            val service = activeService ?: return false
+            if (!PlaybackPriorityCoordinator.canStartSleepFade(_gentleWakeRuntimeStateFlow.value.active)) {
+                return false
+            }
+            if (minutes <= 0) {
+                service.sleepTimer.cancel()
+                return true
+            }
+            val totalMs = minutes * 60_000L
+            service.sleepTimer.startSleepWithMusic(totalMs, timbreSoftening)
+            return true
+        }
+
+        fun isGentleWakeRinging(): Boolean =
+            _gentleWakeRuntimeStateFlow.value.active && !_gentleWakeRuntimeStateFlow.value.previewActive
+
+        fun triggerGentleWakeAlarm(context: Context, settings: GentleWakeSettings) {
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, PlaybackService::class.java).apply {
+                action = ACTION_START_GENTLE_WAKE_SERVICE
+            }
+            runCatching {
+                androidx.core.content.ContextCompat.startForegroundService(appContext, intent)
+            }.onFailure { error ->
+                Timber.w(error, "GentleWake foreground service start failed")
+                val service = activeService
+                if (service != null) {
+                    service.startGentleWakeInternal(settings, isPreview = false)
+                } else {
+                    runCatching { appContext.startService(intent) }
+                        .onFailure { Timber.w(it, "GentleWake service start failed") }
+                }
+            }
+        }
+
+        fun startGentleWakePreview(settings: GentleWakeSettings): Boolean {
+            val service = activeService ?: return false
+            service.startGentleWakeInternal(settings, isPreview = true)
+            return true
+        }
+
+        fun stopGentleWakePreview(): Boolean {
+            val service = activeService ?: return false
+            if (_gentleWakeRuntimeStateFlow.value.previewActive) {
+                service.stopGentleWakeInternal(markDismissedForToday = false)
+            }
+            return true
+        }
+
+        fun snoozeGentleWakeAlarm(context: Context, customDelayMs: Long? = null) {
+            val appContext = context.applicationContext
+            val service = activeService
+            if (service != null) {
+                service.snoozeGentleWakeInternal(customDelayMs)
+            } else {
+                val settings = LevyraPreferences(appContext).gentleWakeSettings()
+                val snoozeUntil = GentleWakeScheduler.scheduleSnooze(appContext, settings, customDelayMs)
+                GentleWakeScheduler.cancelGentleWakeNotification(appContext)
+                _gentleWakeRuntimeStateFlow.value = GentleWakeRuntimeState(snoozedUntilEpochMs = snoozeUntil)
+            }
+        }
+
+        fun stopGentleWakeAlarmForToday(context: Context) {
+            val appContext = context.applicationContext
+            val service = activeService
+            if (service != null) {
+                service.stopGentleWakeInternal(markDismissedForToday = true)
+            } else {
+                val prefs = LevyraPreferences(appContext)
+                val updated = prefs.gentleWakeSettings().copy(dismissedDateIso = LocalDate.now().toString())
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    prefs.setGentleWakeSettings(updated)
+                    GentleWakeScheduler.clearSnooze(appContext, updated)
+                }
+                GentleWakeScheduler.cancelGentleWakeNotification(appContext)
+                _gentleWakeRuntimeStateFlow.value = GentleWakeRuntimeState()
+            }
         }
 
         fun publishLiveRadioArtwork(trackId: String, artworkUri: String): Boolean {
@@ -433,6 +637,16 @@ class PlaybackService : MediaLibraryService() {
             return true
         }
 
+        private val mutablePureDirectState = MutableStateFlow(PureDirectState())
+        internal val pureDirectState = mutablePureDirectState.asStateFlow()
+
+        internal fun refreshPureDirect() = activeService?.pureDirect?.refresh()
+        internal fun enablePureDirect(id: String) = activeService?.pureDirect?.enable(id)
+        internal fun disablePureDirect() = activeService?.pureDirect?.disable()
+        internal fun testPureDirectRates(id: String) = activeService?.pureDirect?.testRates(id)
+        internal fun playPureDirectSignal(id: String) = activeService?.pureDirect?.playSignal(id)
+        internal fun pureDirectVolume(value: Int? = null) = activeService?.pureDirect?.readVolume(value)
+
         fun requestAudioOutput(routeKey: String?): Boolean {
             val service = activeService ?: return false
             service.audioRouteSelectionJob?.cancel()
@@ -461,6 +675,9 @@ class PlaybackService : MediaLibraryService() {
         var isQueueTransitionInProgress: Boolean = false
             private set
 
+        @Volatile
+        var isSectionLoopActive: Boolean = false
+
         fun applyPremiumAudioSettings(
             settings: LevyraAudioSettings,
             audioNormalization: Boolean
@@ -482,6 +699,8 @@ class PlaybackService : MediaLibraryService() {
         PlaybackSleepTimer(
             scope = serviceScope,
             onFadeVolume = ::applySleepFadeVolume,
+            onTimbreSoftness = ::applySleepTimbreSoftness,
+            onExpiredWithMode = ::pausePlaybackForSleepTimer,
             onExpired = ::pausePlaybackForSleepTimer
         )
     }
@@ -492,9 +711,33 @@ class PlaybackService : MediaLibraryService() {
     private var automationSettings = LevyraAutomationSettings()
     private val playbackFailureGuard = ConsecutivePlaybackFailureGuard()
     private var sleepFadeBaselineVolume: Float? = null
+    private val motionGestureController by lazy {
+        MotionGestureController(
+            context = this,
+            onFlipToPause = ::handleMotionFlipToPause,
+            onShakeToSkip = ::handleMotionShakeToSkip
+        )
+    }
+    private var motionControlSettingsJob: Job? = null
+    private var sleepWithMusicSettingsJob: Job? = null
+    private var gentleWakeCrescendoJob: Job? = null
+    private var gentleWakePreservedQueue: PlaybackQueueSnapshot? = null
+    private var gentleWakePreservedRepeatMode: Int = Player.REPEAT_MODE_OFF
+    private var gentleWakePlayingTone = false
+    private var gentleWakeRestoreAudioAttributes: AudioAttributes? = null
+
+    @Volatile
+    private var sleepWithMusicSettings = SleepWithMusicSettings()
     private var pausedByRouteLossAtMs: Long? = null
     private var liveRadioPausedAtMs = C.TIME_UNSET
     private var liveRadioReconnectJob: Job? = null
+    private var liveRadioSkipTrackIds: Set<String> = emptySet()
+    private var liveRadioSessionMediaId = ""
+    private var liveRadioSessionSong: Pair<String, String>? = null
+    private var liveRadioSessionArtwork: String? = null
+    private var liveRadioSongArtworkKey: Triple<String, Pair<String, String>?, Boolean>? = null
+    private var liveRadioSongArtworkJob: Job? = null
+    private val liveRadioSongArtworkRepository by lazy { com.luc4n3x.levyra.data.OfficialArtworkRepository(applicationContext) }
     private var lastTransitionMediaId: String? = null
     private val romMediaCapabilities by lazy { detectLevyraRomMediaCapabilities() }
     private var romMediaId = ""
@@ -502,6 +745,9 @@ class PlaybackService : MediaLibraryService() {
     private var deviceIntegration: LevyraDeviceIntegrationCenter? = null
     private var pendingDeviceLyrics: (() -> Unit)? = null
     private var deviceIntegrationResolved = false
+    @Volatile private var autoAdvanceEndedSuppressed = false
+    private var autoAdvanceSuppressionGeneration = 0L
+    private var republishSessionPlaybackState: (() -> Unit)? = null
 
     @Volatile
     private var routedOutputIsBluetooth = false
@@ -521,8 +767,21 @@ class PlaybackService : MediaLibraryService() {
         settings: LevyraAudioSettings,
         audioNormalization: Boolean
     ) {
-        val normalized = settings.normalized()
+        requestedAudioSettings = settings.normalized()
+        val normalized = SmartAudioResolver.resolve(requestedAudioSettings, currentSmartAudioDeviceKey())
         val parametricEnabled = normalized.parametricEqualizerEnabled && normalized.activeParametricProfile != null
+        nightListeningProcessor.setConfiguration(
+            normalized.nightListeningEnabled,
+            normalized.nightListeningPreset,
+            normalized.nightListeningTrimDb
+        )
+        AdaptiveListeningBus.configure(
+            AdaptiveListeningConfig(
+                enabled = requestedAudioSettings.adaptiveListeningEnabled,
+                sensitivity = requestedAudioSettings.adaptiveListeningSensitivity,
+                maxBoostDb = requestedAudioSettings.adaptiveListeningMaxBoostDb
+            )
+        )
         enhancedAudioProcessor.userEnabled = normalized.enhancedAudioEnabled
         normalizationProcessor.enabled = audioNormalization || normalized.replayGainActive
         equalizerProcessor.enabled = normalized.equalizerEnabled && !parametricEnabled
@@ -530,14 +789,18 @@ class PlaybackService : MediaLibraryService() {
         equalizerProcessor.bassBoost = normalized.bassBoost
         equalizerProcessor.preampDb = normalized.preampDb
         parametricEqualizerProcessor.setConfiguration(parametricEnabled, normalized.activeParametricProfile)
-        spatialAudioProcessor.strength = if (normalized.equalizerEnabled || parametricEnabled) normalized.virtualizer else 0
+        spatialAudioProcessor.strength = if (!normalized.headphoneSpatializationEnabled && (normalized.equalizerEnabled || parametricEnabled)) normalized.virtualizer else 0
+        headphoneAudioProcessor.enabled = normalized.headphoneSpatializationEnabled
+        transitionHeadphoneProcessor?.enabled = normalized.headphoneSpatializationEnabled
         limiterProcessor.enabled = truePeakLimiterRequired(normalized, parametricEnabled, audioNormalization)
         updateQueueTransitionSettings(normalized, audioNormalization)
-        activePlayer?.currentMediaItem?.mediaMetadata?.extras?.let { extras ->
+        activePlayer?.currentMediaItem?.let { mediaItem ->
+            val extras = mediaItem.mediaMetadata.extras ?: return@let
             val queueSnapshot = queueEngine.state.value
             configureNormalizationProcessor(
                 processor = normalizationProcessor,
                 settings = currentAudioSettings,
+                loudnessKey = loudnessMemoryKey(mediaItem),
                 youtubeLoudnessDb = extras.floatOrNull(EXTRA_YOUTUBE_LOUDNESS_DB),
                 youtubePerceptualLoudnessDb = extras.floatOrNull(EXTRA_YOUTUBE_PERCEPTUAL_LOUDNESS_DB),
                 replayGain = ReplayGainMetadata(
@@ -554,11 +817,48 @@ class PlaybackService : MediaLibraryService() {
             )
         }
         updateAaudioOutputRequest(normalized.aaudioOutputEnabled)
+        applySpectrumVisualizer(normalized.spectrumVisualizerStyle.enabled)
         refreshAudioOffloadPolicy()
+    }
+
+    private fun applySpectrumVisualizer(enabled: Boolean) {
+        val publisher = spectrumClockPublisher ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            publisher.setEnabled(enabled)
+        } else {
+            serviceScope.launch { publisher.setEnabled(enabled) }
+        }
+    }
+
+    private fun currentSmartAudioDeviceKey(): String? {
+        if (!::audioManager.isInitialized || !::mediaRouter.isInitialized) return null
+        return queryLevyraAudioOutputState(
+            audioManager,
+            mediaRouter,
+            directAudioRouteSelectionAvailable(),
+            preferredAudioRouteKey,
+            audioRouteSelectionState
+        ).active?.let(::smartAudioDeviceKey)
+    }
+
+    private fun reapplySmartAudioProfileIfRouteChanged(route: LevyraAudioOutputRoute?) {
+        val key = route?.let(::smartAudioDeviceKey)
+        if (key == appliedSmartAudioDeviceKey) return
+        smartAudioRouteJob?.cancel()
+        smartAudioRouteJob = serviceScope.launch {
+            delay(SMART_AUDIO_ROUTE_SETTLE_MS)
+            appliedSmartAudioDeviceKey = key
+            if (requestedAudioSettings.smartAudioProfilesEnabled) {
+                synchronized(premiumAudioSettingsLock) {
+                    applyPremiumAudioSettingsInternal(requestedAudioSettings, currentAudioNormalization)
+                }
+            }
+        }
     }
 
     private fun refreshAudioOffloadPolicy() {
         val player = activePlayer ?: return
+        if (pureDirect?.requested == true) return
         val parameters = player.playbackParameters
         audioOffloadController.update(
             player,
@@ -570,7 +870,9 @@ class PlaybackService : MediaLibraryService() {
                 speed = parameters.speed,
                 pitch = parameters.pitch,
                 skipSilenceEnabled = player.skipSilenceEnabled,
-                aaudioOutputSupported = NativeAudioIntegration.isAaudioOutputSupported()
+                aaudioOutputSupported = NativeAudioIntegration.isAaudioOutputSupported(),
+                sleepTimbreSofteningActive = sleepTimbreProcessor.currentTargetSoftness() > 0.001f,
+                trackQueue = !isLiveRadioMediaItem(player.currentMediaItem)
             )
         )
     }
@@ -578,6 +880,7 @@ class PlaybackService : MediaLibraryService() {
     private fun configureNormalizationProcessor(
         processor: NormalizationAudioProcessor,
         settings: LevyraAudioSettings,
+        loudnessKey: String?,
         youtubeLoudnessDb: Float?,
         youtubePerceptualLoudnessDb: Float?,
         replayGain: ReplayGainMetadata,
@@ -593,8 +896,18 @@ class PlaybackService : MediaLibraryService() {
                 preventClipping = settings.replayGainPreventClipping
             )
         } else {
-            processor.setYoutubeLoudness(youtubeLoudnessDb, youtubePerceptualLoudnessDb)
+            processor.setYoutubeLoudness(
+                loudnessDb = youtubeLoudnessDb,
+                perceptualLoudnessDb = youtubePerceptualLoudnessDb,
+                learnedLoudnessLufs = loudnessKey?.let(trackLoudnessMemory::loudnessLufs),
+                measurementKey = loudnessKey
+            )
         }
+    }
+
+    private fun loudnessMemoryKey(mediaItem: MediaItem?): String? {
+        if (mediaItem == null || isLiveRadioMediaItem(mediaItem)) return null
+        return TrackLoudnessMemory.key(mediaItem.mediaId, mediaItem.mediaMetadata.extras?.getString("levyra.source"))
     }
 
     private fun replayGainAlbumContext(
@@ -624,31 +937,6 @@ class PlaybackService : MediaLibraryService() {
         return neighborIndices.any { replayGainAlbumIdentity(snapshot.tracks[it]) == identity }
     }
 
-    private fun queueTransitionTargetIndex(snapshot: PlaybackQueueSnapshot): Int? {
-        val currentIndex = snapshot.currentIndex
-        if (currentIndex !in snapshot.tracks.indices) return null
-        return if (snapshot.shuffleEnabled) {
-            val order = snapshot.shuffleOrder
-                .filter { it in snapshot.tracks.indices }
-                .distinct()
-                .takeIf { it.size == snapshot.tracks.size }
-                ?: return null
-            val cursor = order.indexOf(currentIndex)
-            when {
-                cursor < 0 -> null
-                cursor + 1 < order.size -> order[cursor + 1]
-                snapshot.repeatMode == com.luc4n3x.levyra.domain.RepeatMode.All -> order.firstOrNull()
-                else -> null
-            }
-        } else {
-            when {
-                currentIndex < snapshot.tracks.lastIndex -> currentIndex + 1
-                snapshot.repeatMode == com.luc4n3x.levyra.domain.RepeatMode.All -> 0
-                else -> null
-            }
-        }
-    }
-
     private fun replayGainAlbumIdentity(track: Track): String {
         val browseId = track.albumBrowseId.trim()
         if (browseId.isNotEmpty()) return "id:$browseId"
@@ -667,6 +955,33 @@ class PlaybackService : MediaLibraryService() {
 
     private fun DefaultAudioSink.Builder.withLevyraAudioOutput(context: Context): DefaultAudioSink.Builder = apply {
         NativeAudioIntegration.audioOutputProvider(context) { aaudioOutputRequested }?.let(::setAudioOutputProvider)
+    }
+
+    private fun switchPureDirectOutput(connection: PureDirectPcmRoute?, resume: Boolean): Boolean {
+        val player = activePlayer ?: return false
+        val sink = pureDirectSink ?: return false
+        val remote = mediaSession?.player?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
+        if (connection != null && (remote || remotePlaybackStateFlow.value.connected ||
+                player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) == true ||
+                _gentleWakeRuntimeStateFlow.value.active)
+        ) return false
+        val shouldPrepare = player.currentMediaItem != null
+        player.pause()
+        cancelPendingPlaybackRecovery()
+        cancelQueueTransition()
+        player.stop()
+        player.createMessage { _, _ -> sink.select(connection) }.send()
+        if (connection != null) {
+            player.skipSilenceEnabled = false
+            player.playbackParameters = PlaybackParameters.DEFAULT
+        } else {
+            player.skipSilenceEnabled = LevyraPreferences(this).skipSilence()
+            player.playbackParameters = PlaybackParameters(currentAudioSettings.playbackSpeed, currentAudioSettings.pitch)
+            refreshAudioOffloadPolicy()
+        }
+        if (shouldPrepare) player.prepare()
+        player.playWhenReady = resume
+        return true
     }
 
     private fun updateAaudioOutputRequest(requested: Boolean) {
@@ -695,6 +1010,46 @@ class PlaybackService : MediaLibraryService() {
         romMediaGeneration = (romMediaGeneration + 1L).coerceAtLeast(1L)
     }
 
+    private fun refreshLiveRadioStationLogo(trackId: String) {
+        serviceScope.launch {
+            val artwork = try {
+                val station = autoLibrary.favoriteRadioStation(trackId) ?: return@launch
+                LiveRadioArtworkResolver.playerArtwork(this@PlaybackService, station)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            publishLiveRadioArtworkInternal(trackId, artwork)
+        }
+    }
+
+    private fun refreshLiveRadioSongArtwork(mediaId: String, song: Pair<String, String>, publish: () -> Unit) {
+        liveRadioSongArtworkJob = serviceScope.launch {
+            val country = com.luc4n3x.levyra.domain.ChartsCatalog
+                .defaultRegionForLanguage(LevyraPreferences(this@PlaybackService).languageCode()).country
+            val resolved = resolveLiveRadioSongArtwork(song) { query ->
+                try {
+                    withContext(Dispatchers.IO) {
+                        val artwork = liveRadioSongArtworkRepository.findApple(liveRadioSongLookupTrack(query.first, query.second), country)
+                        artwork?.largeThumbnailUrl?.ifBlank { artwork.thumbnailUrl }
+                            ?.takeIf(String::isNotBlank)
+                            ?.let { LiveRadioArtworkResolver.storeSongArtwork(this@PlaybackService, it) }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: return@launch
+            if (liveRadioSessionMediaId != mediaId || liveRadioSessionSong != song) return@launch
+            liveRadioSessionSong = resolved.first
+            liveRadioSessionArtwork = resolved.second
+            _liveRadioSongArtworkFlow.value = mediaId to resolved.second
+            publish()
+        }
+    }
+
     private fun publishLiveRadioArtworkInternal(trackId: String, artworkUri: String) {
         val player = activePlayer ?: return
         val current = player.currentMediaItem ?: return
@@ -720,6 +1075,7 @@ class PlaybackService : MediaLibraryService() {
                 putString("levyra.title", track.title)
                 putString("levyra.artist", track.artist)
                 putString("levyra.album", track.album)
+                putStringArrayList(EXTRA_ARTWORK_FALLBACKS, fresh.extras?.getStringArrayList(EXTRA_ARTWORK_FALLBACKS))
             }
             val metadata = item.mediaMetadata
                 .buildUpon()
@@ -783,8 +1139,11 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun termsPending(): Boolean = legalTermsRequired(LevyraPreferences(this).termsAcceptedVersion())
+
     override fun onCreate() {
         super.onCreate()
+        CrashReporting.record("playback service created")
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         mediaRouter = getSystemService(Context.MEDIA_ROUTER_SERVICE) as MediaRouter
         playbackStateStore = getSharedPreferences(PLAYBACK_STATE_PREFS, Context.MODE_PRIVATE)
@@ -792,10 +1151,24 @@ class PlaybackService : MediaLibraryService() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:PlaybackService")
             .apply { setReferenceCounted(false) }
         queueEngine = PersistentQueueEngine.get(this)
+        serviceScope.launch {
+            queueEngine.seedRecommendationFeedback(RecommendationFeedbackStore(applicationContext).load())
+        }
+        serviceScope.launch {
+            PlaybackContentFilterRepository.get(applicationContext).state.collect { filter ->
+                if (filter.loaded) clearPreparedQueueNextIfStaleInternal()
+            }
+        }
+        serviceScope.launch(Dispatchers.IO) { trackLoudnessMemory.load() }
+        normalizationProcessor.measurementListener = { key, integratedLufs, measuredBlocks ->
+            trackLoudnessMemory.rememberInBackground(key, integratedLufs, measuredBlocks)
+        }
         favoritesStore = FavoritesStore(this)
         resolver = PlaybackResolver.getInstance(this)
         musicRepository = YoutubeMusicRepository(this)
-        autoLibrary = AndroidAutoLibrary(this)
+        autoLibrary = AndroidAutoLibrary(this, ::hasInternetCapableNetwork) { parentId ->
+            serviceScope.launch { mediaSession?.notifyChildrenChanged(parentId, Int.MAX_VALUE, null) }
+        }
         val prefs = LevyraPreferences(this)
         val snapshot = prefs.snapshot()
         val automaticBufferProfile = AdaptivePlaybackPolicy(this).serviceBuffers()
@@ -886,15 +1259,36 @@ class PlaybackService : MediaLibraryService() {
         val mergingFactory = LevyraMediaSourceFactory(
             defaultFactory,
             cacheDataSourceFactory,
+            upstreamFactory,
             localDataSourceFactory,
             SabrDataSource.Factory(baseHttpFactory),
+            JumoDataSource.Factory(HighQualityProviderHttpClient::downloadClient),
             liveRadioDataSourceFactory,
             personalCollectionDataSourceFactory
         ).apply {
             setLoadErrorHandlingPolicy(LevyraPlaybackLoadErrorHandlingPolicy)
         }
         sharedMediaSourceFactory = mergingFactory
+        AutoMixPcmDecoder(this, mergingFactory).let { decoder ->
+            autoMixRepository = AutoMixAnalysisRepository(this, decoder, serviceScope) { AutoMixNeural.model(this) }
+            autoMixRegionLoader = AutoMixRegionLoader(decoder)
+        }
+        serviceScope.launch(Dispatchers.IO) { AutoMixNeural.refresh(this@PlaybackService) }
 
+        val direct = PureDirectController(
+            context = this,
+            scope = serviceScope,
+            state = mutablePureDirectState,
+            switchOutput = ::switchPureDirectOutput,
+            pausePlayback = {
+                activePlayer?.let { player ->
+                    player.playWhenReady.also { player.pause() }
+                } ?: false
+            },
+            resumePlayback = { activePlayer?.play() },
+            holdUsbAudio = { held -> activePlayer?.setHandleAudioBecomingNoisy(!held) }
+        )
+        pureDirect = direct
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -906,11 +1300,16 @@ class PlaybackService : MediaLibraryService() {
                     .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(
                         arrayOf(
+                            autoMixProcessor,
                             enhancedAudioProcessor,
                             normalizationProcessor,
                             equalizerProcessor,
                             parametricEqualizerProcessor,
                             spatialAudioProcessor,
+                            headphoneAudioProcessor,
+                            nightListeningProcessor,
+                            sleepTimbreProcessor,
+                            adaptiveGainProcessor,
                             limiterProcessor,
                             visualizerProcessor,
                             pcm16OutputProcessor
@@ -919,6 +1318,13 @@ class PlaybackService : MediaLibraryService() {
                     .withLevyraAudioOutput(context)
                     .build()
                     .also { primaryAudioSink = it }
+                    .let { standard ->
+                        PureDirectSink(
+                            standard = standard,
+                            update = direct::update,
+                            failed = direct::failed
+                        ).also { pureDirectSink = it }
+                    }
             }
         }
         renderersFactory.setEnableDecoderFallback(true)
@@ -939,6 +1345,7 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+            .raisePlaybackThreadPriority()
         player.addListener(stabilitySignals)
         player.addListener(loadControl)
         player.addAnalyticsListener(stabilitySignals)
@@ -948,7 +1355,17 @@ class PlaybackService : MediaLibraryService() {
             }
         )
         player.addAnalyticsListener(audioOffloadController)
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?
+            ) {
+                direct.updateSource(format)
+            }
+        })
         player.addAnalyticsListener(VideoFrameDropMonitor.Shared)
+        player.addAnalyticsListener(PlaybackStartTimelineListener())
         RuntimeHooks.attachPlayer(player)
         RuntimeHooks.player(RuntimeSignal.PLAYER_CREATED)
         RuntimeHooks.hot(RuntimeSignal.HOT_PLAYER_CREATE)
@@ -973,6 +1390,10 @@ class PlaybackService : MediaLibraryService() {
         }
 
         activePlayer = player
+        direct.initialize(usbBundled = NativeAudioIntegration.isPureDirectBundled())
+        spectrumClockPublisher = SpectrumClockPublisher(player, serviceScope).also { publisher ->
+            publisher.setEnabled(currentAudioSettings.spectrumVisualizerStyle.enabled)
+        }
         refreshAudioOffloadPolicy()
         player.addListener(object : Player.Listener {
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -984,12 +1405,21 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                playbackRecoveryGuard.invalidate()
+                if (direct.requested && mediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) == true) {
+                    direct.disable()
+                }
+                refreshAudioOffloadPolicy()
+                smartResumeTracker.onMediaChanged(mediaItem?.mediaId.orEmpty())
                 if (mediaItem?.mediaId != lastTransitionMediaId) {
                     lastTransitionMediaId = mediaItem?.mediaId
                     VideoDecoderFallback.Shared.reset()
                     _liveRadioMetadataFlow.value = LiveRadioStreamMetadata()
                     liveRadioPausedAtMs = C.TIME_UNSET
                     liveRadioReconnectJob?.cancel()
+                    if (isLiveRadioMediaItem(mediaItem) && mediaItem?.mediaMetadata?.artworkUri?.scheme != "file") {
+                        refreshLiveRadioStationLogo(mediaItem?.mediaId.orEmpty())
+                    }
                 }
                 updateRomMediaGeneration(mediaItem)
                 RuntimeHooks.player(
@@ -1016,6 +1446,7 @@ class PlaybackService : MediaLibraryService() {
                 configureNormalizationProcessor(
                     processor = normalizationProcessor,
                     settings = currentAudioSettings,
+                    loudnessKey = loudnessMemoryKey(mediaItem),
                     youtubeLoudnessDb = extras.floatOrNull(EXTRA_YOUTUBE_LOUDNESS_DB),
                     youtubePerceptualLoudnessDb = extras.floatOrNull(EXTRA_YOUTUBE_PERCEPTUAL_LOUDNESS_DB),
                     replayGain = ReplayGainMetadata(
@@ -1055,7 +1486,10 @@ class PlaybackService : MediaLibraryService() {
                 if (playbackState == Player.STATE_READY && player.playWhenReady) {
                     playbackFailureGuard.onHealthyPlayback()
                 }
-                if (playbackState != Player.STATE_ENDED) return
+                if (playbackState != Player.STATE_ENDED) {
+                    endAutoAdvanceSuppression()
+                    return
+                }
                 if (isLiveRadioMediaItem(player.currentMediaItem)) {
                     markPlaybackExpected(false, force = true)
                     releasePlaybackWakeLock()
@@ -1065,12 +1499,16 @@ class PlaybackService : MediaLibraryService() {
                     pausePlaybackForSleepTimer()
                     return
                 }
-                if (LevyraWidgetBridge.onNext == null && !isQueueTransitionInProgress) {
-                    skipQueue(forward = true, respectRepeatOne = true, autoAdvance = true)
+                when {
+                    isQueueTransitionInProgress -> holdEndedForExternalAdvance(deliverCompletion = false)
+                    LevyraWidgetBridge.onNext != null -> holdEndedForExternalAdvance(deliverCompletion = true)
+                    else -> skipQueue(forward = true, respectRepeatOne = true, autoAdvance = true)
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.cause?.cause is PureDirectUsbException) return
+                PlaybackDiagnosticHistory.recordError(error.errorCodeName)
                 if (VideoDecoderFallback.Shared.redirect(error)) {
                     Timber.w("Video decoder failed; retrying with the next available decoder")
                     player.prepare()
@@ -1079,6 +1517,10 @@ class PlaybackService : MediaLibraryService() {
                 NativeAudioIntegration.redirectFailedPlatformDecoder(error)?.let { mimeType ->
                     Timber.w("Platform audio decoder failed for %s; retrying with FFmpeg", mimeType)
                     player.prepare()
+                    return
+                }
+                if (_gentleWakeRuntimeStateFlow.value.active && !gentleWakePlayingTone) {
+                    Timber.w("GentleWake source error %s; the alarm ramp switches to the tone", error.errorCodeName)
                     return
                 }
                 updatePlaybackProtection(player)
@@ -1096,7 +1538,12 @@ class PlaybackService : MediaLibraryService() {
                 if (isLiveRadioMediaItem(player.currentMediaItem)) {
                     markPlaybackExpected(false, force = true)
                     releasePlaybackWakeLock()
-                } else if (isTerminalPlaybackFailure(failureKind)) {
+                } else if (rejectPreferredLocalStream(player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty())) {
+                    scheduleServiceRecovery(error)
+                } else if (
+                    isTerminalPlaybackFailure(failureKind) &&
+                    !isPlaybackCacheOnlyUri(player.currentMediaItem?.localConfiguration?.uri?.toString())
+                ) {
                     serviceRecoveryExhausted = true
                     markPlaybackExpected(false, force = true)
                     releasePlaybackWakeLock()
@@ -1107,6 +1554,16 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady && termsPending()) {
+                    player.pause()
+                    return
+                }
+                if (playWhenReady && direct.blocksPlayback) {
+                    direct.recordPlayIntent(true)
+                    player.pause()
+                    return
+                }
+                if (!playWhenReady) cancelPendingPlaybackRecovery()
                 if (isLiveRadioMediaItem(player.currentMediaItem)) {
                     if (playWhenReady) reconnectStaleLiveRadio(player) else liveRadioPausedAtMs = SystemClock.elapsedRealtime()
                 }
@@ -1125,9 +1582,32 @@ class PlaybackService : MediaLibraryService() {
                     serviceRecoveryAttempts = 0
                     markPlaybackExpected(true, force = true)
                 }
+                trackSmartResume(player, playWhenReady, reason)
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                if (!player.playWhenReady) return
+                when (playbackSuppressionReason) {
+                    Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS ->
+                        smartResumeTracker.onInterrupted(SmartResumeCause.TransientFocusLoss, player.currentMediaItem?.mediaId.orEmpty())
+                    Player.PLAYBACK_SUPPRESSION_REASON_NONE -> applySmartResume(player)
+                }
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !player.playWhenReady) smartResumeTracker.onUserTookControl()
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && autoMixProcessor.enabled && !isQueueTransitionInProgress && queueTransitionJob?.isActive == true) {
+                    cancelQueueTransition()
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                AdaptiveListeningBus.setPlaybackActive(isPlaying)
+                syncMotionGestureContext()
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
+                PlaybackDiagnosticHistory.update(player)
                 updatePlaybackProtection(player)
                 deviceIntegration?.onPlayerEvents(events)
             }
@@ -1159,6 +1639,19 @@ class PlaybackService : MediaLibraryService() {
         automationSettingsJob?.cancel()
         audioRouteSelectionJob?.cancel()
         audioRouteFeedbackResetJob?.cancel()
+        motionControlSettingsJob?.cancel()
+        motionControlSettingsJob = serviceScope.launch {
+            prefs.motionControlSettingsFlow.collect { settings ->
+                motionGestureController.updateSettings(settings)
+                syncMotionGestureContext()
+            }
+        }
+        sleepWithMusicSettingsJob?.cancel()
+        sleepWithMusicSettingsJob = serviceScope.launch {
+            prefs.sleepWithMusicSettingsFlow.collect { settings ->
+                sleepWithMusicSettings = settings
+            }
+        }
         automationSettingsJob = serviceScope.launch {
             prefs.automationSettingsFlow.collect { settings ->
                 automationSettings = settings
@@ -1183,6 +1676,7 @@ class PlaybackService : MediaLibraryService() {
             scope = serviceScope,
             queueState = queueEngine.state,
             favoriteMembership = favoritesStore.observeMembership(),
+            canSeedRadio = { track -> !isLocalPlaybackTrack(track) },
             onStateChanged = studioWidgetSync::onActionsChanged
         )
         systemMediaActions = systemActions
@@ -1354,7 +1848,7 @@ class PlaybackService : MediaLibraryService() {
                 controller: MediaSession.ControllerInfo,
                 mediaItems: List<MediaItem>
             ): ListenableFuture<List<MediaItem>> {
-                return mediaItemsFuture { autoLibrary.playableItems(mediaItems) }
+                return mediaItemsFuture(controller) { autoLibrary.playableItems(mediaItems) }
             }
 
             override fun onSetMediaItems(
@@ -1364,7 +1858,8 @@ class PlaybackService : MediaLibraryService() {
                 startIndex: Int,
                 startPositionMs: Long
             ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-                if (mediaItems.none { it.mediaId.startsWith(AndroidAutoLibrary.ID_TRACK_PREFIX) }) {
+                PlaybackStartTimeline.shared.markOnce("svc.setItems")
+                if (mediaItems.none { AndroidAutoLibrary.isAutoSelection(it.mediaId) }) {
                     return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
                 }
                 val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
@@ -1376,6 +1871,7 @@ class PlaybackService : MediaLibraryService() {
                         future.cancel(false)
                         throw cancelled
                     } catch (error: Exception) {
+                        reportAutoBrowseError(controller, error)
                         future.setException(error)
                     }
                 }
@@ -1402,6 +1898,7 @@ class PlaybackService : MediaLibraryService() {
         sessionPlayer.addListener(object : Player.Listener {
             override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
                 if (deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+                    if (direct.requested) direct.disable(resume = false)
                     audioRouteSelectionJob?.cancel()
                     audioRouteSelectionJob = null
                     audioRouteFeedbackResetJob?.cancel()
@@ -1430,16 +1927,61 @@ class PlaybackService : MediaLibraryService() {
         val forwardingPlayer = object : androidx.media3.common.ForwardingPlayer(sessionPlayer) {
             private val commandListeners = java.util.IdentityHashMap<Player.Listener, Player.Listener>()
 
+            override fun play() {
+                if (termsPending()) return
+                super.play()
+            }
+
+            override fun pause() {
+                direct.recordPlayIntent(false)
+                cancelPendingPlaybackRecovery()
+                endAutoAdvanceSuppression()
+                super.pause()
+            }
+
+            override fun setPlayWhenReady(playWhenReady: Boolean) {
+                if (playWhenReady && termsPending()) return
+                direct.recordPlayIntent(playWhenReady)
+                if (!playWhenReady) {
+                    cancelPendingPlaybackRecovery()
+                    endAutoAdvanceSuppression()
+                }
+                super.setPlayWhenReady(playWhenReady)
+            }
+
+            override fun stop() {
+                direct.cancelProbe()
+                cancelPendingPlaybackRecovery()
+                endAutoAdvanceSuppression()
+                super.setPlayWhenReady(false)
+                super.stop()
+            }
+
+            override fun getPlaybackState(): Int =
+                sessionPlaybackState(super.getPlaybackState(), autoAdvanceEndedSuppressed)
+
+            fun republishPlaybackState() {
+                val state = playbackState
+                val events = Player.Events(
+                    androidx.media3.common.FlagSet.Builder().add(Player.EVENT_PLAYBACK_STATE_CHANGED).build()
+                )
+                commandListeners.values.toList().forEach { listener ->
+                    listener.onPlaybackStateChanged(state)
+                    listener.onEvents(this, events)
+                }
+            }
+
             override fun addListener(listener: Player.Listener) {
                 val wrapped = commandListeners.getOrPut(listener) {
                     object : Player.Listener {
                         override fun onEvents(player: Player, events: Player.Events) = listener.onEvents(player, events)
                         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = listener.onTimelineChanged(timeline, reason)
                         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = listener.onTracksChanged(tracks)
-                        override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) = listener.onMediaMetadataChanged(mediaMetadata)
+                        override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) = listener.onMediaMetadataChanged(getMediaMetadata())
                         override fun onPlaylistMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) = listener.onPlaylistMetadataChanged(mediaMetadata)
                         override fun onIsLoadingChanged(isLoading: Boolean) = listener.onIsLoadingChanged(isLoading)
-                        override fun onPlaybackStateChanged(playbackState: Int) = listener.onPlaybackStateChanged(playbackState)
+                        override fun onPlaybackStateChanged(playbackState: Int) =
+                            listener.onPlaybackStateChanged(sessionPlaybackState(playbackState, autoAdvanceEndedSuppressed))
                         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = listener.onPlayWhenReadyChanged(playWhenReady, reason)
                         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = listener.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
                         override fun onIsPlayingChanged(isPlaying: Boolean) = listener.onIsPlayingChanged(isPlaying)
@@ -1499,6 +2041,52 @@ class PlaybackService : MediaLibraryService() {
                 return isLiveRadioMediaItem(currentMediaItem) || super.isCurrentMediaItemLive()
             }
 
+            override fun getMediaMetadata(): androidx.media3.common.MediaMetadata {
+                val base = super.getMediaMetadata()
+                val song = liveRadioSessionSong ?: return base
+                if (currentMediaItem?.mediaId != liveRadioSessionMediaId) return base
+                return base.buildUpon()
+                    .setTitle(song.first)
+                    .setDisplayTitle(song.first)
+                    .setArtist(song.second)
+                    .setSubtitle(liveRadioSessionSubtitle(artist = song.second, stationName = base.title?.toString().orEmpty()))
+                    .setAlbumTitle(base.title)
+                    .apply {
+                        liveRadioSessionArtwork?.let { artwork ->
+                            setArtworkData(null, null)
+                            setArtworkUri(Uri.parse(artwork))
+                            setExtras(
+                                Bundle(base.extras ?: Bundle.EMPTY).apply {
+                                    putStringArrayList(
+                                        EXTRA_ARTWORK_FALLBACKS,
+                                        arrayListOf(artwork).apply {
+                                            addAll(base.extras?.getStringArrayList(EXTRA_ARTWORK_FALLBACKS).orEmpty())
+                                            base.artworkUri?.toString()?.let(::add)
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    .build()
+            }
+
+            fun publishLiveRadioSessionState() {
+                if (!isLiveRadioMediaItem(currentMediaItem)) return
+                val metadata = mediaMetadata
+                val commands = availableCommands
+                val events = Player.Events(
+                    androidx.media3.common.FlagSet.Builder()
+                        .addAll(Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
+                        .build()
+                )
+                commandListeners.values.toList().forEach { listener ->
+                    listener.onMediaMetadataChanged(metadata)
+                    listener.onAvailableCommandsChanged(commands)
+                    listener.onEvents(this, events)
+                }
+            }
+
             override fun getAvailableCommands(): androidx.media3.common.Player.Commands {
                 val commands = super.getAvailableCommands().buildUpon()
                 if (isCurrentMediaItemSeekable) {
@@ -1545,7 +2133,10 @@ class PlaybackService : MediaLibraryService() {
             override fun seekToPreviousMediaItem() = seekRemoteOrLocal(forward = false, allowRewind = false)
 
             private fun seekRemoteOrLocal(forward: Boolean, allowRewind: Boolean = true) {
-                if (isLiveRadioMediaItem(currentMediaItem)) return
+                if (isLiveRadioMediaItem(currentMediaItem)) {
+                    if (sessionPlayer.deviceInfo.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE) skipLiveRadioStation(forward)
+                    return
+                }
                 if (sessionPlayer.deviceInfo.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE) {
                     skipQueue(forward, respectRepeatOne = false, allowRewind = allowRewind)
                     return
@@ -1568,12 +2159,50 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        republishSessionPlaybackState = forwardingPlayer::republishPlaybackState
         mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, callback)
             .setSessionActivity(sessionActivity)
             .setMediaButtonPreferences(systemActions.initialButtons())
+            .setBitmapLoader(LevyraSessionBitmapLoader.create(this, serviceScope))
             .build()
             .also(systemActions::attach)
             .also(studioWidgetSync::attach)
+        serviceScope.launch {
+            autoLibrary.radioSkipTrackIds().collect { ids ->
+                liveRadioSkipTrackIds = ids
+                forwardingPlayer.publishLiveRadioSessionState()
+            }
+        }
+        serviceScope.launch {
+            liveRadioSongArtworkEnabled.value = LevyraPreferences(this@PlaybackService).liveRadioSongArtwork()
+            kotlinx.coroutines.flow.combine(_liveRadioMetadataFlow, liveRadioSongArtworkEnabled, ::Pair).collect { (metadata, artworkEnabled) ->
+                val item = forwardingPlayer.currentMediaItem
+                val station = item?.mediaMetadata?.title?.toString().orEmpty()
+                val nowPlaying = if (isLiveRadioMediaItem(item)) {
+                    liveRadioNowPlaying(
+                        metadata = metadata,
+                        stationName = station,
+                        advertisementLabel = LevyraLiveRadioCatalog.advertisement(LevyraPreferences(this@PlaybackService).languageCode())
+                    )
+                } else {
+                    ""
+                }
+                liveRadioSessionMediaId = item?.mediaId.orEmpty()
+                val song = nowPlaying.takeIf { it.isNotBlank() }?.let { liveRadioSongTitleAndArtist(it, station) }
+                val artworkKey = Triple(liveRadioSessionMediaId, song, artworkEnabled)
+                if (artworkKey != liveRadioSongArtworkKey) {
+                    liveRadioSongArtworkKey = artworkKey
+                    liveRadioSessionArtwork = null
+                    _liveRadioSongArtworkFlow.value = null
+                    liveRadioSongArtworkJob?.cancel()
+                    liveRadioSessionSong = song
+                    if (artworkEnabled && song != null && song.second != station) {
+                        refreshLiveRadioSongArtwork(liveRadioSessionMediaId, song) { forwardingPlayer.publishLiveRadioSessionState() }
+                    }
+                }
+                forwardingPlayer.publishLiveRadioSessionState()
+            }
+        }
 
         setMediaNotificationProvider(DefaultMediaNotificationProvider(this))
         NotificationManagerCompat.from(this).deleteNotificationChannel(RETIRED_PLAYBACK_LIVE_UPDATE_CHANNEL_ID)
@@ -1584,7 +2213,57 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        CrashReporting.record("playback service start ${intent?.action ?: "no action"}, ongoing=$isPlaybackOngoing")
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON && !isPlaybackOngoing) {
+            runCatching {
+                val channelId = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(
+                        android.app.NotificationChannel(
+                            channelId,
+                            getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID),
+                            android.app.NotificationManager.IMPORTANCE_LOW
+                        )
+                    )
+                }
+                val notification = androidx.core.app.NotificationCompat.Builder(this, channelId)
+                    .setSmallIcon(com.luc4n3x.levyra.R.drawable.ic_widget_playing)
+                    .setContentTitle(getString(com.luc4n3x.levyra.R.string.app_name))
+                    .setSilent(true)
+                    .build()
+                androidx.core.app.ServiceCompat.startForeground(
+                    this,
+                    DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+                androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+            }.getOrElse { error ->
+                Timber.w(error, "Media button foreground start failed")
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+        }
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_START_GENTLE_WAKE_SERVICE) {
+            val prefs = LevyraPreferences(this)
+            runCatching {
+                androidx.core.app.ServiceCompat.startForeground(
+                    this,
+                    GentleWakeScheduler.GENTLE_WAKE_NOTIFICATION_ID,
+                    GentleWakeScheduler.buildGentleWakeRingingNotification(
+                        context = this,
+                        languageCode = prefs.languageCode(),
+                        sourceTitle = "",
+                        usingEmergencyFallback = false
+                    ),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            }.onFailure { Timber.w(it, "GentleWake foreground start failed") }
+            val wakeSettings = prefs.gentleWakeSettings()
+            startGentleWakeInternal(wakeSettings, isPreview = false)
+            return START_STICKY
+        }
         if (intent == null && !scheduleStickyPlaybackRestore(startId)) return START_NOT_STICKY
         return START_STICKY
     }
@@ -1632,17 +2311,59 @@ class PlaybackService : MediaLibraryService() {
                 }
                 clearPreparedQueueNextIfStaleInternal()
             }
+            SystemMediaCommand.StartRadio -> {
+                val seed = systemFavoriteTarget(queue, sessionItem)?.takeUnless(::isLocalPlaybackTrack)
+                    ?: return invalidState
+                return startRadioFromCurrent(seed)
+            }
         }
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
+    private val excludedArtistsStore by lazy { ExcludedArtistsStore(applicationContext) }
+
+    private fun startRadioFromCurrent(seed: com.luc4n3x.levyra.domain.Track): ListenableFuture<SessionResult> {
+        val result = SettableFuture.create<SessionResult>()
+        val initial = queueEngine.setRadioEnabled(true)
+        serviceScope.launch {
+            try {
+                val fetched = musicRepository.radio(
+                    seed = seed,
+                    languageCode = LevyraPreferences(this@PlaybackService).languageCode(),
+                    limit = SYSTEM_RADIO_START_FETCH,
+                    diversify = true
+                )
+                val additions = ArtistExclusions.from(excludedArtistsStore.load()).filterTracks(fetched)
+                val current = queueEngine.state.value
+                val stillSeeded = current.radioEnabled && current.spaceId == initial.spaceId &&
+                    current.currentTrack?.let(::playbackQueueIdentity) == playbackQueueIdentity(seed)
+                if (additions.isEmpty() || !stillSeeded) {
+                    result.set(SessionResult(androidx.media3.session.SessionError.ERROR_INVALID_STATE))
+                    return@launch
+                }
+                queueEngine.insertRadioTracksAfterCurrent(additions, SYSTEM_RADIO_START_TRACKS)
+                clearPreparedQueueNextIfStaleInternal()
+                result.set(SessionResult(SessionResult.RESULT_SUCCESS))
+            } catch (cancelled: CancellationException) {
+                result.cancel(false)
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.w(error, "System start radio action failed")
+                result.set(SessionResult(androidx.media3.session.SessionError.ERROR_UNKNOWN))
+            }
+        }
+        return result
+    }
+
     private fun canSkipToPreviousTrack(): Boolean {
-        if (isLiveRadioMediaItem(mediaSession?.player?.currentMediaItem ?: activePlayer?.currentMediaItem)) return false
+        val item = mediaSession?.player?.currentMediaItem ?: activePlayer?.currentMediaItem
+        if (isLiveRadioMediaItem(item)) return canSkipLiveRadioStation(item)
         return queueEngine.state.value.currentTrack != null
     }
 
     private fun canSkipToNextTrack(): Boolean {
-        if (isLiveRadioMediaItem(mediaSession?.player?.currentMediaItem ?: activePlayer?.currentMediaItem)) return false
+        val item = mediaSession?.player?.currentMediaItem ?: activePlayer?.currentMediaItem
+        if (isLiveRadioMediaItem(item)) return canSkipLiveRadioStation(item)
         val snapshot = queueEngine.state.value
         if (snapshot.currentTrack == null) return false
         return snapshot.currentIndex < snapshot.tracks.lastIndex ||
@@ -1651,32 +2372,178 @@ class PlaybackService : MediaLibraryService() {
             snapshot.radioEnabled
     }
 
+    private fun canSkipLiveRadioStation(item: MediaItem?): Boolean =
+        item?.mediaId in liveRadioSkipTrackIds &&
+            mediaSession?.player?.deviceInfo?.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE
+
+    private fun skipLiveRadioStation(forward: Boolean) {
+        val player = activePlayer ?: return
+        val playingId = player.currentMediaItem?.mediaId ?: return
+        val currentId = queueEngine.state.value.currentTrack?.takeIf { it.isLiveRadio() }?.id ?: playingId
+        queueSkipJob?.cancel()
+        queueSkipJob = serviceScope.launch {
+            val station = try {
+                autoLibrary.adjacentRadioStation(currentId, forward)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.w("Live radio station skip failed: %s", error.javaClass.simpleName)
+                null
+            } ?: return@launch
+            if (player.currentMediaItem?.mediaId != playingId) return@launch
+            withContext(kotlinx.coroutines.NonCancellable) {
+                val next = try {
+                    autoLibrary.playableRadioStation(station)
+                } catch (error: Exception) {
+                    Timber.w("Live radio station skip failed: %s", error.javaClass.simpleName)
+                    return@withContext
+                }
+                val play = player.playWhenReady
+                player.setMediaItem(next)
+                player.prepare()
+                if (play) player.play()
+            }
+        }
+    }
+
     private fun skipQueue(
         forward: Boolean,
         respectRepeatOne: Boolean,
         autoAdvance: Boolean = false,
         allowRewind: Boolean = true,
-        onAdvanced: (() -> Unit)? = null
+        onAdvanced: ((playing: Boolean) -> Unit)? = null
     ) {
         val activeMediaItem = activePlayer?.currentMediaItem ?: mediaSession?.player?.currentMediaItem
         if (isLiveRadioMediaItem(activeMediaItem)) return
         cancelQueueTransition()
         queueSkipJob?.cancel()
         cancelServicePrefetch()
+        val suppression = if (autoAdvance && activePlayer?.playbackState == Player.STATE_ENDED) {
+            beginAutoAdvanceSuppression()
+        } else {
+            endAutoAdvanceSuppression()
+            null
+        }
         queueSkipJob = serviceScope.launch {
-            val player = activePlayer ?: return@launch
-            if (allowRewind && rewindInsteadOfSkip(player, forward)) return@launch
-            val target = withContext(Dispatchers.IO) {
-                selectSkipTarget(forward, respectRepeatOne)
-            } ?: return@launch
-            val resolved = withContext(Dispatchers.IO) {
-                resolveSkipTarget(target, autoAdvance)
-            } ?: run {
-                abandonAutoAdvance(target, autoAdvance)
-                return@launch
+            try {
+                runQueueSkip(forward, respectRepeatOne, autoAdvance, allowRewind, onAdvanced)
+            } finally {
+                if (suppression != null) endAutoAdvanceSuppression(suppression)
             }
-            playSkipTarget(player, resolved)
-            onAdvanced?.invoke()
+        }
+    }
+
+    private suspend fun runQueueSkip(
+        forward: Boolean,
+        respectRepeatOne: Boolean,
+        autoAdvance: Boolean,
+        allowRewind: Boolean,
+        onAdvanced: ((playing: Boolean) -> Unit)?
+    ) {
+        val player = activePlayer ?: return
+        if (allowRewind && rewindInsteadOfSkip(player, forward)) return
+        val playIntent = captureRecoveryRequest()
+        val origin = queueEngine.state.value
+        var attempts = 0
+        while (true) {
+            val selected = withContext(Dispatchers.IO) {
+                selectSkipTarget(forward, respectRepeatOne && attempts == 0)
+            }
+            val target = skipTargetOrRestoreOrigin(selected, autoAdvance, attempts, origin, player) ?: return
+            val selectionKey = recoveryQueueKey()
+            val resolved = withContext(Dispatchers.IO) { resolveSkipTarget(target, autoAdvance) }
+            if (recoveryQueueKey() != selectionKey) return
+            if (resolved != null) {
+                advanceToSkipTarget(player, resolved, playIntent, onAdvanced)
+                return
+            }
+            attempts++
+            if (com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() && attempts < origin.tracks.size) continue
+            if (finishFailedSkipAttempt(target, autoAdvance, attempts, origin, player)) return
+        }
+    }
+
+    private fun beginAutoAdvanceSuppression(): Long {
+        val generation = ++autoAdvanceSuppressionGeneration
+        autoAdvanceEndedSuppressed = true
+        CrashReporting.record("auto advance from ended")
+        republishSessionPlaybackState?.invoke()
+        return generation
+    }
+
+    private fun holdEndedForExternalAdvance(deliverCompletion: Boolean) {
+        val generation = beginAutoAdvanceSuppression()
+        serviceScope.launch {
+            if (deliverCompletion && autoAdvanceEndedSuppressed && generation == autoAdvanceSuppressionGeneration) {
+                LevyraWidgetBridge.onTrackCompleted?.invoke()
+            }
+            delay(EXTERNAL_ADVANCE_HOLD_MS)
+            endAutoAdvanceSuppression(generation)
+        }
+    }
+
+    private fun endAutoAdvanceSuppression(generation: Long = autoAdvanceSuppressionGeneration) {
+        if (!autoAdvanceEndedSuppressed || generation != autoAdvanceSuppressionGeneration) return
+        autoAdvanceEndedSuppressed = false
+        if (activePlayer?.playbackState == Player.STATE_ENDED) republishSessionPlaybackState?.invoke()
+    }
+
+    private fun advanceToSkipTarget(
+        player: ExoPlayer,
+        resolved: com.luc4n3x.levyra.domain.Track,
+        playIntent: PlaybackRecoveryRequest,
+        onAdvanced: ((playing: Boolean) -> Unit)?
+    ) {
+        val play = playbackRecoveryGuard.isCurrentGeneration(playIntent) || player.playWhenReady
+        playSkipTarget(player, resolved, play)
+        onAdvanced?.invoke(play)
+    }
+
+    private fun finishFailedSkipAttempt(
+        target: com.luc4n3x.levyra.domain.Track,
+        autoAdvance: Boolean,
+        attempts: Int,
+        origin: PlaybackQueueSnapshot,
+        player: ExoPlayer
+    ): Boolean {
+        if (autoAdvance) {
+            abandonAutoAdvance(target, autoAdvance = true)
+            return true
+        }
+        if (attempts < MANUAL_SKIP_RESOLVE_ATTEMPTS) return false
+        restoreSkipOrigin(origin, player)
+        return true
+    }
+
+    private fun skipTargetOrRestoreOrigin(
+        target: com.luc4n3x.levyra.domain.Track?,
+        autoAdvance: Boolean,
+        attempts: Int,
+        origin: PlaybackQueueSnapshot,
+        player: ExoPlayer
+    ): com.luc4n3x.levyra.domain.Track? {
+        if (target == null) {
+            if (attempts > 0) restoreSkipOrigin(origin, player)
+            return null
+        }
+        if (!autoAdvance && manualSkipWrappedToOrigin(origin, target, attempts)) {
+            restoreSkipOrigin(origin, player)
+            return null
+        }
+        return target
+    }
+
+    private fun restoreSkipOrigin(origin: PlaybackQueueSnapshot, player: ExoPlayer) {
+        Timber.w("Manual skip found no playable track; keeping the current one")
+        val current = queueEngine.state.value
+        if (current.spaceId != origin.spaceId) return
+        val sameQueue = current.tracks.map(::playbackQueueIdentity) == origin.tracks.map(::playbackQueueIdentity)
+        if (sameQueue) {
+            queueEngine.restoreSnapshot(current.withRestoredSkipSelection(origin, player.currentPosition))
+        } else {
+            current.tracks.indexOfFirst { playbackQueueIdentity(it) == origin.currentTrack?.let(::playbackQueueIdentity) }
+                .takeIf { it >= 0 }
+                ?.let { index -> queueEngine.select(index, player.currentPosition.coerceAtLeast(0L), rememberCurrent = false) }
         }
     }
 
@@ -1732,7 +2599,7 @@ class PlaybackService : MediaLibraryService() {
             consumePreparedQueueNextInternal(target.id.ifBlank { resolved.id })
             return resolved
         }
-        return if (autoAdvance) {
+        return if (autoAdvance && !com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled()) {
             resolveQueueTrackPersistently(target)
         } else {
             runCatching { resolveQueueTrack(target) }
@@ -1748,20 +2615,20 @@ class PlaybackService : MediaLibraryService() {
         releasePlaybackWakeLock()
     }
 
-    private fun playSkipTarget(player: ExoPlayer, resolved: com.luc4n3x.levyra.domain.Track) {
+    private fun playSkipTarget(player: ExoPlayer, resolved: com.luc4n3x.levyra.domain.Track, play: Boolean) {
         queueEngine.updateTrackAt(queueEngine.state.value.currentIndex, resolved)
         player.setMediaItem(LevyraMediaItemFactory.build(resolved))
         RuntimeHooks.player(RuntimeSignal.PLAYER_PREPARE)
         RuntimeHooks.hot(RuntimeSignal.HOT_PLAYER_PREPARE)
         player.prepare()
-        player.play()
+        if (play) player.play()
         queueEngine.updatePosition(0L)
         LevyraWidgetCenter.update(
             this,
             resolved.title,
             resolved.artist,
             resolved.largeThumbnailUrl.ifBlank { resolved.thumbnailUrl },
-            true
+            play
         )
         if (!isLocalPlaybackTrack(resolved)) prefetchServiceQueueNext()
     }
@@ -1868,7 +2735,17 @@ class PlaybackService : MediaLibraryService() {
             }
             return null
         }
+        if (!preparedLocalStreamStillAllowed(prepared.resolved)) {
+            preparedQueueNext = null
+            return null
+        }
         return prepared.resolved
+    }
+
+    private fun preparedLocalStreamStillAllowed(track: Track): Boolean {
+        if (com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() && !isLocalPlaybackUri(track.streamUrl)) return false
+        return !track.isPreferredLocalSubstitute() ||
+            (PreferredLocalAudio.get(this).enabled() && !isRejectedPreferredLocalStream(track.streamUrl))
     }
 
     private fun preparedQueueTrackForTransition(sourceIdentity: String, targetIdentity: String): Track? {
@@ -1887,6 +2764,10 @@ class PlaybackService : MediaLibraryService() {
             if (!isQueuePrecacheFresh(prepared.preparedAtElapsedMs, now, PREPARED_QUEUE_MAX_AGE_MS)) {
                 preparedQueueNext = null
             }
+            return null
+        }
+        if (!preparedLocalStreamStillAllowed(prepared.resolved)) {
+            preparedQueueNext = null
             return null
         }
         return prepared.resolved
@@ -1953,9 +2834,10 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun resolveQueueTrackPersistently(
         track: com.luc4n3x.levyra.domain.Track
     ): com.luc4n3x.levyra.domain.Track? {
+        PreferredLocalAudio.get(this).playableMatch(track.withoutPreferredLocalStream())?.let { return it }
         var attempts = 0
         while (isPlaybackRecoveryExpected() && !isStickyRestoreExpired()) {
-            if (!isLocalPlaybackTrack(track) && !hasInternetCapableNetwork()) {
+            if (!com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled() && !isLocalPlaybackTrack(track) && !hasInternetCapableNetwork()) {
                 releasePlaybackWakeLock()
                 Timber.d("Background queue auto-advance waiting for network")
                 delay(5_000L)
@@ -1974,7 +2856,21 @@ class PlaybackService : MediaLibraryService() {
         return null
     }
 
-    private suspend fun resolveQueueTrack(track: com.luc4n3x.levyra.domain.Track): com.luc4n3x.levyra.domain.Track {
+    private suspend fun resolveQueueTrack(queueTrack: com.luc4n3x.levyra.domain.Track): com.luc4n3x.levyra.domain.Track {
+        val track = queueTrack.withoutPreferredLocalStream()
+        if (com.luc4n3x.levyra.data.locallibrary.LocalModePolicy.isEnabled()) {
+            if (isLocalPlaybackTrack(track)) {
+                if (isLocalPlaybackUri(track.streamUrl)) return track.copy(videoStreamUrl = "")
+                return downloadedQueueTrack(track)
+                    ?: resolver.withLocalLibraryStream(track)
+                        .takeIf { isLocalPlaybackUri(it.streamUrl) }
+                        ?.copy(videoStreamUrl = "")
+                    ?: throw IOException("Local Mode: offline file unavailable")
+            }
+            downloadedQueueTrack(track)?.let { return it }
+            PreferredLocalAudio.get(this).playableMatch(track)?.let { return it }
+            throw IOException("Local Mode: track is not available on this device")
+        }
         if (track.id.startsWith(SPOTIFY_CLIP_ID_PREFIX) && track.source == "Spotify Samples") {
             if (isSpotifySampleAudioUrl(track.streamUrl)) return track
             return withContext(Dispatchers.IO) {
@@ -1986,10 +2882,15 @@ class PlaybackService : MediaLibraryService() {
         if (track.isPersonalCollectionTrack()) return resolver.resolve(track)
         if (isLocalPlaybackTrack(track)) {
             if (!isLocalPlaybackUri(track.streamUrl)) {
-                throw IOException("File offline non disponibile per ${track.title}")
+                return downloadedQueueTrack(track)
+                    ?: resolver.withLocalLibraryStream(track)
+                        .takeIf { isLocalPlaybackUri(it.streamUrl) }
+                        ?.copy(videoStreamUrl = "")
+                    ?: throw IOException("File offline non disponibile per ${track.title}")
             }
             return track.copy(videoStreamUrl = "")
         }
+        PreferredLocalAudio.get(this).playableMatch(track)?.let { return it }
         val hasYoutubeIdentity = track.videoUrl.contains("youtube.com", true) ||
             track.videoUrl.contains("youtu.be", true) ||
             Regex("^[A-Za-z0-9_-]{11}$").matches(track.id)
@@ -2014,10 +2915,24 @@ class PlaybackService : MediaLibraryService() {
     private fun updateQueueTransitionSettings(settings: LevyraAudioSettings, audioNormalization: Boolean) {
         currentAudioSettings = settings.normalized()
         currentAudioNormalization = audioNormalization
+        val autoMixWasRunning = AutoMixMonitor.state.value.phase in AUTOMIX_RUNNING_PHASES
         transitionPlayer?.setPlaybackParameters(
             PlaybackParameters(currentAudioSettings.playbackSpeed, currentAudioSettings.pitch)
         )
-        if (currentAudioSettings.crossfadeSeconds <= 0 || !currentAudioSettings.gaplessEnabled) {
+        autoMixProcessor.enabled = currentAudioSettings.autoMixEnabled &&
+            currentAudioSettings.playbackSpeed == 1f &&
+            currentAudioSettings.pitch == 1f
+        AutoMixMonitor.update {
+            when {
+                autoMixProcessor.enabled ->
+                    if (it.phase == AutoMixPhase.OFF || it.phase == AutoMixPhase.UNAVAILABLE) it.copy(phase = AutoMixPhase.IDLE, fallbackReason = AutoMixFallbackReason.NONE) else it
+                currentAudioSettings.autoMixEnabled ->
+                    AutoMixLiveState(phase = AutoMixPhase.UNAVAILABLE, fallbackReason = AutoMixFallbackReason.PLAYBACK_SPEED, modelReady = it.modelReady)
+                else -> AutoMixLiveState(phase = AutoMixPhase.OFF, modelReady = it.modelReady)
+            }
+        }
+        val autoMixStopped = autoMixWasRunning && !autoMixProcessor.enabled
+        if (autoMixStopped || !currentAudioSettings.autoMixEnabled && (currentAudioSettings.crossfadeSeconds <= 0 || !currentAudioSettings.gaplessEnabled)) {
             cancelQueueTransition()
         }
     }
@@ -2032,30 +2947,67 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun queueTransitionBlocked(player: ExoPlayer): Boolean {
+        if (pureDirect?.requested == true) return true
+        if (isLiveRadioMediaItem(player.currentMediaItem) || sleepTimer.isEndOfTrackActive()) return true
+        if (isSectionLoopActive) {
+            if (queueTransitionJob?.isActive == true) cancelQueueTransition()
+            return true
+        }
+        return queueTransitionJob?.isActive == true || !player.isPlaying || player.playbackState != Player.STATE_READY
+    }
+
     private fun maybePrepareQueueTransition(player: ExoPlayer) {
-        if (isLiveRadioMediaItem(player.currentMediaItem)) return
-        if (sleepTimer.isEndOfTrackActive()) return
-        if (queueTransitionJob?.isActive == true || !player.isPlaying || player.playbackState != Player.STATE_READY) return
+        if (queueTransitionBlocked(player)) return
         val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: return
         val remaining = duration - player.currentPosition
-        if (remaining !in 1L..MAX_TRANSITION_LOOKAHEAD_MS) return
+        val autoMixActive = autoMixProcessor.enabled && autoMixRepository != null
+        if (remaining !in 1L..(if (autoMixActive) AUTOMIX_LOOKAHEAD_MS else MAX_TRANSITION_LOOKAHEAD_MS)) return
         val snapshot = queueEngine.state.value
         val current = snapshot.currentTrack ?: return
-        val nextIndex = queueTransitionTargetIndex(snapshot) ?: return
+        val nextIndex = queueEngine.nextPlayableIndex(snapshot) ?: return
         val next = snapshot.tracks.getOrNull(nextIndex) ?: return
+        if (abandonedTransitionKey == transitionKey(snapshot.generation, playbackQueueIdentity(next))) return
         val videoMode = player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) == true
-        val plan = planAutoMix(
-            current = current.copy(durationMs = duration),
-            next = next,
-            settings = currentAudioSettings,
-            repeatMode = snapshot.repeatMode,
-            videoMode = videoMode,
-            lowRam = adaptivePlaybackPolicy.current(videoMode = false).lowRam,
-            shuffleEnabled = snapshot.shuffleEnabled
+        if (autoMixActive && duration > AUTOMIX_MIN_TRACK_MS) {
+            launchAutoMixTransition(player, snapshot, current, duration, next, nextIndex, videoMode)
+            return
+        }
+        val plan = (
+            if (currentAudioSettings.autoMixEnabled) {
+                autoMixFallbackPlan(current.copy(durationMs = duration), next, snapshot.repeatMode, videoMode, snapshot.shuffleEnabled)
+            } else {
+                planAutoMix(
+                    current = current.copy(durationMs = duration),
+                    next = next,
+                    settings = currentAudioSettings,
+                    repeatMode = snapshot.repeatMode,
+                    videoMode = videoMode,
+                    lowRam = adaptivePlaybackPolicy.current(videoMode = false).lowRam,
+                    shuffleEnabled = snapshot.shuffleEnabled
+                )
+            }
         ) ?: return
         if (remaining > plan.preloadLeadMs) return
         queueTransitionJob = serviceScope.launch {
             runQueueTransition(player, snapshot, current, next, nextIndex, plan)
+        }
+    }
+
+    private fun launchAutoMixTransition(
+        player: ExoPlayer,
+        snapshot: PlaybackQueueSnapshot,
+        current: Track,
+        duration: Long,
+        next: Track,
+        nextIndex: Int,
+        videoMode: Boolean
+    ) {
+        if (videoMode || snapshot.repeatMode == com.luc4n3x.levyra.domain.RepeatMode.One) return
+        val lowRam = adaptivePlaybackPolicy.current(videoMode = false).lowRam
+        val fallback = autoMixFallbackPlan(current.copy(durationMs = duration), next, snapshot.repeatMode, videoMode, snapshot.shuffleEnabled)
+        queueTransitionJob = serviceScope.launch {
+            runAutoMixTransition(player, snapshot, current, next, nextIndex, fallback, lowRam)
         }
     }
 
@@ -2080,7 +3032,10 @@ class PlaybackService : MediaLibraryService() {
                 queueIndex = targetQueueIndex
             ) {
                 transitionStillValid(snapshot.generation, currentIdentity, targetIdentity, primary)
-            } ?: return
+            } ?: run {
+                abandonedTransitionKey = transitionKey(snapshot.generation, targetIdentity)
+                return
+            }
 
             while (primary.duration > 0L && primary.duration - primary.currentPosition > plan.transitionMs) {
                 if (!transitionStillValid(snapshot.generation, currentIdentity, targetIdentity, primary)) return
@@ -2090,9 +3045,20 @@ class PlaybackService : MediaLibraryService() {
 
             isQueueTransitionInProgress = true
             secondary.play()
-            fadePlayers(primary, secondary, plan.transitionMs) {
+            val crossfaded = runCrossfadeRamp(
+                outgoing = primary,
+                incoming = secondary,
+                ramp = CrossfadeRamp(CrossfadeCurve.EqualPower, fixedSpanMs = null, INCOMING_AUDIBLE_TIMEOUT_MS),
+                sessionPlayer = primary,
+                outgoingRemainingMs = { (primary.duration - primary.currentPosition).coerceAtLeast(0L) }
+            ) {
                 transitionStillValid(snapshot.generation, currentIdentity, targetIdentity, primary) &&
                     primary.duration - primary.currentPosition <= plan.transitionMs + SEEK_TOLERANCE_MS
+            }
+            if (!crossfaded) {
+                Timber.w("Crossfade incoming player never became audible for %s", resolved.title)
+                abandonedTransitionKey = transitionKey(snapshot.generation, targetIdentity)
+                return
             }
 
             val handedOff = queueEngine.handoffNext(
@@ -2107,22 +3073,7 @@ class PlaybackService : MediaLibraryService() {
             }
             consumePreparedQueueNextInternal(target.id.ifBlank { resolved.id })
 
-            transitionNormalization?.let { normalizationProcessor.continueFromGain(it.appliedGain) }
-            primary.volume = 0f
-            primary.setMediaItem(
-                LevyraMediaItemFactory.build(resolved),
-                secondary.currentPosition.coerceAtLeast(0L)
-            )
-            RuntimeHooks.player(RuntimeSignal.PLAYER_PREPARE)
-            RuntimeHooks.hot(RuntimeSignal.HOT_PLAYER_PREPARE)
-            primary.prepare()
-
-            if (!awaitPrimaryHandoffReady(primary, secondary, targetIdentity, resolved.title)) return
-            if (!synchronizePrimaryHandoff(primary, secondary, targetIdentity)) return
-
-            fadePlayers(secondary, primary, PRIMARY_HANDOFF_FADE_MS) {
-                handoffStillValid(primary, secondary, targetIdentity)
-            }
+            if (!handBackToPrimary(primary, secondary, resolved, targetIdentity)) return
             queueEngine.updatePosition(primary.currentPosition)
             if (!isLocalPlaybackTrack(resolved)) prefetchServiceQueueNext()
         } catch (cancelled: CancellationException) {
@@ -2130,10 +3081,427 @@ class PlaybackService : MediaLibraryService() {
         } catch (error: Exception) {
             Timber.w(error, "Queue crossfade failed")
         } finally {
-            isQueueTransitionInProgress = false
-            primary.volume = 1f
-            releaseTransitionPlayer(secondary)
+            finishQueueTransition(primary, secondary)
         }
+    }
+
+    private fun analysisKey(track: Track): String =
+        TrackLoudnessMemory.key(LevyraMediaItemFactory.mediaId(track), track.source) ?: track.id
+
+    private fun autoMixPreferences(settings: LevyraAudioSettings) = AutoMixPreferences(
+        automatic = settings.autoMixAutomatic,
+        intensity = settings.autoMixIntensity,
+        smartLoop = settings.autoMixSmartLoop,
+        harmonicMixing = settings.autoMixHarmonic
+    )
+
+    private fun autoMixFallbackPlan(current: Track, next: Track, repeatMode: com.luc4n3x.levyra.domain.RepeatMode, videoMode: Boolean, shuffle: Boolean): AutoMixPlan? =
+        planAutoMix(
+            current = current,
+            next = next,
+            settings = currentAudioSettings.copy(
+                gaplessEnabled = true,
+                crossfadeSeconds = currentAudioSettings.crossfadeSeconds.takeIf { it > 0 } ?: AUTOMIX_FALLBACK_CROSSFADE_SECONDS,
+                djSoftMode = true
+            ),
+            repeatMode = repeatMode,
+            videoMode = videoMode,
+            lowRam = false,
+            shuffleEnabled = shuffle
+        )
+
+    private class AutoMixAttempt {
+        var secondary: ExoPlayer? = null
+        var session: AutoMixRenderSession? = null
+        var useFallback = false
+    }
+
+    private suspend fun runAutoMixTransition(
+        primary: ExoPlayer,
+        snapshot: PlaybackQueueSnapshot,
+        current: Track,
+        target: Track,
+        targetQueueIndex: Int,
+        fallback: AutoMixPlan?,
+        lowRam: Boolean
+    ) {
+        val repository = autoMixRepository ?: return
+        val loader = autoMixRegionLoader ?: return
+        val currentIdentity = playbackQueueIdentity(current)
+        val targetIdentity = playbackQueueIdentity(target)
+        val valid = { transitionStillValid(snapshot.generation, currentIdentity, targetIdentity, primary) }
+        val attempt = AutoMixAttempt()
+        try {
+            performAutoMixTransition(primary, snapshot, current, target, targetQueueIndex, lowRam, repository, loader, valid, attempt)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            Timber.w(error, "AutoMix transition failed")
+            attempt.useFallback = attempt.session == null
+        } finally {
+            attempt.session?.let(autoMixProcessor::cancel)
+            finishQueueTransition(primary, attempt.secondary)
+            AutoMixMonitor.update { if (it.phase == AutoMixPhase.FALLBACK) it else it.copy(phase = AutoMixPhase.IDLE, heardMixSeconds = 0.0) }
+        }
+        if (attempt.useFallback && valid()) {
+            if (fallback != null) runQueueTransition(primary, snapshot, current, target, targetQueueIndex, fallback)
+            else abandonedTransitionKey = transitionKey(snapshot.generation, targetIdentity)
+        }
+    }
+
+    private suspend fun performAutoMixTransition(
+        primary: ExoPlayer,
+        snapshot: PlaybackQueueSnapshot,
+        current: Track,
+        target: Track,
+        targetQueueIndex: Int,
+        lowRam: Boolean,
+        repository: AutoMixAnalysisRepository,
+        loader: AutoMixRegionLoader,
+        valid: () -> Boolean,
+        attempt: AutoMixAttempt
+    ) {
+        val currentIdentity = playbackQueueIdentity(current)
+        val targetIdentity = playbackQueueIdentity(target)
+        val resolved = resolveAutoMixTarget(currentIdentity, targetIdentity, target, snapshot.generation) ?: return
+        if (!valid()) return
+        val currentItem = primary.currentMediaItem ?: return
+        val incomingItem = LevyraMediaItemFactory.build(resolved)
+        val analyses = analyzeAutoMixDecks(primary, repository, current, currentItem, resolved, incomingItem, target.durationMs)
+        if (!valid()) return
+        val sampleRate = autoMixProcessor.configuredSampleRate
+        val plan = planAutoMix(primary, snapshot, current, target, analyses, sampleRate, lowRam, attempt) ?: return
+        if (plan.style == TransitionStyle.GAPLESS) {
+            autoMixFallback(AutoMixFallbackReason.SAME_RELEASE)
+            abandonedTransitionKey = transitionKey(snapshot.generation, targetIdentity)
+            return
+        }
+        val secondary = prepareTransitionPlayerWithDecoderFallback(resolved, snapshot, targetQueueIndex, valid)?.also { attempt.secondary = it } ?: run {
+            abandonedTransitionKey = transitionKey(snapshot.generation, targetIdentity)
+            return
+        }
+        secondary.seekTo((plan.incomingHandoverSeconds * 1000).toLong())
+        val armed = armAutoMix(primary, snapshot.generation, incomingItem, plan, sampleRate, lowRam, loader, valid, attempt) ?: return
+        attempt.session = armed
+        AutoMixMonitor.update { it.copy(phase = AutoMixPhase.READY) }
+        if (!awaitAutoMixStart(armed, valid)) return
+        isQueueTransitionInProgress = true
+        AutoMixMonitor.update { it.copy(phase = AutoMixPhase.MIXING) }
+        if (!followAutoMix(primary, secondary, armed)) return
+        AutoMixMonitor.update { it.copy(phase = AutoMixPhase.HANDOVER) }
+        completeAutoMixHandoff(primary, secondary, snapshot.generation, currentIdentity, targetIdentity, target, resolved)
+    }
+
+    private fun planAutoMix(
+        primary: ExoPlayer,
+        snapshot: PlaybackQueueSnapshot,
+        current: Track,
+        target: Track,
+        analyses: Pair<TrackAnalysis?, TrackAnalysis?>?,
+        sampleRate: Int,
+        lowRam: Boolean,
+        attempt: AutoMixAttempt
+    ): TransitionPlan? {
+        val outgoing = analyses?.first
+        val incoming = analyses?.second
+        if (outgoing == null || incoming == null) return abandonAutoMix(AutoMixFallbackReason.ANALYSIS_MISSING, attempt)
+        if (sampleRate <= 0) return abandonAutoMix(AutoMixFallbackReason.INCOMPATIBLE_OUTPUT, attempt)
+        val plan = TransitionPlanner.plan(
+            PlannerInput(
+                outgoing = outgoing,
+                incoming = incoming,
+                outgoingDurationSeconds = primary.duration / 1000.0,
+                earliestCueSeconds = primary.currentPosition / 1000.0 + AUTOMIX_PREPARE_SECONDS,
+                sameRelease = continuesSameRelease(current, target, snapshot.shuffleEnabled),
+                preferences = autoMixPreferences(currentAudioSettings),
+                maxRegionSeconds = if (lowRam) AUTOMIX_LOW_RAM_REGION_SECONDS else AUTOMIX_REGION_SECONDS
+            )
+        )
+        AutoMixMonitor.update { it.copy(plan = plan) }
+        return plan
+    }
+
+    private suspend fun armAutoMix(
+        primary: ExoPlayer,
+        generation: Long,
+        incomingItem: MediaItem,
+        plan: TransitionPlan,
+        sampleRate: Int,
+        lowRam: Boolean,
+        loader: AutoMixRegionLoader,
+        valid: () -> Boolean,
+        attempt: AutoMixAttempt
+    ): AutoMixRenderSession? {
+        val window = plan.incomingRegion(AUTOMIX_REGION_MARGIN_SECONDS)
+        val region = loader.load(
+            incomingItem,
+            window.start,
+            window.endInclusive,
+            sampleRate,
+            autoMixIncomingGain(),
+            (if (lowRam) AUTOMIX_LOW_RAM_REGION_SECONDS else AUTOMIX_REGION_SECONDS) + AUTOMIX_REGION_MARGIN_SECONDS
+        )
+        if (region == null || !valid()) {
+            autoMixFallback(AutoMixFallbackReason.DECODE_FAILED)
+            attempt.useFallback = region == null
+            return null
+        }
+        val renderer = withContext(Dispatchers.Default) { MixRenderer(plan, sampleRate, region) }
+        val armed = AutoMixRenderSession(renderer, generation)
+        if (primary.currentPosition / 1000.0 >= plan.outCueSeconds - 0.5 || !autoMixProcessor.arm(armed)) {
+            return abandonAutoMix(AutoMixFallbackReason.INCOMPATIBLE_OUTPUT, attempt)
+        }
+        return armed
+    }
+
+    private fun abandonAutoMix(reason: AutoMixFallbackReason, attempt: AutoMixAttempt): Nothing? {
+        autoMixFallback(reason)
+        attempt.useFallback = true
+        return null
+    }
+
+    private suspend fun completeAutoMixHandoff(
+        primary: ExoPlayer,
+        secondary: ExoPlayer,
+        generation: Long,
+        currentIdentity: String,
+        targetIdentity: String,
+        target: Track,
+        resolved: Track
+    ) {
+        val handedOff = queueEngine.handoffNext(
+            expectedGeneration = generation,
+            expectedCurrentIdentity = currentIdentity,
+            expectedNextIdentity = targetIdentity,
+            resolved = resolved
+        )
+        if (handedOff == null) {
+            Timber.w("AutoMix queue changed before compare-and-set handoff")
+            return
+        }
+        consumePreparedQueueNextInternal(target.id.ifBlank { resolved.id })
+        if (!handBackToPrimary(primary, secondary, resolved, targetIdentity)) return
+        queueEngine.updatePosition(primary.currentPosition)
+        if (!isLocalPlaybackTrack(resolved)) prefetchServiceQueueNext()
+    }
+
+    private suspend fun resolveAutoMixTarget(
+        currentIdentity: String,
+        targetIdentity: String,
+        target: Track,
+        generation: Long
+    ): Track? = awaitPreparedQueueTrackForTransition(currentIdentity, targetIdentity) ?: try {
+        withContext(Dispatchers.IO) { resolveQueueTrack(target) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Timber.w(error, "AutoMix next track unavailable")
+        abandonedTransitionKey = transitionKey(generation, targetIdentity)
+        null
+    }
+
+    private suspend fun analyzeAutoMixDecks(
+        primary: ExoPlayer,
+        repository: AutoMixAnalysisRepository,
+        current: Track,
+        currentItem: MediaItem,
+        resolved: Track,
+        incomingItem: MediaItem,
+        fallbackDurationMs: Long
+    ): Pair<TrackAnalysis?, TrackAnalysis?>? {
+        val durationMs = primary.duration
+        val incomingDurationMs = resolved.durationMs.takeIf { it > 0 } ?: fallbackDurationMs
+        val outgoingKey = analysisKey(current)
+        val incomingKey = analysisKey(resolved)
+        val outgoingCached = withContext(Dispatchers.IO) { repository.cached(outgoingKey) }
+        AutoMixMonitor.update {
+            it.copy(
+                phase = AutoMixPhase.ANALYZING,
+                outgoing = AutoMixDeckInfo(outgoingKey, current.title, current.artist, current.largeThumbnailUrl.ifBlank { current.thumbnailUrl }, outgoingCached),
+                incoming = AutoMixDeckInfo(incomingKey, resolved.title, resolved.artist, resolved.largeThumbnailUrl.ifBlank { resolved.thumbnailUrl }, null),
+                plan = null,
+                heardMixSeconds = 0.0,
+                fallbackReason = AutoMixFallbackReason.NONE
+            )
+        }
+        repository.retain(setOf(outgoingKey, incomingKey))
+        val outgoingRequest = withContext(Dispatchers.IO) { repository.request(outgoingKey, currentItem, durationMs) }
+        val incomingRequest = withContext(Dispatchers.IO) { repository.request(incomingKey, incomingItem, incomingDurationMs) }
+        val decisionBudget = (durationMs - primary.currentPosition - AUTOMIX_DECISION_MS).coerceAtLeast(0L)
+        val analyses = when {
+            decisionBudget > 0L -> withTimeoutOrNull(decisionBudget) { outgoingRequest.await() to incomingRequest.await() }
+            outgoingRequest.isCompleted && incomingRequest.isCompleted -> outgoingRequest.await() to incomingRequest.await()
+            else -> null
+        }
+        AutoMixMonitor.update { state ->
+            state.copy(
+                outgoing = state.outgoing?.copy(analysis = analyses?.first),
+                incoming = state.incoming?.copy(analysis = analyses?.second)
+            )
+        }
+        return analyses
+    }
+
+    private fun autoMixIncomingGain(): Float {
+        val incomingGain = if (transitionNormalization?.enabled == true) transitionNormalization?.metadataGain() else null
+        val outgoingGain = if (normalizationProcessor.enabled) normalizationProcessor.appliedGain else 1f
+        return ((incomingGain ?: outgoingGain) / outgoingGain.coerceAtLeast(0.05f)).coerceIn(0.1f, 4f)
+    }
+
+    private suspend fun awaitAutoMixStart(armed: AutoMixRenderSession, valid: () -> Boolean): Boolean {
+        while (armed.status == AutoMixRenderStatus.ARMED) {
+            if (!valid()) {
+                autoMixProcessor.cancel(armed)
+                return false
+            }
+            delay(CROSSFADE_TICK_MS)
+        }
+        if (armed.status != AutoMixRenderStatus.MIXING) {
+            autoMixFallback(AutoMixFallbackReason.CANCELLED)
+            return false
+        }
+        return true
+    }
+
+    private fun autoMixFallback(reason: AutoMixFallbackReason) {
+        Timber.d("AutoMix fallback %s", reason)
+        AutoMixMonitor.update { it.copy(phase = AutoMixPhase.FALLBACK, fallbackReason = reason) }
+    }
+
+    private suspend fun followAutoMix(primary: ExoPlayer, secondary: ExoPlayer, session: AutoMixRenderSession): Boolean {
+        val plan = session.plan
+        val renderer = session.renderer
+        var secondaryStarted = false
+        val aligner = HandoffAligner()
+        var aligned = false
+        while (true) {
+            if (autoMixInterrupted(primary, session)) return false
+            val heard = (primary.currentPosition / 1000.0 - plan.outCueSeconds).coerceAtLeast(0.0)
+            AutoMixMonitor.update { it.copy(heardMixSeconds = heard, peakLevel = session.peakLevel) }
+            if (!primary.playWhenReady) {
+                if (secondaryStarted) {
+                    secondary.pause()
+                    aligner.interrupt()
+                    aligned = false
+                }
+                delay(AUTOMIX_POLL_MS)
+                continue
+            }
+            secondaryStarted = driveAutoMixSecondary(secondary, renderer, heard, secondaryStarted)
+            if (aligned && !secondary.isPlaying) {
+                aligner.interrupt()
+                aligned = false
+            }
+            if (secondaryStarted && !aligned) {
+                aligned = stepAutoMixAlignment(aligner, renderer, secondary, heard) ?: return false
+            }
+            if (autoMixReadyForHandover(session, heard, aligned, secondaryStarted)) {
+                if (!secondary.isPlaying) return false
+                return runCrossfadeRamp(
+                    outgoing = primary,
+                    incoming = secondary,
+                    ramp = CrossfadeRamp(CrossfadeCurve.EqualGain, PRIMARY_HANDOFF_FADE_MS, INCOMING_AUDIBLE_TIMEOUT_MS),
+                    sessionPlayer = primary,
+                    outgoingRemainingMs = { Long.MAX_VALUE / 4 }
+                ) {
+                    session.status == AutoMixRenderStatus.MIXING || session.status == AutoMixRenderStatus.DRAINED
+                }
+            }
+            delay(if (secondaryStarted) CROSSFADE_TICK_MS else AUTOMIX_POLL_MS)
+        }
+    }
+
+    private fun autoMixInterrupted(primary: ExoPlayer, session: AutoMixRenderSession): Boolean =
+        session.status == AutoMixRenderStatus.CANCELLED ||
+            session.status == AutoMixRenderStatus.REJECTED ||
+            primary.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE ||
+            primary.playerError != null
+
+    private fun driveAutoMixSecondary(
+        secondary: ExoPlayer,
+        renderer: MixRenderer,
+        heard: Double,
+        started: Boolean
+    ): Boolean {
+        if (heard >= renderer.plan.unitRateTrackingStart(AUTOMIX_SECONDARY_LEAD_SECONDS) && !started) {
+            secondary.volume = 0f
+            secondary.seekTo((renderer.incomingReferenceSeconds(heard) * 1000).toLong().coerceAtLeast(0L))
+            secondary.play()
+            return true
+        }
+        if (started && !secondary.playWhenReady) secondary.play()
+        return started
+    }
+
+    private fun stepAutoMixAlignment(aligner: HandoffAligner, renderer: MixRenderer, secondary: ExoPlayer, heard: Double): Boolean? {
+        val reference = (renderer.incomingReferenceSeconds(heard) * 1000).toLong()
+        return when (
+            val step = aligner.step(
+                nowMs = SystemClock.elapsedRealtime(),
+                primaryPositionMs = secondary.currentPosition,
+                primaryPlaying = secondary.isPlaying,
+                secondaryPositionMs = reference,
+                primaryDurationMs = secondary.duration
+            )
+        ) {
+            HandoffAlignStep.Wait -> false
+            is HandoffAlignStep.Seek -> {
+                secondary.seekTo(step.positionMs)
+                false
+            }
+            is HandoffAlignStep.Aligned -> true
+            is HandoffAlignStep.Unaligned -> {
+                Timber.w("AutoMix handover fading with %d ms residual offset", step.offsetMs)
+                true
+            }
+            HandoffAlignStep.PrimarySilent -> null
+        }
+    }
+
+    private fun autoMixReadyForHandover(session: AutoMixRenderSession, heard: Double, aligned: Boolean, secondaryStarted: Boolean): Boolean {
+        val plan = session.plan
+        val late = heard >= plan.handoverMixSeconds + AUTOMIX_ALIGN_GRACE_SECONDS
+        return (aligned && heard >= plan.handoverMixSeconds) || (secondaryStarted && late) || session.status == AutoMixRenderStatus.DRAINED
+    }
+
+    private suspend fun handBackToPrimary(
+        primary: ExoPlayer,
+        secondary: ExoPlayer,
+        resolved: Track,
+        targetIdentity: String
+    ): Boolean {
+        transitionNormalization?.let { normalizationProcessor.continueFromGain(it.appliedGain) }
+        primary.volume = 0f
+        primary.setMediaItem(
+            LevyraMediaItemFactory.build(resolved),
+            secondary.currentPosition.coerceAtLeast(0L)
+        )
+        RuntimeHooks.player(RuntimeSignal.PLAYER_PREPARE)
+        RuntimeHooks.hot(RuntimeSignal.HOT_PLAYER_PREPARE)
+        primary.prepare()
+
+        if (!awaitPrimaryHandoffReady(primary, secondary, targetIdentity, resolved.title)) return false
+        if (!alignPrimaryHandoff(primary, secondary, targetIdentity)) return false
+        return runCrossfadeRamp(
+            outgoing = secondary,
+            incoming = primary,
+            ramp = CrossfadeRamp(CrossfadeCurve.EqualGain, PRIMARY_HANDOFF_FADE_MS, INCOMING_AUDIBLE_TIMEOUT_MS),
+            sessionPlayer = primary,
+            outgoingRemainingMs = { (secondary.duration - secondary.currentPosition).coerceAtLeast(0L) }
+        ) {
+            handoffStillValid(primary, secondary, targetIdentity)
+        }
+    }
+
+    private suspend fun finishQueueTransition(primary: ExoPlayer, secondary: ExoPlayer?) {
+        val endedWhileTransitionHeld = isQueueTransitionInProgress &&
+            primary.playbackState == Player.STATE_ENDED &&
+            currentCoroutineContext().isActive
+        isQueueTransitionInProgress = false
+        primary.volume = currentEffectiveBaseVolume()
+        releaseTransitionPlayer(secondary)
+        if (!endedWhileTransitionHeld) return
+        LevyraWidgetBridge.onTrackCompleted?.invoke()
+            ?: skipQueue(forward = true, respectRepeatOne = true, autoAdvance = true)
     }
 
     private suspend fun prepareTransitionPlayerWithDecoderFallback(
@@ -2197,73 +3565,39 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private suspend fun synchronizePrimaryHandoff(
+    private suspend fun alignPrimaryHandoff(
         primary: ExoPlayer,
         secondary: ExoPlayer,
         targetIdentity: String
     ): Boolean {
-        repeat(3) {
+        val aligner = HandoffAligner()
+        while (true) {
             if (!handoffStillValid(primary, secondary, targetIdentity)) return false
-            if (!awaitHandoffSecondaryReady(primary, secondary, targetIdentity)) return@repeat
-            if (!crossfadeHandoffNeedsResync(
-                    primary.currentPosition,
-                    secondary.currentPosition,
-                    PRIMARY_HANDOFF_SYNC_TOLERANCE_MS
+            if (primary.playerError != null || secondary.playerError != null) return false
+            if (secondary.playbackState == Player.STATE_ENDED) return false
+            when (
+                val step = aligner.step(
+                    nowMs = SystemClock.elapsedRealtime(),
+                    primaryPositionMs = primary.currentPosition,
+                    primaryPlaying = primary.isPlaying,
+                    secondaryPositionMs = secondary.currentPosition,
+                    primaryDurationMs = primary.duration
                 )
-            ) return true
-
-            if (resyncPrimaryHandoff(primary, secondary, targetIdentity)) return true
+            ) {
+                HandoffAlignStep.Wait -> Unit
+                is HandoffAlignStep.Seek -> primary.seekTo(step.positionMs)
+                is HandoffAlignStep.Aligned -> return true
+                is HandoffAlignStep.Unaligned -> {
+                    Timber.w("Crossfade handoff fading with %d ms residual offset", step.offsetMs)
+                    return true
+                }
+                HandoffAlignStep.PrimarySilent -> {
+                    Timber.w("Crossfade handoff primary player never became audible")
+                    return false
+                }
+            }
+            delay(CROSSFADE_TICK_MS)
         }
-        return primary.playbackState == Player.STATE_READY &&
-            handoffStillValid(primary, secondary, targetIdentity) &&
-            !crossfadeHandoffNeedsResync(
-                primary.currentPosition,
-                secondary.currentPosition,
-                PRIMARY_HANDOFF_SYNC_TOLERANCE_MS
-            )
-    }
-
-    private suspend fun awaitHandoffSecondaryReady(
-        primary: ExoPlayer,
-        secondary: ExoPlayer,
-        targetIdentity: String
-    ): Boolean {
-        if (crossfadeHandoffCanResync(secondary.playbackState)) return true
-        return withTimeoutOrNull(PRIMARY_HANDOFF_SYNC_TIMEOUT_MS) {
-            while (!crossfadeHandoffCanResync(secondary.playbackState)) {
-                if (!handoffStillValid(primary, secondary, targetIdentity)) return@withTimeoutOrNull false
-                delay(30L)
-            }
-            true
-        } == true
-    }
-
-    private suspend fun resyncPrimaryHandoff(
-        primary: ExoPlayer,
-        secondary: ExoPlayer,
-        targetIdentity: String
-    ): Boolean {
-        primary.seekTo(
-            crossfadeHandoffSeekPosition(
-                secondaryPositionMs = secondary.currentPosition,
-                durationMs = primary.duration,
-                leadMs = PRIMARY_HANDOFF_SYNC_LEAD_MS
-            )
-        )
-        return withTimeoutOrNull(PRIMARY_HANDOFF_SYNC_TIMEOUT_MS) {
-            while (true) {
-                if (!handoffStillValid(primary, secondary, targetIdentity)) return@withTimeoutOrNull false
-                if (primary.playerError != null) return@withTimeoutOrNull false
-                if (primary.playbackState == Player.STATE_READY &&
-                    !crossfadeHandoffNeedsResync(
-                        primary.currentPosition,
-                        secondary.currentPosition,
-                        PRIMARY_HANDOFF_SYNC_TOLERANCE_MS
-                    )
-                ) return@withTimeoutOrNull true
-                delay(30L)
-            }
-        } == true
     }
 
     private fun handoffStillValid(
@@ -2276,6 +3610,7 @@ class PlaybackService : MediaLibraryService() {
             current.repeatMode != com.luc4n3x.levyra.domain.RepeatMode.One &&
             primary.playWhenReady &&
             secondary.playWhenReady &&
+            primary.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             primary.currentMediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) != true
     }
 
@@ -2289,6 +3624,8 @@ class PlaybackService : MediaLibraryService() {
             configureNormalizationProcessor(
                 processor = this,
                 settings = currentAudioSettings,
+                loudnessKey = TrackLoudnessMemory.key(LevyraMediaItemFactory.mediaId(track), track.source)
+                    .takeUnless { track.isLiveRadio() },
                 youtubeLoudnessDb = track.youtubeLoudnessDb,
                 youtubePerceptualLoudnessDb = track.youtubePerceptualLoudnessDb,
                 replayGain = ReplayGainMetadata(
@@ -2318,11 +3655,20 @@ class PlaybackService : MediaLibraryService() {
             setConfiguration(parametricActive, currentAudioSettings.activeParametricProfile)
         }
         val spatial = StereoSpatialAudioProcessor().apply {
-            strength = if (currentAudioSettings.equalizerEnabled || parametricActive) {
+            strength = if (!currentAudioSettings.headphoneSpatializationEnabled && (currentAudioSettings.equalizerEnabled || parametricActive)) {
                 currentAudioSettings.virtualizer
             } else {
                 0
             }
+        }
+        val headphone = HeadphoneAudioProcessor().apply { enabled = currentAudioSettings.headphoneSpatializationEnabled }
+        transitionHeadphoneProcessor = headphone
+        val nightListening = NightListeningAudioProcessor().apply {
+            setConfiguration(
+                currentAudioSettings.nightListeningEnabled,
+                currentAudioSettings.nightListeningPreset,
+                currentAudioSettings.nightListeningTrimDb
+            )
         }
         val limiter = TruePeakLimiterAudioProcessor().apply {
             enabled = truePeakLimiterRequired(currentAudioSettings, parametricActive, currentAudioNormalization)
@@ -2357,6 +3703,9 @@ class PlaybackService : MediaLibraryService() {
                         equalizer,
                         parametricEqualizer,
                         spatial,
+                        headphone,
+                        nightListening,
+                        AdaptiveGainAudioProcessor(meterOutput = false),
                         limiter,
                         Pcm16OutputAudioProcessor()
                     )
@@ -2395,6 +3744,7 @@ class PlaybackService : MediaLibraryService() {
         }
         return builder
             .build()
+            .raisePlaybackThreadPriority()
             .also { transitionPlayer ->
                 preferredAudioRouteKey
                     ?.let { findLevyraAudioOutputDevice(audioManager, it) }
@@ -2404,27 +3754,46 @@ class PlaybackService : MediaLibraryService() {
             }
     }
 
-    private suspend fun fadePlayers(
+    private suspend fun runCrossfadeRamp(
         outgoing: ExoPlayer,
         incoming: ExoPlayer,
-        durationMs: Long,
-        isValid: () -> Boolean = { true }
-    ) {
-        val steps = (durationMs / TRANSITION_STEP_MS).toInt().coerceIn(8, 120)
-        val mediaStepMs = (durationMs / steps).coerceAtLeast(10L)
-        repeat(steps + 1) { step ->
-            if ((!outgoing.playWhenReady || !incoming.playWhenReady || !isValid()) && step < steps) {
+        ramp: CrossfadeRamp,
+        sessionPlayer: ExoPlayer,
+        outgoingRemainingMs: () -> Long,
+        isValid: () -> Boolean
+    ): Boolean {
+        while (true) {
+            if (!outgoing.playWhenReady || !incoming.playWhenReady || !isValid()) {
                 throw CancellationException("Playback paused during crossfade")
             }
-            val gains = equalPowerCrossfade(step.toFloat() / steps.toFloat())
-            outgoing.volume = gains.outgoing
-            incoming.volume = gains.incoming
-            if (step < steps) {
-                val stepDelay = crossfadeStepWallClockMs(mediaStepMs, outgoing.playbackParameters.speed)
-                delay(stepDelay)
+            if (sessionPlayer.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                throw CancellationException("Playback suppressed during crossfade")
             }
+            val base = currentEffectiveBaseVolume()
+            when (
+                val step = ramp.step(
+                    nowMs = SystemClock.elapsedRealtime(),
+                    incomingPositionMs = incoming.currentPosition,
+                    incomingPlaying = incoming.isPlaying,
+                    outgoingRemainingMs = outgoingRemainingMs()
+                )
+            ) {
+                is CrossfadeRampStep.Gains -> {
+                    outgoing.volume = step.outgoing * base
+                    incoming.volume = step.incoming * base
+                }
+                CrossfadeRampStep.Complete -> {
+                    outgoing.volume = 0f
+                    incoming.volume = base
+                    return true
+                }
+                CrossfadeRampStep.IncomingSilent -> return false
+            }
+            delay(CROSSFADE_TICK_MS)
         }
     }
+
+    private fun transitionKey(generation: Long, targetIdentity: String): String = "$generation:$targetIdentity"
 
     private fun transitionStillValid(
         generation: Long,
@@ -2553,8 +3922,28 @@ class PlaybackService : MediaLibraryService() {
         queueTransitionJob?.cancel()
         queueTransitionJob = null
         isQueueTransitionInProgress = false
-        activePlayer?.volume = 1f
+        activePlayer?.volume = currentEffectiveBaseVolume()
         releaseTransitionPlayer()
+    }
+
+    private fun currentEffectiveBaseVolume(): Float {
+        val wakeState = _gentleWakeRuntimeStateFlow.value
+        val baseline = sleepFadeBaselineVolume ?: 1f
+        val targetMultiplier = PlaybackPriorityCoordinator.effectivePlayerVolume(
+            gentleWakeActive = wakeState.active,
+            gentleWakeVolume = wakeState.currentVolumeFraction,
+            sleepFadeVolume = sleepTimer.currentFadeVolume()
+        )
+        return (baseline * targetMultiplier).coerceIn(0f, 1f)
+    }
+
+    private fun applySleepTimbreSoftness(softness: Float) {
+        val previousActive = sleepTimbreProcessor.currentTargetSoftness() > 0.001f
+        sleepTimbreProcessor.setTargetSoftness(softness)
+        val nowActive = sleepTimbreProcessor.currentTargetSoftness() > 0.001f
+        if (previousActive != nowActive) {
+            refreshAudioOffloadPolicy()
+        }
     }
 
     private fun applySleepFadeVolume(volume: Float) {
@@ -2566,6 +3955,7 @@ class PlaybackService : MediaLibraryService() {
                 .onFailure { Timber.w(it, "Sleep timer volume restore failed") }
             return
         }
+        if (pureDirect?.requested == true && pureDirect?.controlsGain != true) return
         val baseline = sleepFadeBaselineVolume ?: player.volume.also { sleepFadeBaselineVolume = it }
         runCatching { player.volume = (baseline * volume).coerceIn(0f, 1f) }
             .onFailure { Timber.w(it, "Sleep timer fade failed") }
@@ -2613,10 +4003,10 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         Timber.w("Skipping track after unrecoverable playback error")
-        skipQueue(forward = true, respectRepeatOne = false, autoAdvance = true) {
+        skipQueue(forward = true, respectRepeatOne = false, autoAdvance = true) { playing ->
             serviceRecoveryExhausted = false
             serviceRecoveryAttempts = 0
-            markPlaybackExpected(true, force = true)
+            markPlaybackExpected(playing, force = true)
         }
     }
 
@@ -2639,8 +4029,352 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun pausePlaybackForSleepTimer() {
+        pausePlaybackForSleepTimer(PlaybackSleepTimerMode.CLASSIC)
+        if (true) return
         cancelQueueTransition()
         mediaSession?.player?.pause()
+    }
+
+    private fun pausePlaybackForSleepTimer(
+        mode: PlaybackSleepTimerMode
+    ) {
+        if (mode == PlaybackSleepTimerMode.SLEEP_WITH_MUSIC) {
+            captureMorningResumeSnapshotIfNeeded()
+        }
+        applySleepTimbreSoftness(0f)
+        applySleepFadeVolume(1f)
+        cancelQueueTransition()
+        mediaSession?.player?.pause()
+    }
+
+    private fun captureMorningResumeSnapshotIfNeeded() {
+        val prefs = LevyraPreferences(this)
+        val currentSleepSettings = sleepWithMusicSettings.normalized()
+        if (!currentSleepSettings.morningResumeEnabled) return
+        val player = mediaSession?.player ?: activePlayer ?: return
+        val queueSnapshot = queueEngine.state.value
+        val activeTrack = queueSnapshot.currentTrack ?: return
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val now = ZonedDateTime.now()
+        val promptAt = MorningResumeSnapshot.computeMorningPromptTime(
+            now = now,
+            sleepSettings = currentSleepSettings,
+            gentleWakeSettings = prefs.gentleWakeSettings()
+        )
+        val snapshot = MorningResumeSnapshot(
+            track = activeTrack,
+            positionMs = if (activeTrack.isLiveRadio()) 0L else positionMs,
+            queue = queueSnapshot.tracks.ifEmpty { listOf(activeTrack) },
+            queueIndex = queueSnapshot.currentIndex.coerceAtLeast(0),
+            shuffleEnabled = queueSnapshot.shuffleEnabled,
+            repeatMode = queueSnapshot.repeatMode,
+            isLiveRadio = activeTrack.isLiveRadio(),
+            radioStationUuid = activeTrack.id.removePrefix("live-radio:"),
+            capturedAtEpochMs = now.toInstant().toEpochMilli(),
+            promptAtEpochMs = promptAt.toInstant().toEpochMilli(),
+            dismissed = false
+        )
+        serviceScope.launch(Dispatchers.IO) {
+            prefs.setMorningResumeSnapshot(snapshot)
+            GentleWakeScheduler.scheduleMorningResumePrompt(this@PlaybackService, snapshot)
+        }
+    }
+
+    private fun isAndroidAutoSessionConnected(): Boolean {
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+        if (uiModeManager?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_CAR) {
+            return true
+        }
+        val controllers = mediaSession?.connectedControllers.orEmpty()
+        return controllers.any { info ->
+            val pkg = info.packageName
+            pkg.contains("projection.gearhead", ignoreCase = true) ||
+                pkg.contains("android.auto", ignoreCase = true) ||
+                pkg.contains("com.google.android.carassistant", ignoreCase = true)
+        }
+    }
+
+    private fun syncMotionGestureContext() {
+        val playing = activePlayer?.isPlaying == true
+        val alarmRinging = _gentleWakeRuntimeStateFlow.value.active &&
+            !_gentleWakeRuntimeStateFlow.value.previewActive
+        motionGestureController.updatePlaybackContext(
+            playing = playing,
+            alarmRinging = alarmRinging,
+            autoConnected = isAndroidAutoSessionConnected()
+        )
+    }
+
+    private fun handleMotionFlipToPause() {
+        val player = mediaSession?.player ?: activePlayer ?: return
+        if (!player.isPlaying) return
+        pausedByRouteLossAtMs = null
+        lostRouteWasBluetooth = false
+        runCatching { player.pause() }.onFailure { Timber.w(it, "Flip-to-pause failed") }
+    }
+
+    private fun handleMotionShakeToSkip() {
+        val player = mediaSession?.player ?: activePlayer ?: return
+        if (!player.isPlaying || !canSkipToNextTrack()) return
+        val widgetNext = LevyraWidgetBridge.onNext
+        if (widgetNext != null) {
+            widgetNext.invoke()
+        } else {
+            skipQueue(forward = true, respectRepeatOne = false, allowRewind = false)
+        }
+    }
+
+    private fun startGentleWakeInternal(
+        settings: GentleWakeSettings,
+        isPreview: Boolean
+    ) {
+        val normalized = settings.normalized()
+        if (pureDirect?.requested == true) pureDirect?.disable(resume = false)
+        sleepTimer.cancel()
+        applySleepTimbreSoftness(0f)
+        gentleWakeCrescendoJob?.cancel()
+        gentleWakeCrescendoJob = serviceScope.launch {
+            val prefs = LevyraPreferences(this@PlaybackService)
+            val languageCode = prefs.languageCode()
+            val resolved = withContext(Dispatchers.IO) {
+                GentleWakePlaybackCoordinator.resolveAlarmSource(
+                    context = this@PlaybackService,
+                    settings = normalized,
+                    languageCode = languageCode
+                )
+            }
+            val firstTrack = resolved.tracks.firstOrNull() ?: return@launch
+            val totalDurationMs = if (isPreview) {
+                15_000L
+            } else {
+                normalized.crescendoMinutes * 60_000L
+            }
+            val initialVol = GentleWakeCurve.volumeAt(0L, totalDurationMs, normalized.maxVolumeFraction)
+            _gentleWakeRuntimeStateFlow.value = GentleWakeRuntimeState(
+                active = true,
+                snoozedUntilEpochMs = 0L,
+                currentVolumeFraction = initialVol,
+                targetVolumeFraction = normalized.maxVolumeFraction,
+                crescendoDurationMs = totalDurationMs,
+                elapsedMs = 0L,
+                sourceTitle = resolved.displayTitle,
+                usingEmergencyFallback = resolved.usingEmergencyFallback,
+                previewActive = isPreview
+            )
+            syncMotionGestureContext()
+
+            if (!isPreview) {
+                GentleWakeScheduler.postGentleWakeRingingNotification(
+                    context = this@PlaybackService,
+                    languageCode = languageCode,
+                    sourceTitle = resolved.displayTitle,
+                    usingEmergencyFallback = resolved.usingEmergencyFallback
+                )
+                GentleWakeScheduler.apply(this@PlaybackService, normalized)
+            }
+
+            val player = activePlayer ?: return@launch
+            cancelQueueTransition()
+            val playTrack = gentleWakePlayableTrack(firstTrack)
+            val alarmTracks = if (playTrack == null) {
+                listOf(gentleWakeToneTrack(languageCode))
+            } else {
+                resolved.tracks
+            }
+            gentleWakePlayingTone = playTrack == null ||
+                playTrack.id == GentleWakeToneGenerator.BUILT_IN_TONE_TRACK_ID
+
+            if (queueEngine.isTransientPlaybackActive) {
+                queueEngine.replaceTransient(alarmTracks, 0)
+            } else {
+                val preserved = queueEngine.state.value
+                gentleWakePreservedQueue = preserved
+                gentleWakePreservedRepeatMode = player.repeatMode
+                queueEngine.beginTransientPlayback(preserved, alarmTracks, 0)
+            }
+            if (playTrack == null) markGentleWakeEmergencyFallback(languageCode)
+            setGentleWakeAlarmAudio(player, alarmActive = true)
+            player.volume = initialVol
+            player.repeatMode = if (alarmTracks.size <= 1) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
+            player.setMediaItem(LevyraMediaItemFactory.build(playTrack ?: alarmTracks.first()), 0L)
+            player.prepare()
+            player.play()
+
+            runGentleWakeRamp(player, totalDurationMs, normalized.maxVolumeFraction, isPreview)
+        }
+    }
+
+    private suspend fun gentleWakePlayableTrack(firstTrack: Track): Track? {
+        val local = firstTrack.streamUrl.startsWith("file://") ||
+            firstTrack.streamUrl.startsWith("content://") ||
+            firstTrack.streamUrl.startsWith("/")
+        if (local) return firstTrack
+        if (firstTrack.isLiveRadio()) {
+            return firstTrack.takeIf(GentleWakePlaybackCoordinator::isRemoteAlarmCandidate)
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching { resolveSkipTarget(firstTrack, autoAdvance = false) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+        }
+    }
+
+    private fun setGentleWakeAlarmAudio(player: ExoPlayer, alarmActive: Boolean) {
+        if (alarmActive) {
+            if (gentleWakeRestoreAudioAttributes == null) gentleWakeRestoreAudioAttributes = player.audioAttributes
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_ALARM)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false
+            )
+        } else {
+            val restore = gentleWakeRestoreAudioAttributes ?: return
+            gentleWakeRestoreAudioAttributes = null
+            player.setAudioAttributes(restore, true)
+        }
+    }
+
+    private suspend fun gentleWakeToneTrack(languageCode: String): Track {
+        val copy = com.luc4n3x.levyra.ui.i18n.smartListeningCopyForCode(languageCode)
+        return withContext(Dispatchers.IO) {
+            GentleWakeToneGenerator.ensureToneTrack(
+                context = this@PlaybackService,
+                title = copy.builtInToneName,
+                subtitle = copy.builtInToneSubtitle
+            )
+        }
+    }
+
+    private fun markGentleWakeEmergencyFallback(languageCode: String) {
+        val state = _gentleWakeRuntimeStateFlow.value
+        if (!state.active) return
+        val toneName = com.luc4n3x.levyra.ui.i18n.smartListeningCopyForCode(languageCode).builtInToneName
+        _gentleWakeRuntimeStateFlow.value = state.copy(sourceTitle = toneName, usingEmergencyFallback = true)
+        if (!state.previewActive) {
+            GentleWakeScheduler.postGentleWakeRingingNotification(
+                context = this,
+                languageCode = languageCode,
+                sourceTitle = toneName,
+                usingEmergencyFallback = true
+            )
+        }
+    }
+
+    private suspend fun fallBackToGentleWakeTone(player: ExoPlayer) {
+        if (gentleWakePlayingTone) return
+        gentleWakePlayingTone = true
+        val languageCode = LevyraPreferences(this).languageCode()
+        val tone = gentleWakeToneTrack(languageCode)
+        if (!_gentleWakeRuntimeStateFlow.value.active) return
+        Timber.w("GentleWake source failed; ringing the built-in tone")
+        queueEngine.replaceTransient(listOf(tone), 0)
+        markGentleWakeEmergencyFallback(languageCode)
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.setMediaItem(LevyraMediaItemFactory.build(tone), 0L)
+        player.prepare()
+        player.play()
+    }
+
+    private suspend fun CoroutineScope.runGentleWakeRamp(
+        player: ExoPlayer,
+        totalDurationMs: Long,
+        maxVolumeFraction: Float,
+        isPreview: Boolean
+    ) {
+        val requestedAtMs = SystemClock.elapsedRealtime()
+        var rampStartedAtMs = -1L
+        var lastHealthyAtMs = requestedAtMs
+        while (isActive && _gentleWakeRuntimeStateFlow.value.active) {
+            val nowMs = SystemClock.elapsedRealtime()
+            val playbackReady = player.playbackState == Player.STATE_READY
+            if (playbackReady || !player.playWhenReady) lastHealthyAtMs = nowMs
+            if (!gentleWakePlayingTone && GentleWakePlaybackCoordinator.shouldFallBackToTone(
+                    hasPlayerError = player.playerError != null,
+                    playWhenReady = player.playWhenReady,
+                    playbackReady = playbackReady,
+                    lastHealthyAtMs = lastHealthyAtMs,
+                    nowMs = nowMs
+                )
+            ) {
+                fallBackToGentleWakeTone(player)
+                lastHealthyAtMs = SystemClock.elapsedRealtime()
+            }
+            if (rampStartedAtMs < 0L &&
+                (player.isPlaying || nowMs - requestedAtMs >= GENTLE_WAKE_RAMP_START_GRACE_MS)
+            ) {
+                rampStartedAtMs = nowMs
+            }
+            val elapsed = if (rampStartedAtMs < 0L) 0L else (nowMs - rampStartedAtMs).coerceAtLeast(0L)
+            val nextVol = GentleWakeCurve.volumeAt(elapsed, totalDurationMs, maxVolumeFraction)
+            player.volume = nextVol
+            _gentleWakeRuntimeStateFlow.value = _gentleWakeRuntimeStateFlow.value.copy(
+                currentVolumeFraction = nextVol,
+                elapsedMs = elapsed.coerceAtMost(totalDurationMs)
+            )
+            if (isPreview && elapsed >= totalDurationMs) {
+                stopGentleWakeInternal(markDismissedForToday = false)
+                return
+            }
+            delay(200L)
+        }
+    }
+
+    private fun snoozeGentleWakeInternal(customDelayMs: Long? = null) {
+        gentleWakeCrescendoJob?.cancel()
+        gentleWakeCrescendoJob = serviceScope.launch {
+            val player = activePlayer
+            val startVol = player?.volume ?: _gentleWakeRuntimeStateFlow.value.currentVolumeFraction
+            val fadeDurationMs = 900L
+            val startedAt = SystemClock.elapsedRealtime()
+            while (player != null && isActive) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                if (elapsed >= fadeDurationMs) break
+                player.volume = GentleWakeCurve.snoozeFadeOutVolume(startVol, elapsed, fadeDurationMs)
+                delay(60L)
+            }
+            player?.pause()
+            player?.volume = 1f
+            player?.let { setGentleWakeAlarmAudio(it, alarmActive = false) }
+            val settings = LevyraPreferences(this@PlaybackService).gentleWakeSettings()
+            val snoozeUntil = GentleWakeScheduler.scheduleSnooze(this@PlaybackService, settings, customDelayMs)
+            GentleWakeScheduler.cancelGentleWakeNotification(this@PlaybackService)
+            _gentleWakeRuntimeStateFlow.value = GentleWakeRuntimeState(
+                active = false,
+                snoozedUntilEpochMs = snoozeUntil,
+                targetVolumeFraction = settings.maxVolumeFraction
+            )
+            syncMotionGestureContext()
+        }
+    }
+
+    private fun stopGentleWakeInternal(markDismissedForToday: Boolean) {
+        gentleWakeCrescendoJob?.cancel()
+        gentleWakeCrescendoJob = null
+        val player = activePlayer
+        val wasPreview = _gentleWakeRuntimeStateFlow.value.previewActive
+        player?.pause()
+        player?.volume = 1f
+        player?.let { setGentleWakeAlarmAudio(it, alarmActive = false) }
+        gentleWakePreservedQueue?.let { preserved ->
+            gentleWakePreservedQueue = null
+            player?.repeatMode = gentleWakePreservedRepeatMode
+            player?.stop()
+            player?.clearMediaItems()
+            queueEngine.endTransientPlayback(preserved)
+        }
+        GentleWakeScheduler.cancelGentleWakeNotification(this)
+        _gentleWakeRuntimeStateFlow.value = GentleWakeRuntimeState()
+        syncMotionGestureContext()
+        if (markDismissedForToday && !wasPreview) {
+            serviceScope.launch(Dispatchers.IO) {
+                val prefs = LevyraPreferences(this@PlaybackService)
+                val updated = prefs.gentleWakeSettings().copy(dismissedDateIso = LocalDate.now().toString())
+                prefs.setGentleWakeSettings(updated)
+                GentleWakeScheduler.clearSnooze(this@PlaybackService, updated)
+            }
+        }
     }
 
     private fun releaseTransitionPlayer(expected: ExoPlayer? = null) {
@@ -2648,6 +4382,7 @@ class PlaybackService : MediaLibraryService() {
         if (expected != null && player !== expected) return
         transitionPlayer = null
         transitionNormalization = null
+        transitionHeadphoneProcessor = null
         runCatching { player.pause() }
             .onFailure { Timber.w(it, "Queue crossfade secondary pause failed") }
         runCatching { player.clearMediaItems() }
@@ -2672,6 +4407,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        CrashReporting.record("playback service task removed")
         val player = mediaSession?.player
         val playbackExpected = playbackStateStore.getBoolean(KEY_PLAYBACK_EXPECTED, false)
         val keepAlive = player != null &&
@@ -2681,7 +4417,42 @@ class PlaybackService : MediaLibraryService() {
         if (!keepAlive) pauseAllPlayersAndStopSelf()
     }
 
+    private fun trackSmartResume(player: Player, playWhenReady: Boolean, reason: Int) {
+        val mediaKey = player.currentMediaItem?.mediaId.orEmpty()
+        if (playWhenReady) {
+            if (player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) applySmartResume(player)
+            return
+        }
+        when (reason) {
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> smartResumeTracker.onInterrupted(SmartResumeCause.FocusLoss, mediaKey)
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> smartResumeTracker.onInterrupted(SmartResumeCause.OutputLost, mediaKey)
+            Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG -> smartResumeTracker.onInterrupted(SmartResumeCause.SuppressedOutput, mediaKey)
+            else -> smartResumeTracker.onUserTookControl()
+        }
+    }
+
+    private fun applySmartResume(player: Player) {
+        if (!smartResumeTracker.hasPendingInterruption) return
+        val settings = requestedAudioSettings
+        val duration = player.duration
+        val target = smartResumeTracker.onResumed(
+            enabled = settings.smartResumeEnabled,
+            profile = settings.smartResumeProfile,
+            minPauseSeconds = settings.smartResumeMinPauseSeconds,
+            media = SmartResumeMedia(
+                key = player.currentMediaItem?.mediaId.orEmpty(),
+                positionMs = player.currentPosition,
+                durationMs = if (duration == C.TIME_UNSET) 0L else duration,
+                seekable = player.isCurrentMediaItemSeekable,
+                live = player.isCurrentMediaItemLive || isLiveRadioMediaItem(player.currentMediaItem)
+            )
+        ) ?: return
+        player.seekTo(target)
+    }
+
     override fun onDestroy() {
+        CrashReporting.record("playback service destroyed")
+        AdaptiveListeningBus.setPlaybackActive(false)
         RuntimeHooks.dsp(RuntimeSignal.DSP_RELEASED)
         queueSkipJob?.cancel()
         clearPreparedQueueNextInternal()
@@ -2694,6 +4465,10 @@ class PlaybackService : MediaLibraryService() {
         queueTransitionMonitorJob?.cancel()
         sleepTimerStateJob?.cancel()
         automationSettingsJob?.cancel()
+        motionControlSettingsJob?.cancel()
+        sleepWithMusicSettingsJob?.cancel()
+        gentleWakeCrescendoJob?.cancel()
+        motionGestureController.release()
         systemMediaActions?.detach()
         systemMediaActions = null
         studioWidgetSync.detach()
@@ -2704,6 +4479,7 @@ class PlaybackService : MediaLibraryService() {
         sleepTimer.cancel()
         _sleepTimerStateFlow.value = PlaybackSleepTimerState.Disabled
         _liveRadioMetadataFlow.value = LiveRadioStreamMetadata()
+        _liveRadioSongArtworkFlow.value = null
         _remotePlaybackStateFlow.value = RemotePlaybackState()
         if (!appExitRequested) mediaSession?.player?.let { queueEngine.updatePosition(it.currentPosition) }
         releasePlaybackWakeLock()
@@ -2711,6 +4487,10 @@ class PlaybackService : MediaLibraryService() {
             if (activeService === this) activeService = null
         }
         if (::autoLibrary.isInitialized) autoLibrary.close()
+        spectrumClockPublisher?.release()
+        spectrumClockPublisher = null
+        pureDirect?.close()
+        pureDirect = null
         serviceScope.cancel()
         mediaSession?.run {
             RuntimeHooks.player(RuntimeSignal.PLAYER_RELEASED)
@@ -2748,7 +4528,7 @@ class PlaybackService : MediaLibraryService() {
         )
         castHandoffJob?.cancel()
         castHandoffJob = serviceScope.launch(Dispatchers.IO) {
-            val resolved = window.map { track -> resolver.resolve(track, isVideoMode = false) }
+            val resolved = window.map { track -> resolver.resolve(track, isVideoMode = false, allowLocalAudio = false) }
             val currentState = queueEngine.state.value
             if (currentState.generation != generation ||
                 currentState.currentTrack?.let(::playbackQueueIdentity) != playbackQueueIdentity(current)
@@ -2823,6 +4603,7 @@ class PlaybackService : MediaLibraryService() {
             )
         }
         LevyraAudioOutputRepository.publish(snapshot)
+        reapplySmartAudioProfileIfRouteChanged(snapshot.active)
     }
 
     private suspend fun selectAudioOutput(routeKey: String?) {
@@ -2835,6 +4616,7 @@ class PlaybackService : MediaLibraryService() {
         }
         if (routeKey == null) {
             clearPreferredAudioOutput()
+            if (pureDirect?.requested == true) pureDirect?.disable()
             audioRouteSelectionState = LevyraAudioRouteSelectionState.Idle
             refreshAudioRouteCenterState()
             return
@@ -2861,6 +4643,7 @@ class PlaybackService : MediaLibraryService() {
             refreshAudioRouteCenterState()
             return
         }
+        if (pureDirect?.requested == true) pureDirect?.disable()
         delay(AUDIO_ROUTE_SELECTION_VERIFY_MS)
         val activeRouteKey = queryLevyraAudioOutputState(
             audioManager,
@@ -2983,6 +4766,27 @@ class PlaybackService : MediaLibraryService() {
             stickyRestoreJob?.isActive == true ||
             queueSkipJob?.isActive == true
 
+    private fun cancelPendingPlaybackRecovery() {
+        playbackRecoveryGuard.invalidate()
+        serviceRecoveryJob?.cancel()
+        serviceRecoveryJob = null
+        stickyRestoreJob?.cancel()
+        stickyRestoreJob = null
+        markPlaybackExpected(false, force = true)
+        releasePlaybackWakeLock()
+    }
+
+    private fun recoveryQueueKey(): String {
+        val queue = queueEngine.state.value
+        return "${queue.spaceId}:${queue.currentTrack?.let(::playbackQueueIdentity).orEmpty()}"
+    }
+
+    private fun captureRecoveryRequest(): PlaybackRecoveryRequest =
+        playbackRecoveryGuard.capture(recoveryQueueKey())
+
+    private fun isRecoveryRequestCurrent(request: PlaybackRecoveryRequest): Boolean =
+        playbackRecoveryGuard.isCurrent(request, recoveryQueueKey())
+
     private fun shouldPreservePlaybackExpectation(player: Player): Boolean =
         isPlaybackRecoveryInFlight() &&
             (player.mediaItemCount == 0 ||
@@ -3013,24 +4817,30 @@ class PlaybackService : MediaLibraryService() {
     private data class ServiceRecoveryPlan(
         val localPlayback: Boolean,
         val delaysMs: LongArray,
-        val positionMs: Long
+        val positionMs: Long,
+        val request: PlaybackRecoveryRequest
     )
 
     private fun discardIncompatiblePlaybackCache(error: PlaybackException) {
-        if (isLiveRadioMediaItem(mediaSession?.player?.currentMediaItem ?: activePlayer?.currentMediaItem)) return
+        val mediaItem = mediaSession?.player?.currentMediaItem ?: activePlayer?.currentMediaItem
+        if (isLiveRadioMediaItem(mediaItem)) return
         val reason = playbackFailureReasonOf(error)
         val plan = playbackRecoveryPlanFor(classifyPlaybackFailureReason(reason))
-        if (!plan.invalidateCache) return
         val track = queueEngine.state.value.currentTrack ?: return
         if (isLocalPlaybackTrack(track)) return
-        val videoMode = mediaSession?.player?.currentMediaItem
-            ?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) == true
-        val keys = playbackCacheKeysToDiscard(
-            streamKey = LevyraPlaybackCacheKey.stream(track),
-            videoKey = LevyraPlaybackCacheKey.video(track),
-            videoMode = videoMode,
-            hasSeparateVideoStream = track.videoStreamUrl.isNotBlank()
-        )
+        val configuration = mediaItem?.localConfiguration
+        val mediaItemUri = configuration?.uri?.toString()?.takeIf(::isPlaybackCacheOnlyUri) ?: track.streamUrl
+        val videoMode = mediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) == true
+        val keys = failedPlaybackCacheKeys(mediaItemUri, configuration?.customCacheKey, plan.invalidateCache) {
+            playbackCacheKeysToDiscard(
+                streamKey = LevyraPlaybackCacheKey.stream(track),
+                videoKey = LevyraPlaybackCacheKey.video(track),
+                videoMode = videoMode,
+                hasSeparateVideoStream = track.videoStreamUrl.isNotBlank()
+            )
+        }
+        if (keys.isEmpty()) return
+        if (isPlaybackCacheOnlyUri(mediaItemUri)) keys.forEach(PlaybackCacheHintStore::forgetCacheKey)
         serviceScope.launch(Dispatchers.IO) {
             val cache = runCatching { LevyraMediaCache.get(this@PlaybackService) }.getOrNull() ?: return@launch
             keys.forEach { key ->
@@ -3045,19 +4855,32 @@ class PlaybackService : MediaLibraryService() {
     private fun scheduleServiceRecovery(error: PlaybackException) {
         val plan = serviceRecoveryPlan() ?: return
         RuntimeHooks.player(RuntimeSignal.PLAYER_RECOVERY)
+        serviceRecoveryRequest = plan.request
         serviceRecoveryJob = serviceScope.launch {
             runServiceRecovery(error, plan)
         }
     }
 
+    private fun hasCurrentServiceRecovery(): Boolean {
+        if (serviceRecoveryJob?.isActive != true) return false
+        if (serviceRecoveryRequest?.let(::isRecoveryRequestCurrent) == true) return true
+        serviceRecoveryJob?.cancel()
+        serviceRecoveryJob = null
+        serviceRecoveryAttempts = 0
+        serviceRecoveryExhausted = false
+        releasePlaybackWakeLock()
+        return false
+    }
+
     private fun serviceRecoveryPlan(): ServiceRecoveryPlan? {
-        if (serviceRecoveryJob?.isActive == true) return null
+        if (hasCurrentServiceRecovery()) return null
         if (!isPlaybackRecoveryExpected()) return null
         val localPlayback = isCurrentPlaybackLocal()
         return ServiceRecoveryPlan(
             localPlayback = localPlayback,
             delaysMs = if (localPlayback) LOCAL_RECOVERY_DELAYS_MS else ONLINE_RECOVERY_DELAYS_MS,
-            positionMs = mediaSession?.player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            positionMs = mediaSession?.player?.currentPosition?.coerceAtLeast(0L) ?: 0L,
+            request = captureRecoveryRequest()
         )
     }
 
@@ -3065,6 +4888,7 @@ class PlaybackService : MediaLibraryService() {
         if (awaitUiRecovery(plan.localPlayback)) return
         var awaitedConnectivity = false
         while (isPlaybackRecoveryExpected()) {
+            if (!isRecoveryRequestCurrent(plan.request)) return
             if (finishHealthyServiceRecovery()) return
             if (awaitRecoveryConnectivity(plan.localPlayback)) {
                 awaitedConnectivity = true
@@ -3134,11 +4958,13 @@ class PlaybackService : MediaLibraryService() {
         val attempt = serviceRecoveryAttempts++
         acquirePlaybackWakeLock()
         delay(plan.delaysMs[attempt])
+        if (!isRecoveryRequestCurrent(plan.request)) return true
         if (stopServiceRecoveryPausedByUser()) return true
         val restored = restoreCurrentPlayback(
             positionMs = plan.positionMs,
             preferFreshResolution = !plan.localPlayback && hasInternetCapableNetwork(),
-            activeRecovery = true
+            activeRecovery = true,
+            request = plan.request
         )
         if (!restored && stopServiceRecoveryPausedByUser()) return true
         if (restored) {
@@ -3193,20 +5019,25 @@ class PlaybackService : MediaLibraryService() {
         }
         if (player.mediaItemCount > 0 || player.playWhenReady) return
         val snapshot = restoreQueueSnapshot()
+        if (player.mediaItemCount > 0 || player.playWhenReady) return
         val currentTrack = snapshot.currentTrack ?: run {
             stopStickyRestore(startId)
             return
         }
-        if (!awaitStickyRestoreConnectivity(currentTrack)) {
+        val request = captureRecoveryRequest()
+        if (!awaitStickyRestoreConnectivity(currentTrack, request)) {
+            if (!isRecoveryRequestCurrent(request)) return
             if (isStickyRestoreExpired()) stopStickyRestore(startId)
             return
         }
         val restored = restoreCurrentPlayback(
             snapshot.positionMs,
             preferFreshResolution = !isLocalPlaybackTrack(currentTrack),
-            activeRecovery = false
+            activeRecovery = false,
+            request = request
         )
         if (!restored) {
+            if (!isRecoveryRequestCurrent(request)) return
             Timber.w("Sticky background playback restore failed")
             stopStickyRestore(startId)
         }
@@ -3226,10 +5057,11 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private suspend fun awaitStickyRestoreConnectivity(
-        track: com.luc4n3x.levyra.domain.Track
+        track: com.luc4n3x.levyra.domain.Track,
+        request: PlaybackRecoveryRequest
     ): Boolean {
         if (isLocalPlaybackTrack(track)) return true
-        while (isPlaybackRecoveryExpected() && !isStickyRestoreExpired()) {
+        while (isRecoveryRequestCurrent(request) && isPlaybackRecoveryExpected() && !isStickyRestoreExpired()) {
             if (hasInternetCapableNetwork()) {
                 acquirePlaybackWakeLock()
                 return true
@@ -3265,21 +5097,24 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun restoreCurrentPlayback(
         positionMs: Long,
         preferFreshResolution: Boolean,
-        activeRecovery: Boolean
+        activeRecovery: Boolean,
+        request: PlaybackRecoveryRequest
     ): Boolean {
         val player = mediaSession?.player ?: return false
+        if (!isRecoveryRequestCurrent(request)) return false
         if (isLiveRadioMediaItem(player.currentMediaItem)) return false
         if (!playbackStateStore.getBoolean(KEY_PLAYBACK_EXPECTED, false)) return false
         val currentItem = player.currentMediaItem
         val queueSnapshot = queueEngine.state.value
         val queueTrack = queueSnapshot.currentTrack
         val videoMode = currentItem?.mediaMetadata?.extras?.getBoolean(EXTRA_VIDEO_MODE, false) ?: false
+        var resolvedTrack: Track? = null
         val mediaItem = when {
             queueTrack != null && isLocalPlaybackTrack(queueTrack) -> {
                 when {
                     isLocalPlaybackUri(queueTrack.streamUrl) -> LevyraMediaItemFactory.build(queueTrack, false)
                     isLocalMediaItem(currentItem) -> currentItem
-                    else -> null
+                    else -> downloadedQueueTrack(queueTrack)?.let { LevyraMediaItemFactory.build(it, false) }
                 }
             }
             isLocalMediaItem(currentItem) -> currentItem
@@ -3294,7 +5129,7 @@ class PlaybackService : MediaLibraryService() {
                         .getOrNull()
                 }
                 if (resolved != null) {
-                    queueEngine.updateTrackAt(queueSnapshot.currentIndex, resolved)
+                    resolvedTrack = resolved
                     LevyraMediaItemFactory.build(resolved, videoMode)
                 } else {
                     currentItem
@@ -3304,13 +5139,14 @@ class PlaybackService : MediaLibraryService() {
                 ?.takeIf { it.streamUrl.isNotBlank() }
                 ?.let { LevyraMediaItemFactory.build(it, videoMode) }
         } ?: return false
-        if (shouldAbortActiveRecoveryRestore(activeRecovery, player.playWhenReady)) {
-            Timber.i("Playback recovery restore skipped: paused during stream resolution")
+        if (isRecoveryRestoreStale(request, activeRecovery, player.playWhenReady)) {
+            Timber.i("Playback recovery restore skipped: playback changed during stream resolution")
             return false
         }
+        resolvedTrack?.let { queueEngine.updateTrackAt(queueEngine.state.value.currentIndex, it) }
         (player as? ExoPlayer)?.let { updatePlayerWakeMode(it, mediaItem) }
         acquirePlaybackWakeLock()
-        player.setMediaItem(mediaItem, positionMs.coerceAtLeast(0L))
+        player.setMediaItem(mediaItem, recoveryRestorePositionMs(player, positionMs))
         RuntimeHooks.player(
             action = RuntimeSignal.PLAYER_PREPARE,
             mode = if (mediaItem.mediaMetadata.extras?.getBoolean(EXTRA_VIDEO_MODE, false) == true) {
@@ -3324,6 +5160,21 @@ class PlaybackService : MediaLibraryService() {
         player.play()
         updatePlaybackProtection(player)
         return true
+    }
+
+    private fun isRecoveryRestoreStale(
+        request: PlaybackRecoveryRequest,
+        activeRecovery: Boolean,
+        playWhenReady: Boolean
+    ): Boolean =
+        !isRecoveryRequestCurrent(request) ||
+            !isPlaybackRecoveryExpected() ||
+            shouldAbortActiveRecoveryRestore(activeRecovery, playWhenReady) ||
+            (!activeRecovery && isStickyRestoreExpired())
+
+    private fun recoveryRestorePositionMs(player: Player, fallbackPositionMs: Long): Long {
+        val positionMs = if (player.currentMediaItem != null) player.currentPosition else fallbackPositionMs
+        return positionMs.coerceAtLeast(0L)
     }
 
     private fun startPlaybackWatchdog(player: ExoPlayer) {
@@ -3340,6 +5191,10 @@ class PlaybackService : MediaLibraryService() {
     private fun inspectPlaybackWatchdog(player: ExoPlayer) {
         val now = SystemClock.elapsedRealtime()
         refreshAudioOutputProfile()
+        if (isQueueTransitionInProgress || queueSkipJob?.isActive == true || stickyRestoreJob?.isActive == true) {
+            resetWatchdogProgress(now)
+            return
+        }
         if (!shouldPreservePlaybackExpectation(player)) markPlaybackExpected(isPlaybackExpected(player))
         if (resetWatchdogForExhaustedRecovery(now)) return
         if (resetWatchdogForInactivePlayer(player, now)) return
@@ -3395,7 +5250,7 @@ class PlaybackService : MediaLibraryService() {
         now - watchdogAdvancedAtMs >= WATCHDOG_STALL_TIMEOUT_MS
 
     private fun scheduleWatchdogRecovery(positionMs: Long) {
-        if (serviceRecoveryJob?.isActive == true) return
+        if (hasCurrentServiceRecovery()) return
         if (isLiveRadioMediaItem(mediaSession?.player?.currentMediaItem)) return
         if (!watchdogRecoveryAllowance.isAvailable()) {
             Timber.d("Playback watchdog recovery deferred to load retries at %d ms", positionMs)
@@ -3406,11 +5261,14 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         Timber.w("Playback watchdog detected a stalled player at %d ms", positionMs)
+        val request = captureRecoveryRequest()
+        serviceRecoveryRequest = request
         serviceRecoveryJob = serviceScope.launch {
             val restored = restoreCurrentPlayback(
                 positionMs,
                 preferFreshResolution = !isCurrentPlaybackLocal() && hasInternetCapableNetwork(),
-                activeRecovery = true
+                activeRecovery = true,
+                request = request
             )
             if (restored) watchdogRecoveryAllowance.consume() else Timber.w("Playback watchdog recovery failed")
         }
@@ -3425,15 +5283,39 @@ class PlaybackService : MediaLibraryService() {
     private fun isLocalPlaybackTrack(track: com.luc4n3x.levyra.domain.Track): Boolean =
         track.source.equals("Offline", ignoreCase = true) || isLocalPlaybackUri(track.streamUrl)
 
+    private suspend fun downloadedQueueTrack(track: com.luc4n3x.levyra.domain.Track): com.luc4n3x.levyra.domain.Track? {
+        if (track.id.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            val entity = runCatching {
+                com.luc4n3x.levyra.data.local.LevyraDatabase.get(applicationContext).downloadedTracksDao().byTrackId(track.id)
+            }.getOrNull() ?: return@withContext null
+            val uri = Uri.parse(entity.uri.trim())
+            val readable = runCatching {
+                when (uri.scheme?.lowercase()) {
+                    "content" -> contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                    "file" -> java.io.File(uri.path.orEmpty()).let { it.exists() && it.length() > 0L }
+                    else -> false
+                }
+            }.getOrDefault(false)
+            if (!readable) return@withContext null
+            track.copy(
+                streamUrl = entity.uri.trim(),
+                videoStreamUrl = "",
+                durationMs = track.durationMs.takeIf { it > 0L } ?: entity.durationMs
+            )
+        }
+    }
+
     private fun isLocalPlaybackUri(value: String): Boolean {
-        if (TidalAudioProvider.isManifestUri(value)) return false
+        if (RetiredAudioProviders.isTidalManifestUri(value)) return false
         val clean = value.trim()
         return clean.startsWith("content://", ignoreCase = true) ||
             clean.startsWith("file://", ignoreCase = true)
     }
 
     private fun isLocalMediaItem(mediaItem: MediaItem?): Boolean {
-        if (TidalAudioProvider.isManifestUri(mediaItem?.localConfiguration?.uri?.toString().orEmpty())) return false
+        val uri = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
+        if (RetiredAudioProviders.isTidalManifestUri(uri) || isRejectedPreferredLocalStream(uri)) return false
         val scheme = mediaItem?.localConfiguration?.uri?.scheme.orEmpty()
         if (scheme.equals("content", ignoreCase = true) || scheme.equals("file", ignoreCase = true)) return true
         return mediaItem?.mediaMetadata?.extras
@@ -3498,6 +5380,8 @@ class PlaybackService : MediaLibraryService() {
             } catch (cancelled: CancellationException) {
                 future.cancel(false)
                 throw cancelled
+            } catch (error: AndroidAutoBrowseException) {
+                future.set(LibraryResult.ofError<T>(SessionError(error.code, error.message.orEmpty())))
             } catch (error: Exception) {
                 Timber.w("Android Auto library request failed: %s", error.javaClass.simpleName)
                 future.set(LibraryResult.ofError<T>(SessionError(
@@ -3510,17 +5394,26 @@ class PlaybackService : MediaLibraryService() {
         return future
     }
 
-    private fun mediaItemsFuture(block: suspend () -> List<MediaItem>): ListenableFuture<List<MediaItem>> {
+    private fun mediaItemsFuture(
+        controller: MediaSession.ControllerInfo,
+        block: suspend () -> List<MediaItem>
+    ): ListenableFuture<List<MediaItem>> {
         val future = SettableFuture.create<List<MediaItem>>()
         serviceScope.launch(Dispatchers.IO) {
             val items = runCatching { block() }
                 .getOrElse { error ->
                     Timber.w(error, "Android Auto media item resolve failed")
+                    withContext(Dispatchers.Main) { reportAutoBrowseError(controller, error) }
                     emptyList()
                 }
             future.set(items)
         }
         return future
+    }
+
+    private fun reportAutoBrowseError(controller: MediaSession.ControllerInfo, error: Throwable) {
+        if (error !is AndroidAutoBrowseException) return
+        mediaSession?.sendError(controller, SessionError(error.code, error.message.orEmpty()))
     }
 
     private fun paginate(items: List<MediaItem>, page: Int, pageSize: Int): List<MediaItem> {
@@ -3588,8 +5481,6 @@ internal class WatchdogRecoveryAllowance(private val limit: Int = WATCHDOG_RECOV
 internal fun shouldDeferWatchdogForConnectivity(localPlayback: Boolean, hasInternet: Boolean): Boolean =
     !localPlayback && !hasInternet
 
-internal fun crossfadeHandoffCanResync(secondaryState: Int): Boolean = secondaryState == Player.STATE_READY
-
 internal fun isGenuineWatchdogProgress(previousPositionMs: Long, positionMs: Long): Boolean =
     previousPositionMs != C.TIME_UNSET && positionMs > previousPositionMs + WATCHDOG_PROGRESS_THRESHOLD_MS
 
@@ -3602,11 +5493,24 @@ internal fun transientNetworkRetryDelayMs(error: Throwable, errorCount: Int): Lo
     return (1_000L shl (errorCount - 1).coerceIn(0, 3)).coerceAtMost(5_000L)
 }
 
+private const val SMART_AUDIO_ROUTE_SETTLE_MS = 350L
+
+internal data class NightListeningTelemetry(
+    val processing: Boolean = false,
+    val gainReductionDb: Float = 0f,
+    val inputLevelDb: Float = -90f
+)
+
+private const val EXTERNAL_ADVANCE_HOLD_MS = 30_000L
+
+internal fun sessionPlaybackState(playerState: Int, autoAdvancing: Boolean): Int =
+    if (autoAdvancing && playerState == Player.STATE_ENDED) Player.STATE_BUFFERING else playerState
+
 internal fun truePeakLimiterRequired(
     settings: LevyraAudioSettings,
     parametricActive: Boolean,
     audioNormalization: Boolean
-): Boolean = settings.limiterEnabled &&
+): Boolean = settings.nightListeningEnabled || settings.adaptiveListeningEnabled || settings.limiterEnabled &&
     (settings.equalizerEnabled || parametricActive || settings.virtualizer > 0 ||
         settings.replayGainActive || audioNormalization)
 
@@ -3616,6 +5520,11 @@ internal fun isPersonalCollectionMediaItem(mediaItem: MediaItem?): Boolean {
     if (extras?.getBoolean(PlaybackService.EXTRA_PERSONAL_COLLECTION, false) != true) return false
     val scheme = mediaItem.localConfiguration?.uri?.scheme.orEmpty().lowercase()
     return scheme == "https" || scheme == "http"
+}
+
+internal fun isStreamOnlyMediaItem(mediaItem: MediaItem): Boolean {
+    val extras = mediaItem.mediaMetadata.extras ?: mediaItem.requestMetadata.extras
+    return extras?.getBoolean(PlaybackService.EXTRA_STREAM_ONLY, false) == true
 }
 
 internal fun isLiveRadioMediaItem(mediaItem: MediaItem?): Boolean {
@@ -3631,8 +5540,10 @@ internal fun isLiveRadioMediaItem(mediaItem: MediaItem?): Boolean {
 private class LevyraMediaSourceFactory(
     private val delegate: DefaultMediaSourceFactory,
     private val dataSourceFactory: DataSource.Factory,
+    private val uncachedDataSourceFactory: DataSource.Factory,
     private val localDataSourceFactory: DataSource.Factory,
     private val sabrDataSourceFactory: DataSource.Factory,
+    private val jumoDataSourceFactory: DataSource.Factory,
     private val liveRadioDataSourceFactory: DataSource.Factory,
     private val personalCollectionDataSourceFactory: (String) -> DataSource.Factory
 ) : MediaSource.Factory {
@@ -3708,9 +5619,10 @@ private class LevyraMediaSourceFactory(
             liveRadio && inferredManifestMimeType == null -> LiveRadioPlaylistDataSource.Factory(liveRadioDataSourceFactory)
             liveRadio -> liveRadioDataSourceFactory
             else -> LevyraRoutingDataSourceFactory(
-                dataSourceFactory = dataSourceFactory,
+                dataSourceFactory = if (isStreamOnlyMediaItem(mediaItem)) uncachedDataSourceFactory else dataSourceFactory,
                 localDataSourceFactory = localDataSourceFactory,
                 sabrDataSourceFactory = sabrDataSourceFactory,
+                jumoDataSourceFactory = jumoDataSourceFactory,
                 subtitleDataSourceFactory = subtitleDataSourceFactory,
                 subtitleUris = subtitleUris
             )
@@ -3721,6 +5633,7 @@ private class LevyraMediaSourceFactory(
         drmSessionManagerProvider?.let { factory.setDrmSessionManagerProvider(it) }
         val item = if (
             SabrStreamSpec.isSabrUri(localUri?.toString().orEmpty()) ||
+            JumoStreamSpec.isJumoUri(localUri?.toString().orEmpty()) ||
             localUri?.scheme.orEmpty().lowercase() == "content" ||
             localUri?.scheme.orEmpty().lowercase() == "file"
         ) {
@@ -3740,6 +5653,7 @@ private class LevyraRoutingDataSourceFactory(
     private val dataSourceFactory: DataSource.Factory,
     private val localDataSourceFactory: DataSource.Factory,
     private val sabrDataSourceFactory: DataSource.Factory,
+    private val jumoDataSourceFactory: DataSource.Factory,
     private val subtitleDataSourceFactory: DataSource.Factory,
     private val subtitleUris: Set<Uri>
 ) : DataSource.Factory {
@@ -3747,6 +5661,7 @@ private class LevyraRoutingDataSourceFactory(
         dataSourceFactory = dataSourceFactory,
         localDataSourceFactory = localDataSourceFactory,
         sabrDataSourceFactory = sabrDataSourceFactory,
+        jumoDataSourceFactory = jumoDataSourceFactory,
         subtitleDataSourceFactory = subtitleDataSourceFactory,
         subtitleUris = subtitleUris
     )
@@ -3757,6 +5672,7 @@ private class LevyraRoutingDataSource(
     private val dataSourceFactory: DataSource.Factory,
     private val localDataSourceFactory: DataSource.Factory,
     private val sabrDataSourceFactory: DataSource.Factory,
+    private val jumoDataSourceFactory: DataSource.Factory,
     private val subtitleDataSourceFactory: DataSource.Factory,
     private val subtitleUris: Set<Uri>
 ) : DataSource {
@@ -3784,6 +5700,7 @@ private class LevyraRoutingDataSource(
         val factory = when {
             uri in subtitleUris -> subtitleDataSourceFactory
             SabrStreamSpec.isSabrUri(uri.toString()) -> sabrDataSourceFactory
+            JumoStreamSpec.isJumoUri(uri.toString()) -> jumoDataSourceFactory
             scheme == "content" || scheme == "file" -> localDataSourceFactory
             else -> dataSourceFactory
         }

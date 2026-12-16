@@ -112,21 +112,17 @@ internal fun LibrarySectionGrid(
                 val label = entry.category.libraryLabel(strings)
                 Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).then(Modifier.levyraPressable(onClick = { onOpen(entry.category) }, onClickLabel = label, role = Role.Button, pressedScale = LevyraPressScale.Control))) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(entry.category.sectionIcon(), null, tint = com.luc4n3x.levyra.ui.theme.AppleMusicDesign.accent, modifier = Modifier.size(26.dp))
                         Text(
                             label, color = com.luc4n3x.levyra.ui.theme.AppleMusicDesign.accent, style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 14.dp)
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                         )
-                        if (entry.summary.isNotBlank()) {
-                            Text(entry.summary, color = com.luc4n3x.levyra.ui.theme.AppleMusicDesign.secondaryLabel, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                        }
                         Icon(
                             androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowForwardIos, null,
-                            tint = com.luc4n3x.levyra.ui.theme.AppleMusicDesign.tertiaryLabel, modifier = Modifier.padding(start = 4.dp).size(22.dp)
+                            tint = com.luc4n3x.levyra.ui.theme.AppleMusicDesign.tertiaryLabel, modifier = Modifier.padding(start = 4.dp).size(16.dp)
                         )
                     }
                     HorizontalDivider(
-                        Modifier.align(Alignment.BottomEnd).padding(start = 40.dp),
+                        Modifier.align(Alignment.BottomEnd),
                         thickness = 0.5.dp, color = com.luc4n3x.levyra.ui.theme.AppleMusicDesign.separator
                     )
                 }
@@ -266,7 +262,7 @@ private fun LibraryCategory.sectionBadgePolygon(): RoundedPolygon = when (this) 
     LibraryCategory.Collections, LibraryCategory.Overview -> MaterialShapes.SoftBurst
 }
 
-private fun LibraryCategory.sectionIcon(): ImageVector = when (this) {
+internal fun LibraryCategory.sectionIcon(): ImageVector = when (this) {
     LibraryCategory.Playlists -> Icons.AutoMirrored.Rounded.QueueMusic
     LibraryCategory.Songs -> Icons.Rounded.MusicNote
     LibraryCategory.Albums -> Icons.Rounded.Album
@@ -423,7 +419,11 @@ internal fun LibraryFavoritesSpotlight(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LibraryCoverFan(covers: List<String>) {
+internal fun LibraryCoverFan(
+    covers: List<String>,
+    accent: Color = MaterialTheme.colorScheme.primaryContainer,
+    onAccent: Color = MaterialTheme.colorScheme.onPrimaryContainer
+) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier.width(LibraryFanCoverSize + LibraryFanStep * 2).height(96.dp),
@@ -436,10 +436,10 @@ private fun LibraryCoverFan(covers: List<String>) {
                     .offset(x = LibraryFanStep)
                     .size(LibraryFanCoverSize)
                     .clip(heartShape)
-                    .background(colors.primaryContainer),
+                    .background(accent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = colors.onPrimaryContainer, modifier = Modifier.size(30.dp))
+                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = onAccent, modifier = Modifier.size(30.dp))
             }
         } else {
             val shape = LevyraCardDesign.ArtworkShape
@@ -485,15 +485,24 @@ internal class LibraryOverviewSearchActions(
 private const val OverviewSearchTrackLimit = 5
 private const val OverviewSearchCollectionLimit = 3
 
+internal class LibrarySavedPlaylistActions(
+    val section: String,
+    val remove: String,
+    val onOpen: (com.luc4n3x.levyra.domain.SavedPlaylist) -> Unit,
+    val onRemove: (com.luc4n3x.levyra.domain.SavedPlaylist) -> Unit
+)
+
 internal fun LazyListScope.libraryOverviewSearch(
     tracks: List<Track>,
     playlists: List<Playlist>,
     albums: List<LibraryAlbum>,
     artists: List<LibraryArtist>,
     strings: LevyraStrings,
-    actions: LibraryOverviewSearchActions
+    actions: LibraryOverviewSearchActions,
+    savedPlaylists: List<com.luc4n3x.levyra.domain.SavedPlaylist> = emptyList(),
+    saved: LibrarySavedPlaylistActions = LibrarySavedPlaylistActions("", "", {}, {})
 ) {
-    if (tracks.isEmpty() && playlists.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
+    if (tracks.isEmpty() && playlists.isEmpty() && savedPlaylists.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
         item(key = "overview-search-empty") { LibraryEmpty(Icons.Rounded.Search, strings.emptySearchPrompt) }
         return
     }
@@ -501,7 +510,7 @@ internal fun LazyListScope.libraryOverviewSearch(
         item(key = "overview-search-songs-title") {
             LibrarySearchSectionTitle(strings.songsPlain, tracks.size, LibraryCategory.Songs, OverviewSearchTrackLimit, actions)
         }
-        items(tracks.take(OverviewSearchTrackLimit), key = { "overview-search-song-${libraryTrackKey(it)}" }) { track ->
+        items(tracks.take(OverviewSearchTrackLimit), key = { "overview-search-song-${libraryTrackKey(it)}" }, contentType = { "LibraryBrowse-take" }) { track ->
             actions.trackRow(track, Modifier.animateItem())
         }
     }
@@ -509,7 +518,7 @@ internal fun LazyListScope.libraryOverviewSearch(
         item(key = "overview-search-playlists-title") {
             LibrarySearchSectionTitle(strings.playlists, playlists.size, LibraryCategory.Playlists, OverviewSearchCollectionLimit, actions)
         }
-        items(playlists.take(OverviewSearchCollectionLimit), key = { "overview-search-playlist-${it.id}" }) { playlist ->
+        items(playlists.take(OverviewSearchCollectionLimit), key = { "overview-search-playlist-${it.id}" }, contentType = { "LibraryBrowse-take" }) { playlist ->
             LibraryPlaylistRow(
                 playlist = playlist,
                 selected = false,
@@ -520,11 +529,19 @@ internal fun LazyListScope.libraryOverviewSearch(
             )
         }
     }
+    if (savedPlaylists.isNotEmpty()) {
+        item(key = "overview-search-saved-playlists-title") {
+            LibrarySearchSectionTitle(saved.section, savedPlaylists.size, LibraryCategory.Playlists, OverviewSearchCollectionLimit, actions)
+        }
+        items(savedPlaylists.take(OverviewSearchCollectionLimit), key = { "overview-search-saved-${it.key}" }, contentType = { "LibraryBrowse-take" }) { playlist ->
+            LibrarySavedPlaylistRow(playlist, saved.remove, onOpen = { saved.onOpen(playlist) }, onRemove = { saved.onRemove(playlist) })
+        }
+    }
     if (albums.isNotEmpty()) {
         item(key = "overview-search-albums-title") {
             LibrarySearchSectionTitle(strings.albumsPlain, albums.size, LibraryCategory.Albums, OverviewSearchCollectionLimit, actions)
         }
-        items(albums.take(OverviewSearchCollectionLimit), key = { "overview-search-album-${it.key}" }) { album ->
+        items(albums.take(OverviewSearchCollectionLimit), key = { "overview-search-album-${it.key}" }, contentType = { "LibraryBrowse-take" }) { album ->
             LibraryAlbumRow(
                 album = album,
                 selected = false,
@@ -539,7 +556,7 @@ internal fun LazyListScope.libraryOverviewSearch(
         item(key = "overview-search-artists-title") {
             LibrarySearchSectionTitle(strings.artists, artists.size, LibraryCategory.Artists, OverviewSearchCollectionLimit, actions)
         }
-        items(artists.take(OverviewSearchCollectionLimit), key = { "overview-search-artist-${it.key}" }) { artist ->
+        items(artists.take(OverviewSearchCollectionLimit), key = { "overview-search-artist-${it.key}" }, contentType = { "LibraryBrowse-take" }) { artist ->
             LibraryArtistRow(
                 artist = artist,
                 selected = false,

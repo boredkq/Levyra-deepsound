@@ -34,6 +34,22 @@ internal fun levyraTonalRole(seed: Color, isLight: Boolean, maxChroma: Double): 
     )
 }
 
+internal fun levyraSoftAccent(seed: Color, isLight: Boolean): Color {
+    val source = Hct.fromInt(seed.toArgb())
+    val chroma = source.chroma.coerceAtMost(SoftAccentChroma)
+    return Color(Hct.from(source.hue, chroma, if (isLight) SoftAccentLightTone else SoftAccentDarkTone).toInt())
+}
+
+internal fun levyraOnSoftAccent(seed: Color, isLight: Boolean): Color {
+    val source = Hct.fromInt(seed.toArgb())
+    val chroma = source.chroma.coerceAtMost(SoftAccentChroma)
+    return Color(Hct.from(source.hue, chroma, if (isLight) 100.0 else 20.0).toInt())
+}
+
+private const val SoftAccentChroma = 40.0
+private const val SoftAccentDarkTone = 82.0
+private const val SoftAccentLightTone = 40.0
+
 internal fun levyraInverseAccent(seed: Color, isLight: Boolean): Color {
     val source = Hct.fromInt(seed.toArgb())
     return Color(Hct.from(source.hue, source.chroma, if (isLight) 80.0 else 40.0).toInt())
@@ -53,6 +69,7 @@ internal fun levyraReadableAccent(accent: Color, content: Color): Color {
     return candidate
 }
 
+@Suppress("ComplexMethod", "CognitiveComplexMethod")
 internal fun levyraColorScheme(palette: LevyraPalette): ColorScheme {
     if (palette.id == SpotifyPaletteId) return darkColorScheme(
         primary = SpotifyDesign.green, onPrimary = Color.Black,
@@ -74,6 +91,9 @@ internal fun levyraColorScheme(palette: LevyraPalette): ColorScheme {
         surfaceContainerHighest = SpotifyDesign.sheet
     )
     if (palette.id == AppleMusicPaletteId) return appleMusicColorScheme(palette)
+    if (palette.id == QobuzPaletteId) return qobuzColorScheme(palette)
+    if (palette.id == AtelierPaletteId) return atelierColorScheme(palette)
+    if (palette.id == MonoPaletteId) return monoColorScheme(palette)
     if (palette.id == YouTubeMusicPaletteId) return youTubeMusicColorScheme(palette)
     if (palette.id == IvoryPaletteId) return levyraColorScheme(palette.copy(id = "")).copy(
         primary = palette.cyan, onPrimary = palette.black,

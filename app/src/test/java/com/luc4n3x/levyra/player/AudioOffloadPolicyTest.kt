@@ -9,6 +9,7 @@ import com.luc4n3x.levyra.data.backupAudioSettingsToJson
 import com.luc4n3x.levyra.domain.AudioOffloadPreference
 import com.luc4n3x.levyra.domain.LevyraAudioSettings
 import com.luc4n3x.levyra.domain.ReplayGainMode
+import com.luc4n3x.levyra.domain.SpectrumVisualizerStyle
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +53,15 @@ class AudioOffloadPolicyTest {
     fun defaultSettings_keepEnhancedAudioAndBlockOnDsp() {
         assertEquals(AudioOffloadPreference.AUTOMATIC, LevyraAudioSettings().audioOffloadPreference)
         assertEquals(setOf(AudioOffloadBlocker.DSP), decide(settings = LevyraAudioSettings()).blockers)
+    }
+
+    @Test
+    fun trackQueue_blocksOffloadWhileContinuousStreamsKeepIt() {
+        val inputs = { trackQueue: Boolean -> AudioOffloadInputs.from(plainSettings, false, false, 1f, 1f, false, true, trackQueue = trackQueue) }
+        assertEquals(setOf(AudioOffloadBlocker.TRACK_QUEUE), AudioOffloadPolicy.decide(inputs(true)).blockers)
+        assertTrue(AudioOffloadPolicy.decide(inputs(false)).allowed)
+        val crossfadeOff = plainSettings.copy(crossfadeSeconds = 0)
+        assertFalse(AudioOffloadPolicy.decide(AudioOffloadInputs.from(crossfadeOff, false, false, 1f, 1f, false, true, trackQueue = true)).allowed)
     }
 
     @Test
@@ -255,5 +265,23 @@ class AudioOffloadPolicyTest {
         assertEquals(AudioOffloadPreference.OFF, AudioOffloadPreference.fromStorage(" OFF "))
         assertEquals(AudioOffloadPreference.AUTOMATIC, AudioOffloadPreference.fromStorage(null))
         assertEquals(AudioOffloadPreference.AUTOMATIC, AudioOffloadPreference.fromStorage(""))
+    }
+
+    @Test
+    fun visualizerBlocksOffloadOnlyWhenEnabled() {
+        assertTrue(decide().allowed)
+        val decision = decide(plainSettings.copy(spectrumVisualizerStyle = SpectrumVisualizerStyle.BARS))
+        assertEquals(setOf(AudioOffloadBlocker.VISUALIZER), decision.blockers)
+    }
+
+    @Test
+    fun visualizerStyleSurvivesBackupAndDefaultsToOff() {
+        val restored = backupAudioSettingsFromJson(
+            JSONObject(backupAudioSettingsToJson(plainSettings.copy(spectrumVisualizerStyle = SpectrumVisualizerStyle.ANALYZER)).toString())
+        )
+        assertEquals(SpectrumVisualizerStyle.ANALYZER, restored.spectrumVisualizerStyle)
+        assertEquals(SpectrumVisualizerStyle.OFF, LevyraAudioSettings().spectrumVisualizerStyle)
+        assertEquals(SpectrumVisualizerStyle.OFF, SpectrumVisualizerStyle.fromStorage("unknown"))
+        assertEquals(SpectrumVisualizerStyle.OSCILLOSCOPE, SpectrumVisualizerStyle.fromStorage(" Oscilloscope "))
     }
 }

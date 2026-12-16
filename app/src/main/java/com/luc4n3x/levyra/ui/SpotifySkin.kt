@@ -1,5 +1,9 @@
 package com.luc4n3x.levyra.ui
 
+import androidx.compose.ui.text.TextStyle
+import com.luc4n3x.levyra.ui.components.LevyraTabLabel
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
+import com.luc4n3x.levyra.ui.components.LevyraAdaptiveSectionHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -68,16 +72,17 @@ internal fun spotifyBrowseColor(seed: String): Color = SpotifyBrowseColors[abs(s
 
 @Composable
 internal fun SpotifySectionTitle(title: String, inset: Dp, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = inset, end = (inset - 8.dp).coerceAtLeast(0.dp)).heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title, color = SpotifyDesign.text, style = MaterialTheme.typography.headlineSmall,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() }
-        )
-        actions()
-    }
+    LevyraAdaptiveSectionHeader(
+        modifier = Modifier.fillMaxWidth().padding(start = inset, end = (inset - 8.dp).coerceAtLeast(0.dp)).heightIn(min = 48.dp),
+        gap = 4.dp,
+        title = {
+            Text(
+                title, color = SpotifyDesign.text, style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }
+            )
+        },
+        action = actions
+    )
 }
 
 @Composable
@@ -107,18 +112,11 @@ internal fun SpotifyHomeHeader(hero: StudioHero?, inset: Dp) {
     }
 }
 
-internal const val SpotifyOrbitTitle = "Your Orbit"
-
 @Composable
 internal fun SpotifyOrbitHeader(onPlayAll: (() -> Unit)?) {
     val strings = LocalLevyraStrings.current
-    SpotifySectionTitle(SpotifyOrbitTitle, SpotifyDesign.gutter) {
-        if (onPlayAll != null) Box(
-            Modifier.heightIn(min = 48.dp).levyraPressable(onClick = onPlayAll, onClickLabel = strings.playAll, role = Role.Button).padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(strings.playAll, color = SpotifyDesign.subdued, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-        }
+    SpotifySectionTitle(strings.personalOrbitTitle, SpotifyDesign.gutter) {
+        if (onPlayAll != null) com.luc4n3x.levyra.ui.components.SpotifyTextAction(strings.playAll, onPlayAll, iconOnlyIcon = Icons.Rounded.PlayArrow)
     }
 }
 
@@ -168,7 +166,7 @@ internal fun SpotifyShortcutGrid(items: List<StudioShelfItem>, isPlaying: Boolea
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val pageWidth = maxWidth - inset * 2
         LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(pages, key = { index, page -> "$index:${page.first().key}" }) { _, page ->
+            itemsIndexed(pages, key = { index, page -> "$index:${page.first().key}" }, contentType = { _, _ -> "SpotifySkin-pages" }) { _, page ->
                 SpotifyShortcutPage(page, isPlaying, Modifier.width(pageWidth))
             }
         }
@@ -210,7 +208,7 @@ private fun SpotifyShortcutTile(item: StudioShelfItem, isPlaying: Boolean, modif
 @Composable
 internal fun SpotifyCarousel(items: List<StudioShelfItem>, isPlaying: Boolean, inset: Dp, modifier: Modifier) {
     LazyRow(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(SpotifyDesign.gutter)) {
-        itemsIndexed(items, key = { _, item -> item.key }) { _, item -> SpotifyCard(item, isPlaying) }
+        itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, _ -> "SpotifySkin-items" }) { _, item -> SpotifyCard(item, isPlaying) }
     }
 }
 
@@ -253,7 +251,7 @@ internal fun SpotifyTrackCarousel(
 ) {
     val strings = LocalLevyraStrings.current
     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = SpotifyDesign.gutter), horizontalArrangement = Arrangement.spacedBy(SpotifyDesign.gutter)) {
-        itemsIndexed(tracks, key = { index, track -> "$index-${LevyraPersonalOrbit.identityKey(track)}" }) { _, track ->
+        itemsIndexed(tracks, key = { index, track -> "$index-${LevyraPersonalOrbit.identityKey(track)}" }, contentType = { _, _ -> "SpotifySkin-tracks" }) { _, track ->
             val current = track.id == currentId
             Column(
                 Modifier.width(SpotifyDesign.cardSize).levyraPressable(
@@ -272,7 +270,7 @@ internal fun SpotifyTrackCarousel(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(track.title, color = if (current) SpotifyDesign.greenText else SpotifyDesign.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LevyraMediaTitle(track.title, explicit = track.explicit,  color = if (current) SpotifyDesign.greenText else SpotifyDesign.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(track.artist, color = SpotifyDesign.subdued, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -329,7 +327,7 @@ internal fun SpotifyNowPlayingBar(
         Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(SpotifyDesign.coverShape).background(SpotifyDesign.placeholder)) { CoverImage(track, Modifier.fillMaxSize()) }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(track.title, color = SpotifyDesign.text, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LevyraMediaTitle(track.title, explicit = track.explicit,  color = SpotifyDesign.text, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, color = SpotifyDesign.subdued, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onToggle, enabled = !isResolving) {
@@ -507,10 +505,13 @@ internal fun SpotifyBottomTabs(
                         tint = if (active) SpotifyDesign.text else SpotifyDesign.subdued, modifier = Modifier.size(24.dp)
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        entry.label, color = if (active) SpotifyDesign.text else SpotifyDesign.subdued,
-                        fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp)
+                    LevyraTabLabel(
+                        entry.label,
+                        TextStyle(
+                            color = if (active) SpotifyDesign.text else SpotifyDesign.subdued,
+                            fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                        ),
+                        Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }

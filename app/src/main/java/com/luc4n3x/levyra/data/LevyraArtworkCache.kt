@@ -7,10 +7,13 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.luc4n3x.levyra.data.locallibrary.LocalArtworkFetcher
 import com.luc4n3x.levyra.data.locallibrary.isLocalArtworkModel
+import coil3.annotation.ExperimentalCoilApi
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.luc4n3x.levyra.data.network.LevyraHttpClientFactory
 import com.luc4n3x.levyra.domain.LevyraPersonalOrbit
@@ -96,6 +99,7 @@ object LevyraArtworkCache {
     @Volatile private var localIndexPrimed = false
     @Volatile private var primeJob: Job? = null
 
+    @OptIn(ExperimentalCoilApi::class)
     fun configure(context: Context) {
         if (configured) return
         synchronized(this) {
@@ -112,9 +116,21 @@ object LevyraArtworkCache {
                     memoryProfile.lowRamDevice,
                     memoryProfile.largeHeapEnabled
                 )
+                val diskCache by lazy {
+                    DiskCache.Builder()
+                        .directory(appContext.cacheDir.resolve("levyra_images").toOkioPath())
+                        .maxSizeBytes(384L * 1024 * 1024)
+                        .build()
+                }
+                val fetchStrategy = ArtworkFetchStrategy(diskCache = { diskCache })
                 ImageLoader.Builder(appContext)
+                    .interceptorCoroutineContext(Dispatchers.Default)
                     .components {
+                        add(OkHttpNetworkFetcherFactory(concurrentRequestStrategy = { fetchStrategy }))
+                        add(com.luc4n3x.levyra.data.editorial.EditorialCoverInterceptor())
+                        add(ArtworkCropInterceptor(smartCropAllowed = memoryProfile.bitmapTransformationsAllowed))
                         add(ArtworkResolutionInterceptor())
+                        add(YoutubeAvatarFallbackInterceptor())
                         add(LocalArtworkFetcher.Factory(appContext))
                     }
                     .memoryCache {
@@ -122,23 +138,19 @@ object LevyraArtworkCache {
                             .maxSizeBytes(memoryCacheBytes)
                             .build()
                     }
-                    .diskCache {
-                        DiskCache.Builder()
-                            .directory(appContext.cacheDir.resolve("levyra_images").toOkioPath())
-                            .maxSizeBytes(384L * 1024 * 1024)
-                            .build()
-                    }
+                    .diskCache { diskCache }
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .networkCachePolicy(CachePolicy.ENABLED)
                     .crossfade(false)
+                    .allowRgb565(memoryProfile.decodeRgb565)
                     .build()
             }
             configured = true
         }
     }
 
-    private fun memoryDeviceProfile(context: Context): ArtworkMemoryDeviceProfile {
+    internal fun memoryDeviceProfile(context: Context): ArtworkMemoryDeviceProfile {
         val activityManager = context.getSystemService(ActivityManager::class.java)
         val memoryClassMb = activityManager?.memoryClass?.coerceAtLeast(64) ?: 256
         val largeMemoryClassMb = activityManager?.largeMemoryClass?.coerceAtLeast(memoryClassMb) ?: memoryClassMb
@@ -193,23 +205,23 @@ object LevyraArtworkCache {
         }
     }
 
-    fun preloadHome(context: Context, tracks: List<Track>, limit: Int = 36) {
-        if (tracks.isEmpty()) return
-        val appContext = context.applicationContext
-        configure(appContext)
-        val loader = SingletonImageLoader.get(appContext)
-        artworkUrls(tracks, limit).forEach { url ->
-            loader.enqueue(preloadRequest(appContext, url))
-        }
+    fun preloadHome(context: Context, tracks: List<Track>, limit: Int = 36, surface: ArtworkSurface = ArtworkSurface.Card) {
+        preload(context, tracks, limit, surface)
     }
 
-    fun preloadPriority(context: Context, tracks: List<Track>, limit: Int = 10) {
+    fun preloadPriority(context: Context, tracks: List<Track>, limit: Int = 10, surface: ArtworkSurface = ArtworkSurface.Card) {
+        preload(context, tracks, limit, surface)
+    }
+
+    private fun preload(context: Context, tracks: List<Track>, limit: Int, surface: ArtworkSurface) {
         if (tracks.isEmpty()) return
         val appContext = context.applicationContext
         configure(appContext)
         val loader = SingletonImageLoader.get(appContext)
+        val density = appContext.resources.displayMetrics.density
+        val tier = ArtworkPrefetchPolicy.tierFor(surface, density)
         artworkUrls(tracks, limit).forEach { url ->
-            loader.enqueue(preloadRequest(appContext, url))
+            loader.enqueue(preloadRequest(appContext, url, tier))
         }
     }
 
@@ -244,11 +256,11 @@ object LevyraArtworkCache {
         }
     }
 
-    private fun preloadRequest(context: Context, url: String): ImageRequest {
+    private fun preloadRequest(context: Context, url: String, tier: ArtworkTier): ImageRequest {
         return ImageRequest.Builder(context)
             .data(url)
             .size(SMALL_SIZE)
-            .apply { extras.set(ArtworkTierOverride, ArtworkTier.Card) }
+            .apply { extras.set(ArtworkTierOverride, tier) }
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
@@ -386,7 +398,9 @@ object LevyraArtworkCache {
         val files = persistentDirectory(context).listFiles()?.filter { it.isFile }.orEmpty()
         if (files.size <= MAX_PERSISTENT_FILES) return
         files
-            .sortedBy { it.lastModified() }
+            .map { it to it.lastModified() }
+            .sortedBy { it.second }
+            .map { it.first }
             .take(files.size - MAX_PERSISTENT_FILES)
             .forEach { file ->
                 if (runCatching { file.delete() }.getOrDefault(false)) {

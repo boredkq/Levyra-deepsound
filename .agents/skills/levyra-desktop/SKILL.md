@@ -10,7 +10,7 @@ description: Implement, debug, or review Levyra Desktop for Windows, including K
 1. Read the root `AGENTS.md` and `desktop/AGENTS.md`.
 2. Read `desktop/README.md` and the relevant architecture documentation.
 3. Inspect the affected `desktop/core`, `desktop/player`, and `desktop/app` code plus nearby tests.
-4. Inspect Desktop workflows and `desktop/version.properties` when packaging, updates, or releases are involved.
+4. Inspect Desktop workflows and `levyraVersionName` in the root `gradle.properties` when packaging, updates, or releases are involved.
 
 ## Architecture boundaries
 
@@ -18,7 +18,7 @@ description: Implement, debug, or review Levyra Desktop for Windows, including K
 - `desktop/player` owns the `AudioPlayer` abstraction and queue; native libvlc access stays isolated in its implementation.
 - `desktop/app` wires dependencies, lifecycle, windows, UI, updates, protocol handling, and packaging.
 - Reuse the shared extractor and localization catalog rather than creating divergent Desktop copies.
-- Android and Desktop versioning, build, packaging, and release tags remain independent.
+- Android and Desktop share a version and GitHub release. Each platform uses its own build and packaging jobs.
 
 ## Guardrails
 
@@ -34,3 +34,7 @@ description: Implement, debug, or review Levyra Desktop for Windows, including K
 ## Validation
 
 Run focused JVM tests first, then from `desktop/` run applicable tasks such as `./gradlew check` or `./gradlew assemble check`. Treat Windows installer, EXE/MSI packaging, protocol registration, tray, media keys, auto-update, single-instance behavior, and real libvlc playback as manual/native checks unless directly verified.
+
+## Field notes
+
+Read `references/field-notes.md` in this skill for desktop parity rules and platform limits verified on Levyra. It holds owner rulings and measured facts; current code and tests still win when they disagree.

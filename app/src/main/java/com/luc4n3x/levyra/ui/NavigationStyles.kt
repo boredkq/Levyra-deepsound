@@ -3,7 +3,6 @@ package com.luc4n3x.levyra.ui
 import com.luc4n3x.levyra.ui.theme.*
 import com.luc4n3x.levyra.ui.theme.LevyraIsNocturne
 
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -40,8 +39,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
@@ -73,7 +70,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -140,6 +136,8 @@ private const val NavIconContrast = 3f
 private const val NavTextContrast = 4.5f
 
 internal val LocalNavDockExtraClearance = compositionLocalOf { 0.dp }
+
+internal val LocalDockMiniMerged = compositionLocalOf<() -> Boolean> { { false } }
 
 @Composable
 internal fun rememberNavDockExtraClearance(style: NavStyle, tuning: NavTuning): Dp {
@@ -264,14 +262,11 @@ internal fun rememberNavColors(style: NavStyle, tuning: NavTuning): NavColors {
     if (LevyraSkinManagesLayout) return buildNavColors(theme, style.floating, tuning.copy(
         colorSource = NavColorSource.Theme, surfaceTone = NavSurfaceTone.Auto
     ), null)
-    val context = LocalContext.current
     val themeLight = LevyraActivePalette.isLight
-    val dynamic = remember(tuning.colorSource, themeLight, context) {
-        if (tuning.colorSource == NavColorSource.Dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (themeLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
-        } else {
-            null
-        }
+    val dynamic = if (tuning.colorSource == NavColorSource.Dynamic) {
+        com.luc4n3x.levyra.ui.theme.rememberSystemColorScheme(dark = !themeLight, pureBlack = com.luc4n3x.levyra.ui.theme.LevyraIsPureBlack)
+    } else {
+        null
     }
     val scheme = dynamic ?: theme
     val seed = if (tuning.colorSource == NavColorSource.Artwork) rememberAnimatedNavArtworkSeed() else null
@@ -479,6 +474,9 @@ internal fun StyledDockSurface(
     )
 }
 
+private val NavTranslucentBlur = 24.dp
+private val NavTranslucentBlurPerClarity = 32.dp
+
 private fun Modifier.navBackground(
     background: NavBackground,
     colors: NavColors,
@@ -493,7 +491,7 @@ private fun Modifier.navBackground(
         if (glass != null) {
             glassFrost(
                 state = glass,
-                blurRadius = 24.dp,
+                blurRadius = NavTranslucentBlur + NavTranslucentBlurPerClarity * (1f - opacity / 100f).coerceIn(0f, 1f),
                 onDrawFrosted = { drawRect(frosted) },
                 onDrawFallback = { drawRect(fallback) }
             )
@@ -526,6 +524,7 @@ private fun Modifier.navLiquidGlass(
             state = glass,
             blurRadius = 32.dp,
             refractionShape = shape,
+            followsLook = true,
             onDrawFrosted = {
                 drawRect(frosted)
                 drawRect(sheen)
@@ -623,7 +622,8 @@ internal fun navDockGeometry(floating: Boolean, collapsible: Boolean, requestedH
         (height - StyledNavTrayShrink).coerceIn(StyledNavMinTouch, StyledNavCompactFootprint)
     }.coerceAtMost(height)
     val iconTop = navIconTop(height, contentRoom)
-    val lift = if (floating) (iconTop - navIconTop(compactHeight, 0.dp)).coerceAtLeast(0.dp) else 0.dp
+    val recenters = floating || contentRoom == 0.dp
+    val lift = if (recenters) (iconTop - navIconTop(compactHeight, 0.dp)).coerceAtLeast(0.dp) else 0.dp
     return NavDockGeometry(height, compactHeight, labelRoom, iconTop, lift)
 }
 
@@ -671,6 +671,33 @@ private fun splitOrbShape(detach: Float): Shape {
     )
 }
 
+internal fun navCompactionSqueeze(floating: Boolean, expansion: NavExpansion?, tuning: NavTuning, geometry: NavDockGeometry): Dp =
+    if (floating && expansion != null && tuning.indicator.expandsAsPill) (geometry.height - geometry.compactHeight) / 2 else 0.dp
+
+private val NavIndicator.expandsAsPill: Boolean
+    get() = this == NavIndicator.Pill || this == NavIndicator.Morph || this == NavIndicator.Circle
+
+internal fun NavIndicator.pillSettle(visibleHeight: Float, fullHeight: Float): Float =
+    if (expandsAsPill) (visibleHeight / fullHeight).coerceIn(0f, 1f) else 1f
+
+internal fun expandingPillHeight(pill: Float, settle: Float, visibleHeight: Float, edge: Float, iconBox: Float): Float =
+    minOf(pill * settle, visibleHeight - edge).coerceAtLeast(iconBox)
+
+internal fun navSqueezeSide(squeezePx: Float, compaction: Float, hold: Float): Int =
+    (squeezePx * compaction.coerceIn(0f, 1f) * (1f - hold.coerceIn(0f, 1f))).roundToInt()
+
+private fun Modifier.navSqueeze(squeeze: Dp, compaction: () -> Float, hold: () -> Float): Modifier =
+    if (squeeze <= 0.dp) {
+        this
+    } else {
+        layout { measurable, constraints ->
+            val side = navSqueezeSide(squeeze.toPx(), compaction(), hold())
+            val width = (constraints.maxWidth - side * 2).coerceAtLeast(0)
+            val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+            layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(side, 0) }
+        }
+    }
+
 private fun Modifier.navDockSizing(floating: Boolean, compaction: () -> Float, geometry: NavDockGeometry): Modifier =
     if (floating) {
         dockLerpHeight(compaction, geometry.height, geometry.compactHeight)
@@ -704,9 +731,13 @@ private fun Modifier.navMorphCapsule(
     geometry: NavDockGeometry,
     surface: Modifier,
     slots: DockMorphSlots,
-    row: DockMorphRow
+    row: DockMorphRow,
+    squeeze: Dp,
+    link: DockLink?
 ): Modifier {
-    val framed = navFloatingInset(floating).fillMaxWidth()
+    val framed = navFloatingInset(floating)
+        .fillMaxWidth()
+        .navSqueeze(squeeze, compaction) { maxOf(link?.attach?.invoke() ?: 0f, morph?.fraction ?: 0f) }
     val sized = if (floating) framed.dockMorphFrame(morph, frame, geometry.compactHeight) else framed
     return sized
         .navDockSizing(floating, compaction, geometry)
@@ -748,11 +779,13 @@ internal fun StyledBottomTabs(
         NocturneBottomTabs(tuning, selected, onSelect, applySystemInset)
         return
     }
+    val visibleEntries = rememberLevyraBarEntries(tuning.visibleOrder())
     val allEntries = rememberLevyraTabEntries()
-    val visibleEntries = remember(allEntries, tuning.order, tuning.hidden) {
-        tuning.visibleOrder().mapNotNull { tab -> allEntries.firstOrNull { it.tab == tab } }
+    val searchEntry = if (style.separatesSearch) {
+        visibleEntries.firstOrNull { it.tab == LevyraTab.Search } ?: allEntries.firstOrNull { it.tab == LevyraTab.Search }
+    } else {
+        null
     }
-    val searchEntry = if (style.separatesSearch) visibleEntries.firstOrNull { it.tab == LevyraTab.Search } else null
     val entries = remember(visibleEntries, searchEntry) {
         if (searchEntry == null) visibleEntries else visibleEntries.filterNot { it.tab == LevyraTab.Search }
     }
@@ -822,7 +855,9 @@ internal fun StyledBottomTabs(
                     geometry = geometry,
                     surface = surface,
                     slots = navMorphSlots(entries.size, restingIndex, tuning, expansion),
-                    row = navMorphRow(floating, tuning, geometry, 0.dp, LiquidCapsuleOrbGap)
+                    row = navMorphRow(floating, tuning, geometry, 0.dp, LiquidCapsuleOrbGap),
+                    squeeze = navCompactionSqueeze(floating, expansion, tuning, geometry),
+                    link = link
                 ),
                 entries = entries,
                 selected = selected,
@@ -989,7 +1024,8 @@ private fun SplitDockRow(
     Row(
         modifier = Modifier
             .navFloatingInset(true)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .navSqueeze(navCompactionSqueeze(true, expansion, tuning, geometry), compaction) { morph?.fraction ?: 0f },
         verticalAlignment = Alignment.CenterVertically
     ) {
         StyledTabCapsule(
@@ -1630,6 +1666,8 @@ private fun ExpandingTabButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val morph = LocalDockMorph.current
+    val labelReveal = { fraction().coerceIn(0f, 1f) * (1f - (morph?.fraction ?: 0f)) }
     val textColor by animateColorAsState(
         targetValue = navExpandingTextTint(tuning, colors, isSelected),
         animationSpec = motion.tint,
@@ -1678,7 +1716,7 @@ private fun ExpandingTabButton(
                 colors = colors,
                 motion = motion
             )
-            Spacer(modifier = Modifier.dockGapWidth { expansion.gap * fraction().coerceIn(0f, 1f) })
+            Spacer(modifier = Modifier.dockGapWidth { expansion.gap * labelReveal() })
             Text(
                 text = entry.label,
                 color = textColor,
@@ -1692,12 +1730,12 @@ private fun ExpandingTabButton(
                 modifier = Modifier
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints.copy(minWidth = 0))
-                        val revealed = (placeable.width * fraction().coerceIn(0f, 1f)).roundToInt()
+                        val revealed = (placeable.width * labelReveal()).roundToInt()
                         layout(revealed, placeable.height) { placeable.placeRelative(0, 0) }
                     }
                     .clipToBounds()
                     .graphicsLayer {
-                        val reveal = fraction().coerceIn(0f, 1f)
+                        val reveal = labelReveal()
                         alpha = reveal * reveal
                     }
             )
@@ -1725,7 +1763,8 @@ private fun DrawScope.drawExpandingIndicator(
     val presence = (fraction * 1.6f).coerceIn(0f, 1f) * alpha
     if (presence <= 0f) return
     val grown = fraction.coerceIn(0f, 1f)
-    val inset = expansion.inset.toPx()
+    val settle = tuning.indicator.pillSettle(visibleHeight, size.height)
+    val inset = expansion.inset.toPx() * settle
     val iconBox = StyledNavIconBox.toPx()
     val scale = tuning.indicatorScale / 100f
     val centerX = size.width / 2f
@@ -1734,7 +1773,7 @@ private fun DrawScope.drawExpandingIndicator(
     val width = restWidth + (fullWidth - restWidth) * grown
     when (tuning.indicator) {
         NavIndicator.Pill, NavIndicator.Morph, NavIndicator.Circle -> {
-            val height = minOf(expansion.pillHeight.toPx() * scale, visibleHeight - 8.dp.toPx()).coerceAtLeast(iconBox)
+            val height = expandingPillHeight(expansion.pillHeight.toPx() * scale, settle, visibleHeight, 8.dp.toPx(), iconBox)
             val bend = if (tuning.indicator == NavIndicator.Morph || expansion.morph) grown else 0f
             drawRoundRect(
                 color = colors.indicator,

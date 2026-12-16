@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui.library
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButtonDefaults
@@ -54,15 +55,23 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.luc4n3x.levyra.ui.media.ImmersiveMediaColors
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -128,6 +137,8 @@ import com.luc4n3x.levyra.domain.BatchDownloadState
 import com.luc4n3x.levyra.domain.OfflineDownloadTask
 import com.luc4n3x.levyra.domain.Playlist
 import com.luc4n3x.levyra.domain.PlaylistCoverMode
+import com.luc4n3x.levyra.domain.PlaylistTrackSort
+import com.luc4n3x.levyra.ui.i18n.label
 import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
@@ -141,6 +152,10 @@ import com.luc4n3x.levyra.ui.theme.LevyraCardDesign
 import com.luc4n3x.levyra.ui.i18n.playlistProCopy
 import com.luc4n3x.levyra.ui.i18n.speedDialCopy
 import com.luc4n3x.levyra.ui.i18n.likeAllCopy
+import com.luc4n3x.levyra.ui.i18n.playlistExportCopy
+import com.luc4n3x.levyra.ui.i18n.PlaylistSyncText
+import com.luc4n3x.levyra.ui.i18n.playlistSyncCopy
+import androidx.compose.material.icons.rounded.IosShare
 import com.luc4n3x.levyra.ui.i18n.smartOfflineCopy
 import com.luc4n3x.levyra.ui.i18n.formatLibraryBytes
 import com.luc4n3x.levyra.ui.i18n.formatLibraryDuration
@@ -349,6 +364,8 @@ internal fun LibraryDownloadTaskRow(
             Text(
                 if (failed && task.error == DOWNLOAD_QUALITY_UNAVAILABLE) {
                     strings.downloadQuality.qualityLost
+                } else if (failed && task.error == com.luc4n3x.levyra.player.offline.OFFLINE_STORAGE_FULL) {
+                    strings.offlineStorageFull
                 } else if (failed && task.error.isNotBlank()) {
                     task.error
                 } else if (stage.showsProgress) {
@@ -384,7 +401,11 @@ internal fun LibraryBatchDownloadRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (batch.kind == BatchDownloadKind.Playlist) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.Album,
+                    when (batch.kind) {
+                        BatchDownloadKind.Playlist -> Icons.AutoMirrored.Rounded.PlaylistPlay
+                        BatchDownloadKind.Artist -> Icons.Rounded.Person
+                        BatchDownloadKind.Album -> Icons.Rounded.Album
+                    },
                     contentDescription = null,
                     tint = LevyraViolet,
                     modifier = Modifier.size(20.dp)
@@ -531,6 +552,7 @@ internal fun LibrarySelectionAction(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LibraryEmpty(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -542,13 +564,26 @@ internal fun LibraryEmpty(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(color = LevyraGlass, shape = CircleShape) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = LevyraMuted,
-                modifier = Modifier.padding(16.dp).size(26.dp)
-            )
+        if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) {
+            val celeste = com.luc4n3x.levyra.ui.components.levyraUtilityColors(com.luc4n3x.levyra.ui.components.LevyraUtilitySeed)
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .size(60.dp)
+                    .clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape())
+                    .background(celeste.container),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = celeste.onContainer, modifier = Modifier.size(28.dp))
+            }
+        } else {
+            Surface(color = LevyraGlass, shape = CircleShape) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = LevyraMuted,
+                    modifier = Modifier.padding(16.dp).size(26.dp)
+                )
+            }
         }
         Text(
             title,
@@ -576,7 +611,10 @@ internal fun AddTracksToPlaylistDialog(
     playlists: List<Playlist>,
     onDismiss: () -> Unit,
     onAdd: (String) -> Unit,
-    onCreate: (String) -> Unit
+    onCreate: (String) -> Unit,
+    title: String? = null,
+    unavailablePlaylistIds: Set<String> = emptySet(),
+    unavailableLabel: String = ""
 ) {
     val strings = LocalLevyraStrings.current
     var creating by remember { mutableStateOf(false) }
@@ -584,7 +622,7 @@ internal fun AddTracksToPlaylistDialog(
     var submitting by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${strings.addToPlaylist} · ${strings.formatTrackCount(tracks.size)}") },
+        title = { Text(title ?: "${strings.addToPlaylist} · ${strings.formatTrackCount(tracks.size)}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (creating) {
@@ -604,12 +642,13 @@ internal fun AddTracksToPlaylistDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(playlists, key = { it.id }) { playlist ->
+                        items(playlists, key = { it.id }, contentType = { "LibraryActions-playlists" }) { playlist ->
+                            val unavailable = playlist.id in unavailablePlaylistIds
                             Surface(
                                 color = Color.Transparent,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().combinedClickable(
-                                    enabled = !submitting,
+                                    enabled = !submitting && !unavailable,
                                     onClick = {
                                         submitting = true
                                         onAdd(playlist.id)
@@ -621,11 +660,16 @@ internal fun AddTracksToPlaylistDialog(
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         playlist.name,
-                                        color = LevyraText,
+                                        color = if (unavailable) LevyraMuted else LevyraText,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    if (unavailable && unavailableLabel.isNotBlank()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(unavailableLabel, color = LevyraMuted, fontSize = 12.sp, maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -812,6 +856,77 @@ internal fun PlaylistCoverArt(
     }
 }
 
+private val PlaylistTrackSort.icon: ImageVector
+    get() = when (this) {
+        PlaylistTrackSort.Custom -> Icons.Rounded.DragHandle
+        PlaylistTrackSort.TitleAscending, PlaylistTrackSort.TitleDescending -> Icons.Rounded.SortByAlpha
+        PlaylistTrackSort.NewestFirst, PlaylistTrackSort.OldestFirst -> Icons.Rounded.Schedule
+        PlaylistTrackSort.ShortestFirst, PlaylistTrackSort.LongestFirst -> Icons.Rounded.Timer
+    }
+
+@Composable
+internal fun PlaylistTrackSortControl(
+    sort: PlaylistTrackSort,
+    colors: ImmersiveMediaColors,
+    onSort: (PlaylistTrackSort) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalLevyraStrings.current
+    var expanded by remember { mutableStateOf(false) }
+    val label = sort.label(strings)
+    Box(modifier = modifier) {
+        Surface(
+            color = colors.secondaryFill,
+            shape = CircleShape,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = { expanded = true })
+                .semantics { contentDescription = "${strings.librarySortBy}: $label" }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Sort,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = label,
+                    color = colors.content,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(colors.fieldTop)
+        ) {
+            PlaylistTrackSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label(strings)) },
+                    leadingIcon = { Icon(option.icon, contentDescription = null) },
+                    trailingIcon = if (option == sort) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null) }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        if (option != sort) onSort(option)
+                    }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun PlaylistDetailTopActions(
     playlist: Playlist,
@@ -830,9 +945,12 @@ internal fun PlaylistDetailTopActions(
     isPinnedToHome: Boolean,
     onTogglePinToHome: () -> Unit,
     onLikeAll: () -> Unit,
-    onSelectAll: () -> Unit
+    onSelectAll: () -> Unit,
+    onExport: () -> Unit,
+    onSyncYoutubeMusic: () -> Unit
 ) {
     val strings = LocalLevyraStrings.current
+    val exportLabel = remember(strings.code) { playlistExportCopy(strings.code).action }
     val speedDialCopy = remember(strings) { strings.speedDialCopy() }
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -856,7 +974,7 @@ internal fun PlaylistDetailTopActions(
         }
         return
     }
-    if (playlist.tracks.isNotEmpty()) {
+    if (playlist.tracks.isNotEmpty() || playlist.albums.isNotEmpty()) {
         PlayerGlassIconButton(
             icon = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
             contentDescription = if (searchActive) strings.close else strings.search,
@@ -904,6 +1022,18 @@ internal fun PlaylistDetailTopActions(
                     leadingIcon = { Icon(Icons.Rounded.Favorite, null) },
                     onClick = { menuExpanded = false; onLikeAll() }
                 )
+            }
+            DropdownMenuItem(
+                text = { Text(exportLabel) },
+                leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
+                onClick = { menuExpanded = false; onExport() }
+            )
+            DropdownMenuItem(
+                text = { Text(strings.playlistSyncCopy[PlaylistSyncText.MenuAction]) },
+                leadingIcon = { Icon(Icons.Rounded.CloudSync, null) },
+                onClick = { menuExpanded = false; onSyncYoutubeMusic() }
+            )
+            if (playlist.tracks.isNotEmpty() || playlist.albums.isNotEmpty()) {
                 DropdownMenuItem(
                     text = { Text(strings.selectAll) },
                     leadingIcon = { Icon(Icons.Rounded.SelectAll, null) },
@@ -920,7 +1050,7 @@ internal fun PlaylistDetailTopActions(
                 leadingIcon = { Icon(Icons.Rounded.LocalOffer, null) },
                 onClick = { menuExpanded = false; onEditTags() }
             )
-            if (playlist.tracks.size > 1) {
+            if (playlist.tracks.size + playlist.albums.size > 1) {
                 DropdownMenuItem(
                     text = { Text(strings.dragToReorder) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null) },
@@ -1011,11 +1141,32 @@ internal fun PlaylistReorderRow(
     actions: PlaylistReorderRowActions,
     modifier: Modifier = Modifier
 ) {
+    PlaylistReorderRow(
+        dragKey = track.id,
+        artworkUrl = track.largeThumbnailUrl.ifBlank { track.thumbnailUrl },
+        title = track.title,
+        subtitle = track.artist,
+        state = state,
+        actions = actions,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun PlaylistReorderRow(
+    dragKey: String,
+    artworkUrl: String,
+    title: String,
+    subtitle: String,
+    state: PlaylistReorderRowState,
+    actions: PlaylistReorderRowActions,
+    modifier: Modifier = Modifier
+) {
     val strings = LocalLevyraStrings.current
     val haptics = LocalLevyraHaptics.current
     val rowModifier = modifier
         .fillMaxWidth()
-        .playlistReorderDrag(track.id, state, actions) {
+        .playlistReorderDrag(dragKey, state, actions) {
             haptics.perform(LevyraHapticAction.Reorder)
         }
 
@@ -1034,8 +1185,8 @@ internal fun PlaylistReorderRow(
                 modifier = Modifier.width(28.dp)
             )
             LibraryArtwork(
-                track.largeThumbnailUrl.ifBlank { track.thumbnailUrl },
-                track.title,
+                artworkUrl,
+                title,
                 Modifier.size(50.dp),
                 RoundedCornerShape(13.dp),
                 false
@@ -1043,7 +1194,7 @@ internal fun PlaylistReorderRow(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    track.title,
+                    title,
                     color = LevyraText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -1051,7 +1202,7 @@ internal fun PlaylistReorderRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    track.artist,
+                    subtitle,
                     color = LevyraMuted,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -1082,11 +1233,13 @@ internal fun PlaylistReorderRow(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LibraryNowPlayingDock(
     track: Track,
     isPlaying: Boolean,
+    isResolving: Boolean,
+    progress: Float,
+    animated: Boolean,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1094,51 +1247,19 @@ internal fun LibraryNowPlayingDock(
     nextEnabled: Boolean = true,
     nextLabel: String = ""
 ) {
-    val strings = LocalLevyraStrings.current
-    if (com.luc4n3x.levyra.ui.theme.LevyraIsSpotify) {
-        com.luc4n3x.levyra.ui.SpotifyNowPlayingBar(track, isPlaying, false, -1f, onToggle, onOpen, modifier, onNext, nextEnabled, nextLabel)
-        return
-    }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .levyraDockSurface()
-            .combinedClickable(onClick = onOpen)
-            .height(64.dp)
-            .padding(start = 10.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        LibraryArtwork(
-            track.largeThumbnailUrl.ifBlank { track.thumbnailUrl },
-            track.title,
-            Modifier.size(44.dp),
-            LevyraCardDesign.ThumbShape,
-            false
-        )
-        Spacer(Modifier.width(12.dp))
-        LevyraRowText(
-            title = track.title,
-            subtitle = track.artist,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onToggle) {
-            Icon(
-                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) strings.pause else strings.play,
-                tint = LevyraText,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        if (onNext != null) {
-            IconButton(onClick = onNext, enabled = nextEnabled) {
-                Icon(
-                    Icons.Rounded.SkipNext,
-                    contentDescription = nextLabel.ifBlank { strings.next },
-                    tint = if (nextEnabled) LevyraText else LevyraMuted.copy(alpha = 0.4f)
-                )
-            }
-        }
-    }
+    com.luc4n3x.levyra.ui.AlbumNowPlayingDock(
+        track = track,
+        isPlaying = isPlaying,
+        isResolving = isResolving,
+        progress = progress,
+        animated = animated,
+        onToggle = onToggle,
+        onOpenPlayer = onOpen,
+        modifier = modifier,
+        onNext = onNext,
+        nextEnabled = nextEnabled,
+        nextLabel = nextLabel
+    )
 }
 
 internal fun LibraryCategory.libraryLabel(strings: LevyraStrings): String = when (this) {

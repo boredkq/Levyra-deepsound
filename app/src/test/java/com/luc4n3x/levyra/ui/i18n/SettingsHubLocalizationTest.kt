@@ -9,9 +9,17 @@ import org.junit.Test
 class SettingsHubLocalizationTest {
     @Test
     fun everySupportedLanguageShipsCompleteSettingsHubCopy() {
-        val catalogCodes = LevyraLanguageCatalog.languages.map { it.code }.toSet()
+        val catalogCodes = LevyraLanguageCatalog.selectableLanguages.map { it.code }.toSet()
         assertEquals(catalogCodes, settingsHubLocalizationCodes())
         assertTrue(settingsHubIncompleteLocalizationCodes().toString(), settingsHubIncompleteLocalizationCodes().isEmpty())
+    }
+
+    @Test
+    fun brazilianPortugueseShipsItsOwnCompleteCopy() {
+        val brazil = LevyraStrings.forCode("pt-BR").settingsHubCopy
+        val portugal = LevyraStrings.forCode("pt").settingsHubCopy
+        assertEquals("Quando baixar", brazil[SettingsHubText.WhenToDownload])
+        assertNotEquals(portugal[SettingsHubText.WhenToDownload], brazil[SettingsHubText.WhenToDownload])
     }
 
     @Test

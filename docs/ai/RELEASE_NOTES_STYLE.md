@@ -58,6 +58,12 @@ validate exactly:
 - `## Upgrade notes`
 - `## Final note`
 
+The GitHub release workflow automatically appends the permanent
+`## Support development` section from `.github/RELEASE_SUPPORT_FOOTER.md` via
+`scripts/render_release_notes.py` when publishing a release, skipping it if the
+section is already present. Keep `docs/RELEASE_NOTES.md` focused on the
+release changelog itself.
+
 Between `Highlights` and `Validation`, add user-facing editorial sections for the
 features that actually matter in that release. Prefer concise headings using the
 Levyra marker:
@@ -147,7 +153,7 @@ Examples:
 - no account, advertising identifier, analytics, or tracking system was added;
 - existing favorites, playlists, downloads, queue, history, settings, playback
   state, and backups remain compatible;
-- Android and Desktop versions remain independently versioned.
+- Android, Windows, and Linux share a version and release tag.
 
 Only include claims that are true for the current release.
 
@@ -176,7 +182,7 @@ Keep the exact canonical values required by the release workflow:
 ```
 
 For Android-only releases, explicitly state that Levyra Desktop remains
-independently versioned when applicable. Do the inverse for Desktop-only
+distributed through their own release pages. Do the inverse for Desktop-only
 releases.
 
 ## Upgrade notes

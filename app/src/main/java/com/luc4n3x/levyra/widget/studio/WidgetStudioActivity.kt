@@ -59,7 +59,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luc4n3x.levyra.R
 import com.luc4n3x.levyra.data.LevyraPreferences
 import com.luc4n3x.levyra.ui.components.LevyraBackButton
@@ -134,6 +134,7 @@ class WidgetStudioActivity : ComponentActivity() {
             }
             val resolved = strings ?: return@setContent
             LevyraTheme {
+                com.luc4n3x.levyra.ui.components.LevyraStudioTheme {
                 CompositionLocalProvider(LocalLevyraStrings provides resolved) {
                     WidgetStudioScreen(
                         copy = resolved.widgetStudioCopy,
@@ -145,6 +146,7 @@ class WidgetStudioActivity : ComponentActivity() {
                             finish()
                         }
                     )
+                }
                 }
             }
         }
@@ -201,34 +203,12 @@ private fun StudioHeader(
     onBack: () -> Unit,
     trailing: @Composable () -> Unit = {}
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    com.luc4n3x.levyra.ui.components.LevyraStudioTopBar(
+        title = title,
+        onBack = onBack,
+        backDescription = backLabel,
+        modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
     ) {
-        LevyraBackButton(onClick = onBack, contentDescription = backLabel)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
-                color = LevyraText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = LevyraMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
         trailing()
     }
 }
@@ -238,12 +218,12 @@ private fun StudioSectionHeader(title: String, hint: String?) {
     Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = LevyraText,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.semantics { heading() }
         )
         if (hint != null) {
-            Text(text = hint, style = MaterialTheme.typography.bodySmall, color = LevyraMuted)
+            Text(text = hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -398,7 +378,7 @@ private fun PlacedWidgets(
         return
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(placed, key = { it.first }) { entry ->
+        items(placed, key = { it.first }, contentType = { "WidgetStudioActivity-placed" }) { entry ->
             PlacedWidgetCard(copy = copy, widgetId = entry.first, family = entry.second, onClick = { onEdit(entry) })
         }
         if (hasOriginal) {
@@ -668,13 +648,13 @@ private fun StyleCard(
     modifier: Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val background by animateColorAsState(if (selected) scheme.secondaryContainer else scheme.surfaceContainer, label = "style-card")
+    val background by animateColorAsState(scheme.surfaceContainerHigh, label = "style-card")
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
             .background(background)
             .border(
-                width = if (selected) 2.dp else 1.dp,
+                width = if (selected) 2.5.dp else 1.dp,
                 color = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(24.dp)
             )
@@ -928,7 +908,7 @@ private fun WidgetThumbnail(
     demo: StudioPlaybackState? = null
 ) {
     val context = LocalContext.current
-    val artworkVersion by WidgetStudioArtwork.version.collectAsState()
+    val artworkVersion by WidgetStudioArtwork.version.collectAsStateWithLifecycle()
     val views by produceState<RemoteViews?>(initialValue = null, family, config, size, artworkVersion, demo) {
         value = withContext(Dispatchers.Default) {
             val state = demo ?: WidgetStudioStore.playbackState(context)
@@ -1028,7 +1008,7 @@ private fun ColorsGroup(copy: WidgetStudioCopy, config: StudioWidgetConfig, appl
                 onSelect = { apply(config.copy(customColor = it)) }
             )
         }
-        if (config.palette == StudioPalette.MaterialYou && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (config.palette == StudioPalette.MaterialYou && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && com.luc4n3x.levyra.ui.theme.LevyraWallpaperSeed.current == null) {
             Text(copy[WidgetStudioText.MaterialYouUnavailable], style = MaterialTheme.typography.bodySmall, color = LevyraMuted)
         }
     }

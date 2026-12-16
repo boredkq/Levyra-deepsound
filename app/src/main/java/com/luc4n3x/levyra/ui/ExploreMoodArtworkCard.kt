@@ -64,7 +64,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
 
-private val ExploreMoodPortraitLookupSemaphore = Semaphore(2)
+internal val ExploreMoodPortraitLookupSemaphore = Semaphore(2)
 private const val ExploreRapFallbackPortraitUrl = "https://upload.wikimedia.org/wikipedia/commons/5/54/Eminem_in_2021.jpg"
 
 private val ExploreMoodGlobalArtistPools = mapOf(
@@ -78,7 +78,11 @@ private val ExploreMoodGlobalArtistPools = mapOf(
     "latino" to listOf("Bad Bunny", "KAROL G", "Rauw Alejandro", "Feid"),
     "lofi-chill" to listOf("Joji", "Laufey", "beabadoobee", "keshi"),
     "anime-jpop" to listOf("Ado", "YOASOBI", "LiSA", "Kenshi Yonezu"),
-    "afrobeats" to listOf("Burna Boy", "Rema", "Ayra Starr", "Wizkid")
+    "afrobeats" to listOf("Burna Boy", "Rema", "Ayra Starr", "Wizkid"),
+    "chart-kpop" to listOf("BLACKPINK", "Stray Kids", "NewJeans", "TWICE", "SEVENTEEN"),
+    "chart-metal" to listOf("Metallica", "Slipknot", "Iron Maiden", "System of a Down", "Gojira"),
+    "chart-indie" to listOf("Tame Impala", "Phoebe Bridgers", "The Strokes", "Mac DeMarco", "boygenius"),
+    "chart-jazz" to listOf("Norah Jones", "Kamasi Washington", "Gregory Porter", "Esperanza Spalding", "Diana Krall")
 )
 
 private val ExploreMoodLocalWaveArtistPools = mapOf(
@@ -86,7 +90,8 @@ private val ExploreMoodLocalWaveArtistPools = mapOf(
     "es" to listOf("Rosalía", "Quevedo", "Aitana", "Rels B"),
     "fr" to listOf("Aya Nakamura", "GIMS", "Tiakola", "Angèle"),
     "de" to listOf("Apache 207", "Nina Chuba", "AYLIVA", "Luciano"),
-    "pt" to listOf("Anitta", "Pedro Sampaio", "Luísa Sonza", "WIU"),
+    "pt" to listOf("Dillaz", "Bárbara Bandeira", "Slow J", "Wet Bed Gang"),
+    "pt-br" to listOf("Anitta", "Pedro Sampaio", "Luísa Sonza", "WIU"),
     "ro" to listOf("INNA", "The Motans", "Irina Rimes", "Delia"),
     "tr" to listOf("Ezhel", "Mabel Matiz", "Simge", "UZI"),
     "ru" to listOf("JONY", "Zivert", "MACAN", "Miyagi & Andy Panda"),
@@ -115,7 +120,8 @@ internal fun exploreMoodPortraitCandidates(
     languageCode: String,
     rotationBucket: Long
 ): List<String> {
-    val language = languageCode.trim().lowercase().substringBefore('-').substringBefore('_')
+    val contentLanguage = com.luc4n3x.levyra.domain.LevyraContentLocales.contentLanguage(languageCode).lowercase()
+    val language = contentLanguage.takeIf { it in ExploreMoodLocalWaveArtistPools } ?: contentLanguage.substringBefore('-')
     val primary = when {
         zoneId == "local-wave" -> ExploreMoodLocalWaveArtistPools[language]
             ?: ExploreMoodGlobalArtistPools[zoneId]
@@ -229,8 +235,8 @@ internal fun rememberExploreMoodArtworkUrl(zone: ExploreZone): String {
             resolveExploreMoodPortrait(
                 candidates = portraitCandidates,
                 providers = listOf(
-                    spotifyRepository::resolveArtistPortrait,
                     appleRepository::resolveArtistPortrait,
+                    spotifyRepository::resolveArtistPortrait,
                     fallbackRepository::youtubePortrait,
                     fallbackRepository::deezerPortrait,
                     fallbackRepository::tidalPortrait

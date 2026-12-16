@@ -32,7 +32,15 @@ import com.luc4n3x.levyra.domain.LevyraSmartOfflineSettings
 import com.luc4n3x.levyra.domain.LevyraInterfaceSettings
 import com.luc4n3x.levyra.domain.LevyraHomeStudioSettings
 import com.luc4n3x.levyra.domain.LevyraLyricsStudioSettings
+import com.luc4n3x.levyra.domain.GentleWakeReliabilityStatus
+import com.luc4n3x.levyra.domain.GentleWakeRuntimeState
+import com.luc4n3x.levyra.domain.GentleWakeSettings
 import com.luc4n3x.levyra.domain.LevyraAutomationSettings
+import com.luc4n3x.levyra.domain.MorningResumeSnapshot
+import com.luc4n3x.levyra.domain.MotionControlSettings
+import com.luc4n3x.levyra.domain.MotionSensorCapability
+import com.luc4n3x.levyra.domain.PlaybackSleepTimerMode
+import com.luc4n3x.levyra.domain.SleepWithMusicSettings
 import com.luc4n3x.levyra.domain.LevyraBackupSettings
 import com.luc4n3x.levyra.domain.PlaylistImportFailureKind
 import com.luc4n3x.levyra.domain.LevyraVaultStatus
@@ -84,6 +92,7 @@ enum class DetailReturnTarget {
 data class LocalLibraryUiState(
     val permissionGranted: Boolean = false,
     val scanning: Boolean = false,
+    val enriching: Boolean = false,
     val lastScanAt: Long = 0L,
     val message: String = "",
     val excludedFolders: Set<String> = emptySet(),
@@ -99,6 +108,24 @@ data class VideoQualityUiState(
     val available: Boolean
         get() = ladder.isNotEmpty()
 }
+
+@Immutable
+data class VideoSourceOption(
+    val videoId: String,
+    val title: String,
+    val channel: String,
+    val durationMs: Long,
+    val thumbnailUrl: String,
+    val official: Boolean
+)
+
+@Immutable
+data class VideoSourceUiState(
+    val trackKey: String = "",
+    val options: List<VideoSourceOption> = emptyList(),
+    val activeVideoId: String = "",
+    val loading: Boolean = false
+)
 
 @Immutable
 data class QueuePlaylistDraft(
@@ -123,7 +150,7 @@ data class LevyraUiState(
     val animationsEnabled: Boolean = true,
     val motionArtworkEnabled: Boolean = true,
     val recognitionAvailable: Boolean = true,
-    val lastFmConfigured: Boolean = false,
+    val lastFmAccount: String? = null,
     val lastFmAuthorizationPending: Boolean = false,
     val listenBrainzConfigured: Boolean = false,
     val audDConfigured: Boolean = false,
@@ -353,4 +380,40 @@ data class MiniPlayerStudioState(
 data class NavigationStudioState(
     val settings: com.luc4n3x.levyra.domain.LevyraNavigationStudioSettings = com.luc4n3x.levyra.domain.LevyraNavigationStudioSettings(),
     val visible: Boolean = false
+)
+
+@Immutable
+data class SmartListeningUiState(
+    val sleepTimerMode: PlaybackSleepTimerMode = PlaybackSleepTimerMode.CLASSIC,
+    val sleepTimerTimbreSoftening: Boolean = false,
+    val motionControlSettings: MotionControlSettings = MotionControlSettings(),
+    val motionSensorCapability: MotionSensorCapability = MotionSensorCapability(),
+    val gentleWakeSettings: GentleWakeSettings = GentleWakeSettings(),
+    val gentleWakeReliability: GentleWakeReliabilityStatus = GentleWakeReliabilityStatus(),
+    val gentleWakeRuntimeState: GentleWakeRuntimeState = GentleWakeRuntimeState(),
+    val sleepWithMusicSettings: SleepWithMusicSettings = SleepWithMusicSettings(),
+    val morningResumeSnapshot: MorningResumeSnapshot? = null,
+    val availableRadioStations: List<RadioStation> = emptyList()
+)
+
+data class LastFmPlaylistsState(
+    val loading: Boolean = false,
+    val playlists: List<com.luc4n3x.levyra.feature.scrobbling.LastFmPlaylist> = emptyList(),
+    val importingId: String? = null
+)
+
+data class ListenBrainzPlaylistsState(
+    val loading: Boolean = false,
+    val playlists: List<com.luc4n3x.levyra.feature.scrobbling.ListenBrainzPlaylist> = emptyList(),
+    val importingId: String? = null
+)
+
+@Immutable
+data class CustomLyricsDraft(
+    val track: Track,
+    val source: String,
+    val existing: Boolean,
+    val session: Long = 0L,
+    val saving: Boolean = false,
+    val failed: Boolean = false
 )

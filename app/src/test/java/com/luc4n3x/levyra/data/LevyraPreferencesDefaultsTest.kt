@@ -40,12 +40,20 @@ class LevyraPreferencesDefaultsTest {
         val original = LevyraInterfaceSettings(
             skin = com.luc4n3x.levyra.domain.LevyraSkin.Nocturne78,
             pureBlack = true,
+            startupAnimation = false,
+            listEntrance = com.luc4n3x.levyra.domain.ListEntranceStyle.FromRight,
+            listEntranceOnlyFirst = true,
             playerColorMode = PlayerColorMode.Custom,
             playerColorAccent = 0xFF1256AB.toInt()
         )
         assertEquals(original, backupInterfaceSettingsFromJson(backupInterfaceSettingsToJson(original)))
+        assertEquals(com.luc4n3x.levyra.domain.ListEntranceStyle.Default, backupInterfaceSettingsFromJson(JSONObject()).listEntrance)
+        assertFalse(backupInterfaceSettingsFromJson(JSONObject()).listEntranceOnlyFirst)
+        assertEquals(com.luc4n3x.levyra.domain.ListEntranceStyle.Default, LevyraInterfaceSettings().listEntrance)
         assertEquals(com.luc4n3x.levyra.domain.LevyraSkin.Default, backupInterfaceSettingsFromJson(JSONObject()).skin)
         assertEquals(com.luc4n3x.levyra.domain.LevyraSkin.Default, LevyraInterfaceSettings().skin)
+        assertTrue(backupInterfaceSettingsFromJson(JSONObject()).startupAnimation)
+        assertTrue(LevyraInterfaceSettings().startupAnimation)
     }
 
     @Test
@@ -80,20 +88,25 @@ class LevyraPreferencesDefaultsTest {
         assertEquals(LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL, defaults.glassBlur)
         assertEquals(LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL, defaults.glassTransparency)
         assertEquals(LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL, defaults.glassTint)
+        assertEquals(LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL, defaults.glassLook)
         assertTrue(defaults.glassRefraction)
 
         val custom = LevyraInterfaceSettings(
             glassBlur = 80,
             glassTransparency = 20,
             glassTint = 65,
+            glassLook = 15,
             glassRefraction = false
         )
         val restored = backupInterfaceSettingsFromJson(backupInterfaceSettingsToJson(custom))
         assertEquals(80, restored.glassBlur)
         assertEquals(20, restored.glassTransparency)
         assertEquals(65, restored.glassTint)
+        assertEquals(15, restored.glassLook)
         assertFalse(restored.glassRefraction)
         assertEquals(100, LevyraInterfaceSettings(glassBlur = 140).normalized().glassBlur)
+        assertEquals(0, LevyraInterfaceSettings(glassLook = -5).normalized().glassLook)
+        assertEquals(LevyraInterfaceSettings.DEFAULT_GLASS_LEVEL, LevyraInterfaceSettings().glassLook)
     }
 
     @Test
@@ -159,7 +172,8 @@ class LevyraPreferencesDefaultsTest {
             canvasSource = LevyraCanvasSource.Tidal,
             motionArtworkWifiOnly = true,
             enhanceVideoMetadata = true,
-            playerVisualMode = PlayerVisualMode.CanvasCard,
+            keepScreenOnWhilePlaying = true,
+            playerVisualMode = PlayerVisualMode.Cinema,
             playerBackground = PlayerBackgroundMode.Blur
         )
         val restored = backupInterfaceSettingsFromJson(
@@ -171,8 +185,10 @@ class LevyraPreferencesDefaultsTest {
         assertEquals(LevyraCanvasSource.Tidal, restored.canvasSource)
         assertTrue(restored.motionArtworkWifiOnly)
         assertTrue(restored.enhanceVideoMetadata)
+        assertTrue(restored.keepScreenOnWhilePlaying)
+        assertFalse(backupInterfaceSettingsFromJson(JSONObject()).keepScreenOnWhilePlaying)
         assertTrue(restored.releaseNotificationsEnabled)
-        assertEquals(PlayerVisualMode.CanvasCard, restored.playerVisualMode)
+        assertEquals(PlayerVisualMode.Cinema, restored.playerVisualMode)
         assertEquals(PlayerBackgroundMode.Blur, restored.playerBackground)
     }
 
@@ -232,6 +248,15 @@ class LevyraPreferencesDefaultsTest {
     }
 
     @Test
+    fun volumeBarStaysVisibleForOldBackupsAndRoundTripsWhenHidden() {
+        assertTrue(LevyraInterfaceSettings().playerVolumeBar)
+        assertTrue(backupInterfaceSettingsFromJson(JSONObject()).playerVolumeBar)
+
+        val hidden = LevyraInterfaceSettings(playerVolumeBar = false)
+        assertFalse(backupInterfaceSettingsFromJson(backupInterfaceSettingsToJson(hidden)).playerVolumeBar)
+    }
+
+    @Test
     fun defaultPlayerVisualModeIsFlow() {
         assertEquals(PlayerVisualMode.Flow, LevyraInterfaceSettings().playerVisualMode)
         assertFalse(LevyraInterfaceSettings().motionArtworkWifiOnly)
@@ -244,8 +269,8 @@ class LevyraPreferencesDefaultsTest {
     }
 
     @Test
-    fun legacyBackupWithoutVisualModeDefaultsToCanvasCard() {
-        assertEquals(PlayerVisualMode.CanvasCard, backupInterfaceSettingsFromJson(JSONObject()).playerVisualMode)
+    fun legacyBackupWithoutVisualModeDefaultsToCinema() {
+        assertEquals(PlayerVisualMode.Cinema, backupInterfaceSettingsFromJson(JSONObject()).playerVisualMode)
     }
 
     @Test

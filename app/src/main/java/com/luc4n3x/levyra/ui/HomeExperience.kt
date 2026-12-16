@@ -1,11 +1,24 @@
 package com.luc4n3x.levyra.ui
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Swipe
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.components.LevyraPlayingIndicator
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.translate
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import com.luc4n3x.levyra.ui.theme.LevyraCyan
+import com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin
 import com.luc4n3x.levyra.ui.components.LevyraCardCaption
 import com.luc4n3x.levyra.ui.components.LevyraPressScale
 import com.luc4n3x.levyra.ui.components.carouselDepthEnabled
@@ -27,13 +40,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import com.luc4n3x.levyra.ui.theme.LevyraType
 import com.luc4n3x.levyra.ui.theme.LevyraText
+import androidx.compose.foundation.border
 import com.luc4n3x.levyra.domain.ExploreZone
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
+import com.luc4n3x.levyra.ui.player.horizontalFadeEdges
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -60,14 +77,18 @@ import com.luc4n3x.levyra.ui.theme.LevyraCardDesign
 import com.luc4n3x.levyra.ui.theme.LevyraHomeDesign
 import kotlin.math.min
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.carousel.CarouselItemScope
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
 
 internal val LocalHomeCompactDensity = staticCompositionLocalOf { false }
+
+internal val LocalHomeListState = staticCompositionLocalOf<androidx.compose.foundation.lazy.LazyListState?> { null }
 
 @Composable
 internal fun homeHeaderContentGap(): Dp =
@@ -86,6 +107,10 @@ internal fun LevyraHomeAtmosphere(
         com.luc4n3x.levyra.ui.theme.PrismAtmosphere(modifier)
         return
     }
+    if (LevyraIsDefaultSkin) {
+        DefaultPageGlow(isLight = isLight, modifier = modifier)
+        return
+    }
     if (com.luc4n3x.levyra.ui.theme.LevyraIsNocturne) {
         Box(modifier.fillMaxSize().background(LevyraBlack))
         return
@@ -93,6 +118,7 @@ internal fun LevyraHomeAtmosphere(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawBehind {
                 drawHomeBackdrop(
                     canvas = homeCanvasColor(isLight),
@@ -102,6 +128,17 @@ internal fun LevyraHomeAtmosphere(
             }
     )
 }
+
+@Composable
+private fun DefaultPageGlow(isLight: Boolean, modifier: Modifier) {
+    if (isLight) {
+        Box(modifier.fillMaxSize().background(homeCanvasColor(true)))
+        return
+    }
+    Box(modifier.fillMaxSize().background(DefaultPageCanvasDark))
+}
+
+private val DefaultPageCanvasDark = Color(0xFF131619)
 
 private fun DrawScope.drawHomeBackdrop(
     canvas: Color,
@@ -188,72 +225,151 @@ private val HomeChipPressedCorner = 12.dp
 private val HomeBackdropBlue = Color(0xFF0A84FF)
 private val HomeBackdropIndigo = Color(0xFF5E5CE6)
 
+internal fun homeChipZones(strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings): List<ExploreZone> {
+    val zones = com.luc4n3x.levyra.domain.ExploreCatalog.getZones(strings)
+    val podcasts = ExploreZone(
+        com.luc4n3x.levyra.domain.EXPLORE_PODCASTS_REQUEST,
+        com.luc4n3x.levyra.ui.i18n.podcastCopy(strings.code).title,
+        "🎙",
+        "",
+        0xFF7C4DFF.toInt(),
+        0xFF00B0FF.toInt()
+    )
+    return zones.take(1) + podcasts + zones.drop(1)
+}
+
+internal const val DEFAULT_MOODS_CHIP = "default:moods"
+private const val DEFAULT_MOOD_JOURNEY_CHIP = "default:mood-journey"
+private const val DEFAULT_SAMPLES_CHIP = com.luc4n3x.levyra.domain.EXPLORE_SAMPLES_REQUEST + "0"
+
+internal fun defaultHomeChipZones(strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings): List<ExploreZone> = listOf(
+    ExploreZone(com.luc4n3x.levyra.domain.EXPLORE_PODCASTS_REQUEST, com.luc4n3x.levyra.ui.i18n.podcastCopy(strings.code).title, "", "", 0, 0),
+    ExploreZone(DEFAULT_MOODS_CHIP, strings.exploreMoods, "", "", 0, 0),
+    ExploreZone(
+        DEFAULT_MOOD_JOURNEY_CHIP,
+        com.luc4n3x.levyra.ui.i18n.smartMusicCopy(strings.code)[com.luc4n3x.levyra.ui.i18n.SmartMusicText.MoodTitle],
+        "",
+        "",
+        0,
+        0
+    ),
+    ExploreZone(DEFAULT_SAMPLES_CHIP, strings.exploreSamples, "", "", 0, 0)
+)
+
+internal fun com.luc4n3x.levyra.viewmodel.HomeViewModel.openHomeChip(zone: ExploreZone) {
+    when (zone.id) {
+        com.luc4n3x.levyra.domain.EXPLORE_PODCASTS_REQUEST -> openExplorePodcasts()
+        DEFAULT_SAMPLES_CHIP -> openExploreSamples(0)
+        DEFAULT_MOOD_JOURNEY_CHIP -> openMoodJourney()
+        else -> openExploreZone(zone)
+    }
+}
+
 @Composable
 internal fun HomeGenreChips(
     zones: List<ExploreZone>,
     contentPadding: PaddingValues,
     onSelect: (ExploreZone) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactPills: Boolean = false,
+    state: LazyListState = rememberLazyListState()
 ) {
-    val colors = MaterialTheme.colorScheme
     if (com.luc4n3x.levyra.ui.theme.LevyraIsSpotify) {
-        LazyRow(modifier = modifier.fillMaxWidth(), contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(zones, key = { zone -> "home-chip-${zone.id}" }) { zone ->
+        LazyRow(state = state, modifier = modifier.fillMaxWidth(), contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(zones, key = { zone -> "home-chip-${zone.id}" }, contentType = { "HomeExperience-zones" }) { zone ->
                 com.luc4n3x.levyra.ui.components.LevyraFilterPill(label = zone.label, selected = false, onClick = { onSelect(zone) }, role = Role.Button)
             }
         }
         return
     }
+    val edges = if (compactPills) {
+        Modifier.horizontalFadeEdges(state.canScrollBackward, state.canScrollForward, 12.dp)
+    } else Modifier
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        state = state,
+        modifier = modifier.fillMaxWidth().then(edges),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(zones, key = { zone -> "home-chip-${zone.id}" }) { zone ->
-            val interaction = remember(zone.id) { MutableInteractionSource() }
-            val corner = if (LocalAnimationsEnabled.current) {
-                levyraExpressiveCorner(
-                    interactionSource = interaction,
-                    rest = HomeChipRestCorner,
-                    pressed = HomeChipPressedCorner,
-                    label = "homeGenreChipCorner"
-                )
-            } else {
-                HomeChipRestCorner
-            }
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .levyraPressable(
-                        onClick = { onSelect(zone) },
-                        interactionSource = interaction,
-                        pressedScale = LevyraPressScale.Control,
-                        role = Role.Button
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(HomeChipVisualHeight)
-                        .clip(RoundedCornerShape(corner))
-                        .background(colors.surfaceContainerHigh)
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = zone.label,
-                        color = colors.onSurface,
-                        style = LevyraType.cardTitle.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
-                        maxLines = 1
-                    )
-                }
-            }
+        items(zones, key = { zone -> "home-chip-${zone.id}" }, contentType = { "HomeExperience-zones" }) { zone ->
+            HomeGenreChip(
+                label = zone.label,
+                compact = compactPills,
+                icon = null,
+                onClick = { onSelect(zone) }
+            )
         }
     }
 }
 
+@Composable
+private fun HomeGenreChip(label: String, compact: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val corner = if (LocalAnimationsEnabled.current) {
+        levyraExpressiveCorner(
+            interactionSource = interaction,
+            rest = HomeChipRestCorner,
+            pressed = HomeChipPressedCorner,
+            label = "homeGenreChipCorner"
+        )
+    } else {
+        HomeChipRestCorner
+    }
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .levyraPressable(
+                onClick = onClick,
+                interactionSource = interaction,
+                pressedScale = LevyraPressScale.Control,
+                role = Role.Button
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = homeChipSurface(compact, RoundedCornerShape(corner)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (icon != null) {
+                androidx.compose.material3.Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = com.luc4n3x.levyra.ui.components.levyraUtilityColors(com.luc4n3x.levyra.ui.components.LevyraUtilitySeed).accent,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Text(
+                text = label,
+                color = if (compact) LevyraText.copy(alpha = 0.94f) else MaterialTheme.colorScheme.onSurface,
+                style = if (compact) MaterialTheme.typography.labelLarge else LevyraType.cardTitle.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
+                maxLines = 1
+            )
+        }
+    }
+}
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun homeChipSurface(compact: Boolean, shape: RoundedCornerShape): Modifier {
+    if (!compact) {
+        return Modifier
+            .height(HomeChipVisualHeight)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 18.dp)
+    }
+    val fill = if (LevyraIsLight) Color.White.copy(alpha = 0.62f) else Color.Black.copy(alpha = 0.30f)
+    return Modifier
+        .heightIn(min = 36.dp)
+        .clip(shape)
+        .background(fill)
+        .padding(horizontal = 14.dp, vertical = 6.dp)
+}
+
+private const val PODIUM_PARALLAX_ZOOM = 1.06f
+private const val PODIUM_PARALLAX_FOLLOW = 0.35f
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun HomeChartPodium(
     tracks: List<Track>,
@@ -265,91 +381,227 @@ internal fun HomeChartPodium(
 ) {
     if (tracks.isEmpty()) return
     val carouselState = rememberCarouselState { tracks.size }
+    val podiumMotion = defaultRailMotionEnabled()
+    val podiumTone = com.luc4n3x.levyra.ui.components.levyraUtilityColors(com.luc4n3x.levyra.ui.components.LevyraUtilitySeed)
+    val captionHeight = DefaultPodiumCaptionHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
     HorizontalMultiBrowseCarousel(
         state = carouselState,
-        preferredItemWidth = PodiumPreferredWidth,
+        preferredItemWidth = if (LevyraIsDefaultSkin) LevyraHomeDesign.ArtworkCardWidth else PodiumPreferredWidth,
         itemSpacing = 8.dp,
         contentPadding = contentPadding,
         modifier = modifier
             .fillMaxWidth()
-            .height(PodiumCarouselHeight)
+            .height(if (LevyraIsDefaultSkin) LevyraHomeDesign.ArtworkCardWidth + captionHeight else PodiumCarouselHeight)
     ) { index ->
         val track = tracks[index]
         val active = track.id == currentId
-        val shape = MaterialTheme.shapes.extraLarge
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .maskClip(shape)
-                .levyraPressable(onClick = { onPlay(track) }, role = Role.Button, pressedScale = LevyraPressScale.Tile)
-        ) {
-            CoverImage(
-                track = track,
-                modifier = Modifier.fillMaxSize(),
-                highRes = true
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(PodiumScrim)
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val info = carouselItemDrawInfo
-                        translationX = info.maskRect.left
-                        alpha = ((info.size - info.minSize) / (info.maxSize - info.minSize).coerceAtLeast(1f))
-                            .coerceIn(0f, 1f)
-                    }
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = track.title,
-                    color = if (active) PodiumActiveInk else Color.White,
-                    style = LevyraType.cardTitle.copy(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
-                    color = Color.White.copy(alpha = 0.76f),
-                    style = LevyraType.caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .graphicsLayer { translationX = carouselItemDrawInfo.maskRect.left }
-                    .padding(10.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.46f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (active) {
-                    LevyraPlayingIndicator(
-                        playing = isPlaying,
-                        color = PodiumActiveInk,
-                        size = 12.dp
-                    )
-                }
-                Text(
-                    text = "#${index + 1}",
-                    color = Color.White,
-                    style = LevyraType.overline.copy(fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp),
-                    maxLines = 1
-                )
-            }
+        if (LevyraIsDefaultSkin) {
+            DefaultPodiumItem(track, index, active, isPlaying, podiumMotion, podiumTone.accent, podiumTone.onAccent, captionHeight, onPlay)
+        } else {
+            ClassicPodiumItem(track, index, active, isPlaying, podiumMotion, onPlay)
         }
     }
 }
 
+private fun Modifier.podiumParallax(scope: CarouselItemScope, enabled: Boolean): Modifier =
+    if (!enabled) this else graphicsLayer {
+        val info = scope.carouselItemDrawInfo
+        scaleX = PODIUM_PARALLAX_ZOOM
+        scaleY = PODIUM_PARALLAX_ZOOM
+        translationX = (info.maskRect.center.x - size.width / 2f) * PODIUM_PARALLAX_FOLLOW
+    }
+
+@Composable
+private fun CarouselItemScope.DefaultPodiumItem(
+    track: Track,
+    index: Int,
+    active: Boolean,
+    isPlaying: Boolean,
+    podiumMotion: Boolean,
+    accent: Color,
+    onAccent: Color,
+    captionHeight: Dp,
+    onPlay: (Track) -> Unit
+) {
+    val shape = LevyraHomeDesign.ArtworkShape
+    Column(
+        Modifier
+            .fillMaxSize()
+            .levyraPressable(onClick = { onPlay(track) }, role = Role.Button, pressedScale = LevyraPressScale.Tile)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .graphicsLayer {
+                    val mask = carouselItemDrawInfo.maskRect
+                    this.shape = MaskedWidthShape(mask.left, mask.width, shape)
+                    clip = true
+                }
+        ) {
+            CoverImage(
+                track = track,
+                modifier = Modifier.fillMaxSize().podiumParallax(this@DefaultPodiumItem, podiumMotion),
+                highRes = true
+            )
+            PodiumRankBadge(
+                rank = index + 1,
+                active = active,
+                isPlaying = isPlaying,
+                fill = accent,
+                ink = onAccent,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .graphicsLayer { translationX = carouselItemDrawInfo.maskRect.left }
+            )
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .height(captionHeight)
+                .graphicsLayer {
+                    val info = carouselItemDrawInfo
+                    translationX = info.maskRect.left
+                    alpha = ((info.size - info.minSize) / (info.maxSize - info.minSize).coerceAtLeast(1f))
+                        .coerceIn(0f, 1f)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
+                .padding(start = 4.dp, end = 8.dp, top = 8.dp)
+        ) {
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
+                color = if (active) accent else MaterialTheme.colorScheme.onSurface,
+                style = LevyraType.cardTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = LevyraType.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CarouselItemScope.ClassicPodiumItem(
+    track: Track,
+    index: Int,
+    active: Boolean,
+    isPlaying: Boolean,
+    podiumMotion: Boolean,
+    onPlay: (Track) -> Unit
+) {
+    val shape = MaterialTheme.shapes.extraLarge
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .maskClip(shape)
+            .levyraPressable(onClick = { onPlay(track) }, role = Role.Button, pressedScale = LevyraPressScale.Tile)
+    ) {
+        CoverImage(
+            track = track,
+            modifier = Modifier.fillMaxSize().podiumParallax(this@ClassicPodiumItem, podiumMotion),
+            highRes = true
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PodiumScrim)
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val info = carouselItemDrawInfo
+                    translationX = info.maskRect.left
+                    alpha = ((info.size - info.minSize) / (info.maxSize - info.minSize).coerceAtLeast(1f))
+                        .coerceIn(0f, 1f)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
+                color = if (active) PodiumActiveInk else Color.White,
+                style = LevyraType.cardTitle.copy(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist,
+                color = Color.White.copy(alpha = 0.76f),
+                style = LevyraType.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .graphicsLayer { translationX = carouselItemDrawInfo.maskRect.left }
+                .padding(10.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.46f))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (active) {
+                LevyraPlayingIndicator(
+                    playing = isPlaying,
+                    color = PodiumActiveInk,
+                    size = 12.dp
+                )
+            }
+            Text(
+                text = "#${index + 1}",
+                color = Color.White,
+                style = LevyraType.overline.copy(fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun PodiumRankBadge(rank: Int, active: Boolean, isPlaying: Boolean, fill: Color, ink: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .padding(10.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (active) LevyraPlayingIndicator(playing = isPlaying, color = ink, size = 12.dp)
+        Text(
+            text = "#$rank",
+            color = ink,
+            style = LevyraType.overline.copy(fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp),
+            maxLines = 1
+        )
+    }
+}
+
+private class MaskedWidthShape(private val left: Float, private val width: Float, private val base: Shape) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val offset = Offset(left, 0f)
+        return when (val outline = base.createOutline(Size(width, size.height), layoutDirection, density)) {
+            is Outline.Rounded -> Outline.Rounded(outline.roundRect.translate(offset))
+            is Outline.Rectangle -> Outline.Rectangle(outline.rect.translate(offset))
+            is Outline.Generic -> Outline.Generic(Path().apply { addPath(outline.path, offset) })
+        }
+    }
+}
+
+private val DefaultPodiumCaptionHeight = 52.dp
 private val PodiumPreferredWidth = 236.dp
 private val PodiumCarouselHeight = 252.dp
 private val PodiumActiveInk = Color(0xFF8FE3FF)

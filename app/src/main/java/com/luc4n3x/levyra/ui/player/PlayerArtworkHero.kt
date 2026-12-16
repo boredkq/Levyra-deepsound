@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -72,7 +73,8 @@ internal fun PlayerArtworkHero(
     modifier: Modifier = Modifier,
     dynamicBackdropEnabled: Boolean = false,
     onDynamicBackdropPalette: (MotionBackdropPalette?) -> Unit = {},
-    staticPresentation: Boolean = false
+    staticPresentation: Boolean = false,
+    staticArtworkMotion: Boolean = true
 ) {
     val artworkShadow by animateDpAsState(
         targetValue = if (isPlaying && !staticPresentation) 28.dp else 12.dp,
@@ -117,7 +119,8 @@ internal fun PlayerArtworkHero(
             glowColor = glowColor,
             dynamicBackdropEnabled = dynamicBackdropEnabled,
             onDynamicBackdropPalette = onDynamicBackdropPalette,
-            staticPresentation = staticPresentation
+            staticPresentation = staticPresentation,
+            staticArtworkMotion = staticArtworkMotion
         )
     }
 }
@@ -177,7 +180,8 @@ private fun PlayerArtworkHeroSurface(
     glowColor: Color,
     dynamicBackdropEnabled: Boolean,
     onDynamicBackdropPalette: (MotionBackdropPalette?) -> Unit,
-    staticPresentation: Boolean
+    staticPresentation: Boolean,
+    staticArtworkMotion: Boolean
 ) {
     Box(
         modifier = Modifier
@@ -192,7 +196,13 @@ private fun PlayerArtworkHeroSurface(
             .clip(artworkShape)
             .background(Color.Black.copy(alpha = 0.24f), artworkShape)
     ) {
-        if (track.isLiveRadio()) {
+        val songArtwork by com.luc4n3x.levyra.player.PlaybackService.liveRadioSongArtworkFlow.collectAsState()
+        val songCover = songArtwork?.takeIf { track.isLiveRadio() && it.first == track.id }?.second
+        if (songCover != null) {
+            SeamlessArtworkImage(url = songCover, modifier = Modifier.fillMaxSize()) {
+                LiveRadioLogoArtwork(track = track, artworkUrl = artworkUrl)
+            }
+        } else if (track.isLiveRadio()) {
             LiveRadioLogoArtwork(track = track, artworkUrl = artworkUrl)
         } else {
             MotionArtworkLayer(
@@ -202,13 +212,18 @@ private fun PlayerArtworkHeroSurface(
                 cornerRadius = cornerRadius,
                 presentation = MotionArtworkPresentation.Card,
                 quality = canvasQuality,
+                staticArtworkMotionEnabled = staticArtworkMotion,
                 livingArtwork = livingArtwork.takeUnless { staticPresentation },
                 dynamicBackdropEnabled = dynamicBackdropEnabled,
                 onDynamicBackdropPalette = onDynamicBackdropPalette,
                 modifier = Modifier.fillMaxSize()
             ) {
-                SeamlessArtworkImage(url = artworkUrl, modifier = Modifier.fillMaxSize()) {
-                    InstantArtworkPlaceholder(track = track, modifier = Modifier.fillMaxSize())
+                SeamlessArtworkImage(
+                    url = artworkUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    highResolution = true
+                ) {
+                    InstantArtworkPlaceholder(modifier = Modifier.fillMaxSize())
                 }
             }
         }
@@ -250,7 +265,7 @@ private fun LiveRadioLogoArtwork(track: Track, artworkUrl: String) {
         contentAlignment = Alignment.Center
     ) {
         if (artworkUrl.isBlank() || failed) {
-            InstantArtworkPlaceholder(track = track, modifier = Modifier.fillMaxSize())
+            InstantArtworkPlaceholder(modifier = Modifier.fillMaxSize())
         } else {
             AsyncImage(
                 model = artworkUrl,

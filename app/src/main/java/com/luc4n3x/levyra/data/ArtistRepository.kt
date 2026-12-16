@@ -1,11 +1,17 @@
 package com.luc4n3x.levyra.data
 
+import com.luc4n3x.levyra.data.apple.get
+import kotlinx.coroutines.withTimeoutOrNull
+import com.luc4n3x.levyra.data.spotify.SpotifyArtistAudience
 import android.content.Context
 import com.luc4n3x.levyra.BuildConfig
+import com.luc4n3x.levyra.data.apple.AppleMusicEditorialRepository
+import com.luc4n3x.levyra.data.apple.AppleStorefronts
 import com.luc4n3x.levyra.data.lore.ArtistLoreRepository
 import com.luc4n3x.levyra.data.network.LevyraHttpClientFactory
 import com.luc4n3x.levyra.data.network.YoutubeRegionProfile
 import com.luc4n3x.levyra.data.security.GoogleApiKeyHeaders
+import com.luc4n3x.levyra.domain.parseCompactViewCount
 import com.luc4n3x.levyra.domain.ArtistBiography
 import com.luc4n3x.levyra.domain.ArtistHit
 import com.luc4n3x.levyra.domain.ArtistProfile
@@ -23,6 +29,9 @@ import com.luc4n3x.levyra.domain.Track
 import com.luc4n3x.levyra.domain.ReleaseType
 import com.luc4n3x.levyra.domain.isSingleLike
 import com.luc4n3x.levyra.domain.releaseTypeFromProviderLabel
+import com.luc4n3x.levyra.nexus.playlistimport.ImportTransliteration
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -35,6 +44,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -51,6 +61,9 @@ internal fun chooseVerifiedArtistShelfThumbnail(
     searchThumbnailUrl: String,
     headerPortraitUrl: String
 ): String = searchThumbnailUrl.trim().ifBlank { headerPortraitUrl.trim() }
+
+internal fun artistSearchReferer(query: String): String =
+    "https://music.youtube.com/search?q=${URLEncoder.encode(query, StandardCharsets.UTF_8.name())}"
 
 internal fun mergeArtistSongs(
     preview: List<Track>,
@@ -81,6 +94,15 @@ internal fun mergeArtistSongs(
     return merged
 }
 
+internal const val ARTIST_ALL_SONGS_LIMIT = 500
+private const val ARTIST_ALL_SONGS_MAX_PAGES = 20
+
+internal fun artistQueueTail(currentQueue: List<Track>, initialQueue: List<Track>, catalog: List<Track>): List<Track> {
+    if (currentQueue.size < initialQueue.size || currentQueue.take(initialQueue.size).map { it.id } != initialQueue.map { it.id }) return emptyList()
+    val queued = currentQueue.mapTo(HashSet()) { it.id }
+    return catalog.filter { it.id.isNotBlank() && queued.add(it.id) }
+}
+
 internal data class ArtistSongAlbum(val title: String, val browseId: String)
 
 internal fun artistSongAlbum(renderer: JSONObject): ArtistSongAlbum? {
@@ -106,60 +128,6 @@ internal fun artistSongAlbum(renderer: JSONObject): ArtistSongAlbum? {
         }
     }
     return null
-}
-
-internal fun normalizeInlineArtistBiography(value: String): ArtistBiography? {
-    val normalized = value
-        .replace("\u00a0", " ")
-        .replace(Regex("\\s*\\n+\\s*"), " ")
-        .replace(Regex("\\s{2,}"), " ")
-        .trim()
-    if (normalized.length < 24) return null
-    val sourceMatch = Regex("https?://[a-z0-9.-]+\\.wikipedia\\.org/wiki/[^\\s)]+", RegexOption.IGNORE_CASE)
-        .find(normalized)
-        ?: return null
-    val sourceUrl = sourceMatch.value.trimEnd('.', ',', ';', ':')
-    val lower = normalized.lowercase(Locale.ROOT)
-    val attributionMarkers = listOf(
-        "da wikipedia",
-        "from wikipedia",
-        "de wikipedia",
-        "aus wikipedia",
-        "fonte wikipedia",
-        "source wikipedia",
-        "wikipedia, the free encyclopedia",
-        "wikipedia, l'enciclopedia libera"
-    )
-    val markerIndex = attributionMarkers
-        .map { lower.indexOf(it) }
-        .filter { it >= 0 }
-        .minOrNull()
-    val hasLicenseTail = lower.contains("creative commons") ||
-        lower.contains("cc-by-sa") ||
-        lower.contains("cc by-sa") ||
-        lower.contains("creativecommons.org/licenses")
-    val attributionStart = when {
-        markerIndex != null -> markerIndex
-        hasLicenseTail -> normalized.lastIndexOf('\n', sourceMatch.range.first).takeIf { it >= 0 } ?: sourceMatch.range.first
-        else -> sourceMatch.range.first
-    }
-    val biographyText = normalized
-        .substring(0, attributionStart.coerceAtLeast(0))
-        .replace(Regex("\\s{2,}"), " ")
-        .trim()
-    if (biographyText.length < 24) return null
-    val sourceLanguage = Regex("https?://([a-z-]+)\\.wikipedia\\.org", RegexOption.IGNORE_CASE)
-        .find(sourceUrl)
-        ?.groupValues
-        ?.getOrNull(1)
-        .orEmpty()
-    return ArtistBiography(
-        text = biographyText,
-        sourceLabel = "Wikipedia",
-        sourceUrl = sourceUrl,
-        languageCode = sourceLanguage,
-        confidence = 96
-    )
 }
 
 internal fun artistReleaseType(
@@ -235,36 +203,41 @@ internal fun parseArtistHeaderArtwork(header: JSONObject?): ArtistHeaderArtwork 
 }
 
 
-internal fun shouldReplaceArtistBiography(
-    current: ArtistBiography?,
-    candidate: ArtistBiography,
-    requestedLanguageCode: String
-): Boolean {
-    if (candidate.text.isBlank() || !candidate.isWikipediaBiography()) return false
-    if (current == null || current.text.isBlank() || !current.isWikipediaBiography()) return true
-    if (current.languageCode.isNotBlank() && candidate.languageCode.isNotBlank()) {
-        val requestedLanguage = ArtistLoreRepository.preferredLanguage(requestedLanguageCode)
-        val currentMatchesRequested = ArtistLoreRepository.preferredLanguage(current.languageCode) == requestedLanguage
-        val candidateMatchesRequested = ArtistLoreRepository.preferredLanguage(candidate.languageCode) == requestedLanguage
-        if (candidateMatchesRequested && !currentMatchesRequested) return true
-        if (!candidateMatchesRequested && currentMatchesRequested) return false
-    }
-    return when {
-        candidate.confidence > current.confidence -> true
-        candidate.confidence == current.confidence && candidate.text.length > current.text.length -> true
-        else -> false
-    }
-}
-
-private fun ArtistBiography.isWikipediaBiography(): Boolean {
-    return sourceLabel.equals("Wikipedia", ignoreCase = true) ||
-        sourceUrl.contains("wikipedia.org", ignoreCase = true)
-}
-
 internal fun shouldRefreshArtistProfileAlias(cached: ArtistProfile, source: ArtistProfile): Boolean {
     if (cached === source || cached == source) return true
     val sourceBrowseId = source.browseId.trim()
     return sourceBrowseId.isNotBlank() && cached.browseId.trim().equals(sourceBrowseId, ignoreCase = true)
+}
+
+internal fun refreshArtistProfileAliases(
+    cache: ConcurrentHashMap<String, ArtistProfile>,
+    source: ArtistProfile,
+    updated: ArtistProfile
+) {
+    cache.forEach { (key, cached) ->
+        if (shouldRefreshArtistProfileAlias(cached, source)) cache.replace(key, cached, updated)
+    }
+}
+
+internal class ArtistFallbackProfiles(private val capacity: Int) {
+    private val entries = object : LinkedHashMap<String, ArtistProfile>(capacity, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArtistProfile>?): Boolean = size > capacity
+    }
+
+    @Synchronized
+    fun settle(key: String, latest: ArtistProfile?): ArtistProfile? {
+        val usable = latest?.takeIf { it.topSongs.isNotEmpty() }
+        if (usable != null) {
+            entries[key] = usable
+            return usable
+        }
+        return entries[key] ?: latest
+    }
+
+    @Synchronized
+    fun forget(key: String) {
+        entries.remove(key)
+    }
 }
 
 internal fun artistNameMatches(expectedName: String, resolvedName: String): Boolean {
@@ -272,7 +245,100 @@ internal fun artistNameMatches(expectedName: String, resolvedName: String): Bool
     val expectedPrimary = primaryArtistSegment(expected).ifBlank { expected }
     val resolved = resolvedName.cleanAlbumArtistLabel()
     if (expected.isBlank() || resolved.isBlank()) return true
-    return artistIdentityMatches(resolved, expected) || artistIdentityMatches(resolved, expectedPrimary)
+    return artistIdentityMatches(resolved, expected) || artistIdentityMatches(resolved, expectedPrimary) ||
+        ImportTransliteration.sameRomanized(resolved, expected) || ImportTransliteration.sameRomanized(resolved, expectedPrimary) ||
+        artistNamesDifferOnlyByOmittedInitials(resolved, expected) ||
+        artistNamesDifferOnlyByOmittedInitials(resolved, expectedPrimary)
+}
+
+private fun artistNamesDifferOnlyByOmittedInitials(first: String, second: String): Boolean {
+    val firstKey = artistIdentityKey(first)
+    val secondKey = artistIdentityKey(second)
+    if (firstKey.isBlank() || secondKey.isBlank()) return false
+    return artistKeyWithoutMiddleInitials(firstKey) == secondKey || artistKeyWithoutMiddleInitials(secondKey) == firstKey
+}
+
+private fun artistKeyWithoutMiddleInitials(key: String): String {
+    val tokens = key.split(' ').filter { it.isNotEmpty() }
+    if (tokens.size < 3) return key
+    val middle = tokens.subList(1, tokens.lastIndex).filterNot { it.length == 1 }
+    return (listOf(tokens.first()) + middle + tokens.last()).joinToString(" ")
+}
+
+internal fun artistNamesShareScript(first: String, second: String): Boolean {
+    fun scripts(value: String): Set<Character.UnicodeScript> {
+        val result = HashSet<Character.UnicodeScript>()
+        var offset = 0
+        while (offset < value.length) {
+            val codePoint = value.codePointAt(offset)
+            if (Character.isLetter(codePoint)) {
+                val script = Character.UnicodeScript.of(codePoint)
+                if (script != Character.UnicodeScript.COMMON && script != Character.UnicodeScript.INHERITED) result += script
+            }
+            offset += Character.charCount(codePoint)
+        }
+        return result
+    }
+    val firstScripts = scripts(first)
+    val secondScripts = scripts(second)
+    if (firstScripts.isEmpty() || secondScripts.isEmpty()) return true
+    return firstScripts.any(secondScripts::contains)
+}
+
+internal fun artistPageCreditNames(root: JSONObject, browseId: String): List<String> {
+    val selfId = browseId.trim()
+    if (selfId.isBlank()) return emptyList()
+    val counts = LinkedHashMap<String, Int>()
+
+    fun countRuns(runs: JSONArray?) {
+        if (runs == null) return
+        for (index in 0 until runs.length()) {
+            val run = runs.optJSONObject(index) ?: continue
+            val runBrowseId = run.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                .orEmpty()
+            val text = run.optString("text").trim()
+            if (text.isNotEmpty() && runBrowseId.equals(selfId, ignoreCase = true)) {
+                counts[text] = (counts[text] ?: 0) + 1
+            }
+        }
+    }
+
+    fun visit(value: Any?) {
+        when (value) {
+            is JSONObject -> {
+                value.optJSONObject("musicResponsiveListItemRenderer")?.optJSONArray("flexColumns")?.let { columns ->
+                    for (index in 0 until columns.length()) {
+                        countRuns(
+                            columns.optJSONObject(index)
+                                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                                ?.optJSONObject("text")
+                                ?.optJSONArray("runs")
+                        )
+                    }
+                }
+                value.optJSONObject("musicTwoRowItemRenderer")?.let { card ->
+                    countRuns(card.optJSONObject("subtitle")?.optJSONArray("runs"))
+                }
+                value.keys().forEach { key -> visit(value.opt(key)) }
+            }
+            is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
+        }
+    }
+
+    visit(root)
+    return counts.entries
+        .filter { it.value >= MIN_ARTIST_CREDIT_OCCURRENCES }
+        .sortedByDescending { it.value }
+        .map { it.key }
+}
+
+private const val MIN_ARTIST_CREDIT_OCCURRENCES = 2
+
+internal fun resolveArtistPageName(requestedName: String, headerName: String, creditNames: () -> List<String>): String? {
+    if (artistNameMatches(requestedName, headerName)) return headerName
+    return creditNames().firstOrNull { artistNameMatches(requestedName, it) }
 }
 
 /**
@@ -285,7 +351,15 @@ internal data class ArtistPagePlaylists(
 )
 
 internal fun splitArtistPagePlaylists(playlists: List<PlaylistHit>, artistName: String, limit: Int): ArtistPagePlaylists {
-    val (byArtist, featuredOn) = playlists.partition { playlist ->
+    val openable = playlists.mapNotNull { playlist ->
+        when {
+            playlist.thumbnailUrl.isBlank() -> null
+            playlist.playlistId.isNotBlank() -> playlist
+            playlist.browseId.startsWith("VL") -> playlist.copy(playlistId = playlist.browseId.removePrefix("VL"))
+            else -> null
+        }
+    }
+    val (byArtist, featuredOn) = openable.partition { playlist ->
         artistName.isNotBlank() && playlist.author.isNotBlank() && artistNameMatches(artistName, playlist.author)
     }
     return ArtistPagePlaylists(byArtist.take(limit), featuredOn.take(limit))
@@ -331,8 +405,15 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
     private val clientVersion = "1.20260423.01.00"
     private val preferences = context?.applicationContext?.let { LevyraPreferences(it) }
     private val memory = ConcurrentHashMap<String, ArtistProfile>()
+    private val fallbackProfiles = ArtistFallbackProfiles(MAX_FALLBACK_PROFILES)
     private val artistHitMemory = ConcurrentHashMap<String, ArtistHit>()
     private val artistLore = ArtistLoreRepository(context)
+    private val spotifyAudience = SpotifyArtistAudience(
+        clientFactory = { LevyraHttpClientFactory.externalIntegrations() },
+        matchesArtist = ::artistNameMatches
+    )
+    private val audiencePreferences = context?.applicationContext
+        ?.getSharedPreferences(AUDIENCE_PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     private fun profileBrowseKey(browseId: String): String = "browse:${browseId.trim().lowercase(Locale.ROOT)}"
 
@@ -343,7 +424,13 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         const val MAX_RELEASES_PER_SHELF = 100
         const val MAX_RELEASE_POINTERS = 2
         const val MAX_FEATURED_PLAYLISTS = 12
+        const val VERIFIED_ARTIST_AUDIENCE_TIMEOUT_MS = 2_500L
         const val MAX_ARTIST_VERIFICATIONS = 6
+        const val MAX_OTHER_SCRIPT_ARTIST_CANDIDATES = 2
+        const val MAX_FALLBACK_PROFILES = 24
+        const val AUDIENCE_PREFERENCES_NAME = "levyra_artist_audience_v1"
+        const val AUDIENCE_TTL_MS = 24L * 60L * 60L * 1000L
+        const val MAX_AUDIENCE_ENTRIES = 240
         const val ARTIST_SEARCH_PARAMS = "EgWKAQIgAWoMEAMQBBAJEAoQBRAV"
         val RELEASE_YEAR_REGEX = Regex("\\b(19|20)\\d{2}\\b")
         val RELEASE_TOKEN_SEPARATOR_REGEX = Regex("[^\\p{L}\\p{M}\\p{N}]+")
@@ -369,12 +456,15 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         } else {
             null
         }
-        val resolved = profile ?: runCatching { fallbackProfile(clean, resolvedArtist) }.getOrNull()
-        resolved?.also { profile ->
-            memory[artistIdentityKey(clean)] = profile
-            memory[artistIdentityKey(profile.name)] = profile
-            if (profile.browseId.isNotBlank()) memory[profileBrowseKey(profile.browseId)] = profile
+        if (profile == null) {
+            val fallback = runCatching { fallbackProfile(clean, resolvedArtist) }.getOrNull()
+            return@withContext fallbackProfiles.settle(artistIdentityKey(clean), fallback)
         }
+        fallbackProfiles.forget(artistIdentityKey(clean))
+        memory[artistIdentityKey(clean)] = profile
+        memory[artistIdentityKey(profile.name)] = profile
+        if (profile.browseId.isNotBlank()) memory[profileBrowseKey(profile.browseId)] = profile
+        profile
     }
 
     suspend fun artistHitFor(artistName: String): ArtistHit? = withContext(Dispatchers.IO) {
@@ -408,6 +498,17 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         ).firstOrNull()
     }
 
+    suspend fun appleBiographyFor(artistName: String, storefront: String): ArtistBiography? {
+        val appContext = context?.applicationContext ?: return null
+        val cleanName = artistName.trim()
+        if (cleanName.length < 2) return null
+        val apple = AppleMusicEditorialRepository.get(appContext)
+        val front = AppleStorefronts.normalize(storefront)
+        return linkedSetOf(AppleStorefronts.language(contentLanguage()), "en").firstNotNullOfOrNull { language ->
+            apple.artistHeader(front, cleanName, language)?.let { appleArtistBiography(it, front, language) }
+        }
+    }
+
     fun mergeBiography(profile: ArtistProfile, candidate: ArtistBiography): ArtistProfile {
         if (!shouldReplaceArtistBiography(profile.biography, candidate, contentLanguage())) return profile
         val updated = profile.copy(
@@ -416,13 +517,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                 originalImageUrl = ""
             )
         )
-        memory.forEach { (key, cached) ->
-            if (shouldRefreshArtistProfileAlias(cached, profile)) {
-                memory.replace(key, cached, updated)
-            }
-        }
-        memory[artistIdentityKey(updated.name)] = updated
-        if (updated.browseId.isNotBlank()) memory[profileBrowseKey(updated.browseId)] = updated
+        refreshArtistProfileAliases(memory, profile, updated)
         return updated
     }
 
@@ -441,8 +536,11 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         val root = runCatching { postBrowseFast(cleanBrowseId) }.getOrNull() ?: return@withContext emptyList()
         val header = root.optJSONObject("header") ?: return@withContext emptyList()
         if (!isArtistPageHeader(header)) return@withContext emptyList()
-        val resolvedName = headerText(header).ifBlank { cleanName }
-        if (!artistNameMatches(cleanName, resolvedName)) return@withContext emptyList()
+        val resolvedName = resolveArtistPageName(
+            requestedName = cleanName,
+            headerName = headerText(header).ifBlank { cleanName },
+            creditNames = { artistPageCreditNames(root, cleanBrowseId) }
+        ) ?: return@withContext emptyList()
         extractRelatedArtists(root, resolvedName)
             .asSequence()
             .filter { hit ->
@@ -463,6 +561,39 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
             header.optJSONObject("musicDetailHeaderRenderer") != null ||
             header.optJSONObject("musicResponsiveHeaderRenderer") != null ||
             header.optJSONObject("musicHeaderRenderer") != null
+    }
+
+    suspend fun monthlyListeners(browseId: String): String = withContext(Dispatchers.IO) {
+        val cleanBrowseId = browseId.trim().ifBlank { return@withContext "" }
+        val key = "${contentLanguage()}|${cleanBrowseId.lowercase(Locale.ROOT)}"
+        val now = System.currentTimeMillis()
+        cachedAudience(key, now)?.let { return@withContext it }
+        val root = runCatching { postBrowseFast(cleanBrowseId) }.getOrNull() ?: return@withContext ""
+        val listeners = extractOfficialMonthlyListeners(root.optJSONObject("header"))
+        if (listeners.isNotBlank()) rememberAudience(key, listeners, now)
+        listeners
+    }
+
+    private fun cachedAudience(key: String, now: Long): String? {
+        val stored = audiencePreferences?.getString(key, null) ?: return null
+        val savedAt = stored.substringBefore('|').toLongOrNull() ?: return null
+        if (now - savedAt !in 0 until AUDIENCE_TTL_MS) return null
+        return stored.substringAfter('|').takeIf { it.isNotBlank() }
+    }
+
+    private fun rememberAudience(key: String, listeners: String, now: Long) {
+        val preferences = audiencePreferences ?: return
+        val editor = preferences.edit()
+        if (preferences.all.size >= MAX_AUDIENCE_ENTRIES) editor.clear()
+        editor.putString(key, "$now|$listeners").apply()
+    }
+
+    suspend fun alternativeMonthlyListeners(artistName: String): String =
+        spotifyAudience.monthlyListeners(artistName)?.toString().orEmpty()
+
+    suspend fun allSongs(songsBrowseId: String, artistName: String): List<Track> = withContext(Dispatchers.IO) {
+        val browseId = songsBrowseId.trim().ifBlank { return@withContext emptyList() }
+        fetchSongs(ArtistSectionPointer(browseId, ""), artistName, ARTIST_ALL_SONGS_LIMIT, ARTIST_ALL_SONGS_MAX_PAGES, strict = true)
     }
 
     suspend fun artistHit(browseId: String, fallbackName: String): ArtistHit? = withContext(Dispatchers.IO) {
@@ -496,6 +627,14 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         verified
     }
 
+    private suspend fun withApplePortrait(hit: ArtistHit): ArtistHit {
+        val appContext = context ?: return hit
+        val portrait = runCatchingPreservingCancellation {
+            AppleArtistArtworkRepository.get(appContext).resolveArtistPortrait(hit.name)
+        }.getOrNull().orEmpty()
+        return if (portrait.isBlank()) hit else hit.copy(thumbnailUrl = portrait)
+    }
+
     suspend fun officialArtistHits(candidates: List<ArtistHit>, limit: Int = 12): List<ArtistHit> = withContext(Dispatchers.IO) {
         val requested = candidates
             .asSequence()
@@ -513,6 +652,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                         runCatching { verifyArtistCandidate(candidate, candidate.name) }
                             .getOrNull()
                             ?.takeIf { it.officialArtwork && artistNameMatches(candidate.name, it.name) }
+                            ?.let { hit -> withApplePortrait(hit) }
                     }
                 }.map { it.await() }
             }
@@ -569,7 +709,9 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
             }.getOrNull()
             val accepted = official != null &&
                 official.officialArtwork &&
-                (artistIdentityMatches(official.name, cleanQuery) || artistIdentityMatches(official.name, primaryName))
+                (artistIdentityMatches(official.name, cleanQuery) ||
+                    artistIdentityMatches(official.name, primaryName) ||
+                    artistNamesDifferOnlyByOmittedInitials(official.name, cleanQuery))
             if (accepted) return official
         }
         return null
@@ -599,18 +741,21 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                 .filter { candidate ->
                     candidate.browseId.isNotBlank() &&
                         isArtistShelfNameEligible(candidate.name) &&
-                        (artistIdentityMatches(candidate.name, cleanQuery) ||
-                            artistIdentityMatches(candidate.name, primaryName))
+                        (artistNameMatches(cleanQuery, candidate.name) ||
+                            !artistNamesShareScript(cleanQuery, candidate.name))
                 }
                 .forEach { candidate ->
                     candidates.putIfAbsent(candidate.browseId.lowercase(Locale.ROOT), candidate)
                 }
         }
-        return candidates.values.sortedWith(artistCandidateOrder(cleanQuery))
+        val (nameMatches, otherScript) = candidates.values.partition { artistNameMatches(cleanQuery, it.name) }
+        return (nameMatches + otherScript.take(MAX_OTHER_SCRIPT_ARTIST_CANDIDATES))
+            .sortedWith(artistCandidateOrder(cleanQuery))
     }
 
     private fun artistCandidateOrder(query: String): Comparator<ArtistHit> =
         compareByDescending<ArtistHit> { artistIdentityMatches(it.name, query) }
+            .thenByDescending { artistNameMatches(query, it.name) }
             .thenByDescending { artistSearchMatchScore(query, it.name) }
             .thenByDescending { it.thumbnailUrl.isNotBlank() }
             .thenByDescending { artistAudienceWeight(it.subscribers) }
@@ -632,12 +777,11 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         val root = browseArtistPage(browseId, allowRetry) ?: return null
         val header = root.optJSONObject("header") ?: return null
         if (!isArtistPageHeader(header)) return null
-        val resolvedName = headerText(header).trim().ifBlank { candidate.name.trim() }
-        if (
-            resolvedName.isBlank() ||
-            !artistNameMatches(requestedName, resolvedName) ||
-            !isArtistShelfNameEligible(resolvedName)
-        ) return null
+        val headerName = headerText(header).trim().ifBlank { candidate.name.trim() }
+        if (headerName.isBlank()) return null
+        val resolvedName = resolveArtistPageName(requestedName, headerName) { artistPageCreditNames(root, browseId) }
+            ?: return null
+        if (!isArtistShelfNameEligible(resolvedName)) return null
 
         val headerArtwork = parseArtistHeaderArtwork(header)
         val thumbnail = upgradeThumbnail(
@@ -648,14 +792,18 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         )
         if (thumbnail.isBlank()) return null
         val accent = palette(stableSeed(browseId + resolvedName))
+        val listeners = extractOfficialMonthlyListeners(header).ifBlank {
+            withTimeoutOrNull(VERIFIED_ARTIST_AUDIENCE_TIMEOUT_MS) { alternativeMonthlyListeners(resolvedName) }.orEmpty()
+        }
         return ArtistHit(
             name = resolvedName,
-            subscribers = extractSubscribers(header).ifBlank { candidate.subscribers },
+            subscribers = listeners.ifBlank { extractSubscribers(header).ifBlank { candidate.subscribers } },
             thumbnailUrl = thumbnail,
             accentStart = accent.first,
             accentEnd = accent.second,
             browseId = browseId,
-            officialArtwork = true
+            officialArtwork = true,
+            audienceIsSubscribers = listeners.isBlank()
         )
     }
 
@@ -701,8 +849,16 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         }
         val root = postBrowse(browseId)
         val header = root.optJSONObject("header")
-        val name = header?.let { headerText(it).ifBlank { fallbackName.trim() } }.orEmpty()
-        if (header == null || !isArtistPageHeader(header) || !artistNameMatches(fallbackName, name)) {
+        val name = header
+            ?.takeIf(::isArtistPageHeader)
+            ?.let { pageHeader ->
+                resolveArtistPageName(
+                    requestedName = fallbackName,
+                    headerName = headerText(pageHeader).ifBlank { fallbackName.trim() },
+                    creditNames = { artistPageCreditNames(root, browseId) }
+                )
+            }
+        if (header == null || name == null) {
             portraitSearch?.cancel()
             return@coroutineScope null
         }
@@ -725,14 +881,32 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
             assembleProfile(root, header, browseId, name, thumb, artwork.bannerUrl, emptySections)?.let(onPreview)
         }
         val expanded = run {
-            val songsJob = async { songsPointer?.let { pointer -> fetchSongs(pointer, name) }.orEmpty() }
+            val firstSongsPage = CompletableDeferred<List<Track>>()
+            val songsJob = async {
+                songsPointer
+                    ?.let { pointer -> fetchSongs(pointer, name) { page -> firstSongsPage.complete(page) } }
+                    .orEmpty()
+                    .also { firstSongsPage.complete(it) }
+            }
             val albumsJobs = albumPointers.map { pointer -> async { fetchReleases(pointer) } }
             val singlesJobs = singlePointers.map { pointer -> async { fetchReleases(pointer) } }
             val videosJob = async { videoPointer?.let { fetchVideos(it, name) }.orEmpty() }
+            if (onPreview != null) {
+                val earlySongs = firstSongsPage.await()
+                if (songsJob.isActive || (albumsJobs + singlesJobs + videosJob).any { it.isActive }) {
+                    suspend fun <T> List<Deferred<List<T>>>.ready(): List<T> = filter { it.isCompleted }.flatMap { it.await() }
+                    assembleProfile(
+                        root, header, browseId, name, thumb, artwork.bannerUrl,
+                        ArtistExpandedSections(earlySongs, albumsJobs.ready(), singlesJobs.ready(), listOf(videosJob).ready())
+                    )?.let(onPreview)
+                }
+            }
+            val albums = albumsJobs.awaitAll().flatten()
+            val singles = singlesJobs.awaitAll().flatten()
             ArtistExpandedSections(
                 songs = songsJob.await(),
-                albums = albumsJobs.awaitAll().flatten(),
-                singles = singlesJobs.awaitAll().flatten(),
+                albums = albums,
+                singles = singles,
                 videos = videosJob.await()
             )
         }
@@ -799,6 +973,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                 .ifBlank { findPlaylistId(header.optJSONObject("startRadioButton")) },
             songsBrowseId = songsPointer?.browseId.orEmpty(),
             albumsBrowseId = albumPointer?.browseId.orEmpty(),
+            views = extractArtistViews(root),
             albumsParams = albumPointer?.params.orEmpty(),
             singlesBrowseId = singlePointer?.browseId.orEmpty(),
             singlesParams = singlePointer?.params.orEmpty(),
@@ -856,8 +1031,8 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
             browseId = resolvedArtist?.browseId.orEmpty(),
             name = resolvedName,
             biography = null,
-            subscribers = resolvedArtist?.subscribers.orEmpty(),
-            monthlyListeners = "",
+            subscribers = resolvedArtist?.takeIf { it.audienceIsSubscribers }?.subscribers.orEmpty(),
+            monthlyListeners = resolvedArtist?.takeUnless { it.audienceIsSubscribers }?.subscribers.orEmpty(),
             thumbnailUrl = portrait,
             bannerUrl = portrait,
             topSongs = songs.take(12),
@@ -866,6 +1041,15 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
             accentStart = accent.first,
             accentEnd = accent.second
         )
+    }
+
+    internal fun extractArtistViews(root: JSONObject): String {
+        val shelves = mutableListOf<JSONObject>()
+        collectByKey(root, "musicDescriptionShelfRenderer", shelves)
+        return shelves.asSequence()
+            .mapNotNull { it.optJSONObject("subheader")?.optJSONArray("runs")?.joinText()?.trim() }
+            .firstOrNull { label -> label.any(Char::isDigit) }
+            .orEmpty()
     }
 
     internal fun extractArtistBiography(root: JSONObject): String {
@@ -946,7 +1130,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
     }
 
 
-    private fun extractTopSongs(root: JSONObject, fallbackArtist: String): List<Track> {
+    private fun extractTopSongs(root: JSONObject, fallbackArtist: String, limit: Int = 20): List<Track> {
         val renderers = mutableListOf<JSONObject>()
         collectByKey(root, "musicResponsiveListItemRenderer", renderers)
         val tracks = LinkedHashMap<String, Track>()
@@ -979,11 +1163,12 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                     replayScore = (62 + (seed / 7) % 38).coerceIn(0, 100),
                     cacheScore = (48 + (seed / 11) % 50).coerceIn(0, 100),
                     accentStart = accent.first,
-                    accentEnd = accent.second
+                    accentEnd = accent.second,
+                    youtubeViewCount = artistSongViewCount(flexLines(renderer, distinct = false), album?.title)
                 )
             }
         }
-        return tracks.values.take(20)
+        return tracks.values.take(limit)
     }
 
     internal fun extractArtistPageReleases(root: JSONObject): List<ArtistRelease> {
@@ -1040,7 +1225,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                     year = year,
                     params = params,
                     playlistId = playlistId,
-                    explicit = card.toString().contains("MUSIC_ITEM_BADGE_EXPLICIT"),
+                    explicit = card.toString().hasExplicitBadge(),
                     releaseType = releaseType
                 )
             }
@@ -1176,18 +1361,31 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         return releases.values.take(MAX_RELEASES_PER_SECTION).toList()
     }
 
-    private fun fetchSongs(pointer: ArtistSectionPointer, fallbackArtist: String): List<Track> {
+    private fun fetchSongs(
+        pointer: ArtistSectionPointer,
+        fallbackArtist: String,
+        limit: Int = 100,
+        maxPages: Int = MAX_RELEASE_PAGES,
+        strict: Boolean = false,
+        onFirstPage: ((List<Track>) -> Unit)? = null
+    ): List<Track> {
         val songs = LinkedHashMap<String, Track>()
-        var response = runCatching { postBrowse(pointer.browseId, pointer.params) }.getOrDefault(JSONObject())
+        fun page(browseId: String, params: String, continuation: String): JSONObject =
+            if (strict) postBrowse(browseId, params, continuation)
+            else runCatching { postBrowse(browseId, params, continuation) }.getOrDefault(JSONObject())
+        var response = page(pointer.browseId, pointer.params, "")
         var pages = 0
-        while (response.length() > 0 && pages < MAX_RELEASE_PAGES) {
-            extractTopSongs(response, fallbackArtist).forEach { track -> songs.putIfAbsent(track.id, track) }
+        var previousContinuation = ""
+        while (response.length() > 0 && pages < maxPages) {
+            extractTopSongs(response, fallbackArtist, limit).forEach { track -> songs.putIfAbsent(track.id, track) }
+            if (pages == 0) onFirstPage?.invoke(songs.values.toList())
             val continuation = findContinuation(response)
-            if (continuation.isBlank() || songs.size >= 100) break
-            response = runCatching { postBrowse("", continuation = continuation) }.getOrDefault(JSONObject())
+            if (continuation.isBlank() || continuation == previousContinuation || songs.size >= limit) break
+            previousContinuation = continuation
+            response = page("", "", continuation)
             pages += 1
         }
-        return songs.values.take(100).toList()
+        return songs.values.take(limit).toList()
     }
 
     private fun fetchVideos(pointer: ArtistSectionPointer, artistName: String): List<Track> {
@@ -1293,7 +1491,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
     }
 
     private fun findContinuation(root: JSONObject): String {
-        val keys = listOf("nextContinuationData", "reloadContinuationData", "continuationCommand")
+        val keys = listOf("nextContinuationData", "continuationCommand", "reloadContinuationData")
         keys.forEach { key ->
             val nodes = mutableListOf<JSONObject>()
             collectByKey(root, key, nodes)
@@ -1327,7 +1525,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         return post(
             endpoint = endpoint,
             body = body,
-            referer = "https://music.youtube.com/search?q=${query.replace(" ", "+")}",
+            referer = artistSearchReferer(query),
             connectTimeoutMs = connectTimeoutMs,
             readTimeoutMs = readTimeoutMs
         )
@@ -1443,7 +1641,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         return ""
     }
 
-    private fun flexLines(renderer: JSONObject): List<String> {
+    private fun flexLines(renderer: JSONObject, distinct: Boolean = true): List<String> {
         val lines = mutableListOf<String>()
         val columns = renderer.optJSONArray("flexColumns") ?: JSONArray()
         for (i in 0 until columns.length()) {
@@ -1456,7 +1654,7 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
                 .trim()
             if (text.isNotBlank()) lines += text
         }
-        return lines.distinct()
+        return if (distinct) lines.distinct() else lines
     }
 
     private fun durationOf(text: String): Long {
@@ -1549,3 +1747,13 @@ class ArtistRepository(private val music: YoutubeMusicRepository, private val co
         return palettes[seed % palettes.size]
     }
 }
+
+internal fun artistSongViewCount(lines: List<String>, albumTitle: String?): Long =
+    lines.drop(2)
+        .filterNot { line -> albumTitle != null && line.trim().equals(albumTitle.trim(), ignoreCase = true) }
+        .map { line -> parseCompactViewCount(line).takeIf { it >= PLAIN_COUNT_FLOOR || (it >= 0L && line.contains(GROUPED_DIGITS)) } ?: -1L }
+        .firstOrNull { it >= 0L }
+        ?: -1L
+
+private const val PLAIN_COUNT_FLOOR = 10_000L
+private val GROUPED_DIGITS = Regex("""\d[.,\u00A0\u202F ]\d""")

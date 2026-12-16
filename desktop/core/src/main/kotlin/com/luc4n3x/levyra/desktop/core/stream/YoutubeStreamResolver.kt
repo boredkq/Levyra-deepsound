@@ -25,6 +25,16 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
+internal enum class StreamProbeVerdict { Confirmed, Rejected, Inconclusive }
+
+internal fun streamProbeFailureVerdict(error: Throwable): StreamProbeVerdict = when (error) {
+    is java.net.UnknownServiceException, is javax.net.ssl.SSLPeerUnverifiedException -> StreamProbeVerdict.Rejected
+    is javax.net.ssl.SSLHandshakeException ->
+        if (error.cause is java.security.cert.CertificateException) StreamProbeVerdict.Rejected else StreamProbeVerdict.Inconclusive
+    is java.io.IOException -> StreamProbeVerdict.Inconclusive
+    else -> StreamProbeVerdict.Rejected
+}
+
 internal enum class CandidateResolutionFailure {
     RESOLVE_FAILED,
     STREAM_EXPIRED,
@@ -53,12 +63,14 @@ internal fun selectVerifiedCandidate(
 
 class YoutubeStreamResolver(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val onSyntheticDisclosure: (track: Track, videoId: String, uploaderName: String) -> Unit = { _, _, _ -> }
 ) : StreamResolver {
 
     private val cache = ConcurrentHashMap<String, ResolvedAudio>()
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val rejectedUrls = ConcurrentHashMap<String, Long>()
+    private val visionOs = VisionOsStreamSource()
     private val streamProbeClient: OkHttpClient = ExtractorHttp.client.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -118,6 +130,12 @@ class YoutubeStreamResolver(
     }
 
     private fun fetch(track: Track, quality: AudioQuality, codec: PreferredCodec): ResolvedAudio {
+        try {
+            visionOs.resolve(track, quality, codec) { !isRejected(it) && verifyDirectAudioUrlFast(it) }?.let { return it }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+        }
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, track.videoUrl)
         } catch (cancellation: CancellationException) {
@@ -125,6 +143,7 @@ class YoutubeStreamResolver(
         } catch (error: Exception) {
             throw StreamResolutionException("RESOLVE_FAILED: Impossibile leggere il brano da YouTube", error)
         }
+        if (info.isSyntheticContentDisclosed) onSyntheticDisclosure(track, info.id, info.uploaderName.orEmpty())
         val rankedCandidates = info.audioStreams.orEmpty()
             .mapNotNull(::toCandidate)
             .filter(AudioStreamSelector::isPlayable)
@@ -165,11 +184,17 @@ class YoutubeStreamResolver(
     }
 
     private fun verifyDirectAudioUrlFast(url: String): Boolean {
-        return probeDirectAudioUrlFast(
+        val initial = probeDirectAudioUrlFast(
             url = url,
             client = streamProbeClient,
             isFresh = ::isFreshPlaybackUrl
         )
+        if (initial != StreamProbeVerdict.Confirmed) return initial == StreamProbeVerdict.Inconclusive
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        val length = parsed.queryParameter("clen")?.toLongOrNull() ?: return true
+        if (length <= 1_048_576L) return true
+        return probeDirectAudioUrlFast(url, streamProbeClient, ::isFreshPlaybackUrl, startOffset = 1_048_576L) !=
+            StreamProbeVerdict.Rejected
     }
 
     private fun isFreshPlaybackUrl(url: String): Boolean {
@@ -217,45 +242,52 @@ internal fun probeDirectAudioUrlFast(
     url: String,
     client: OkHttpClient,
     isFresh: (String) -> Boolean,
-    isAllowed: (HttpUrl) -> Boolean = YoutubeStreamNetworkPolicy::isAllowedUrl
-): Boolean {
-    var target = url.toHttpUrlOrNull() ?: return false
+    isAllowed: (HttpUrl) -> Boolean = YoutubeStreamNetworkPolicy::isAllowedUrl,
+    startOffset: Long = 0L
+): StreamProbeVerdict {
+    var target = url.toHttpUrlOrNull() ?: return StreamProbeVerdict.Rejected
     repeat(MAX_PROBE_REDIRECTS + 1) { redirectCount ->
-        if (!isFresh(target.toString()) || !isAllowed(target)) return false
+        if (!isFresh(target.toString()) || !isAllowed(target)) return StreamProbeVerdict.Rejected
         val request = Request.Builder()
             .url(target)
             .get()
-            .header("Range", "bytes=0-8191")
+            .header("Range", "bytes=$startOffset-${startOffset + 8191L}")
             .header("Accept", "*/*")
             .header("Accept-Encoding", "identity")
-            .header("User-Agent", ExtractorHttp.YOUTUBE_STREAM_USER_AGENT)
+            .header("User-Agent", YoutubeStreamIdentity.forUrl(target.toString())?.userAgent ?: ExtractorHttp.YOUTUBE_STREAM_USER_AGENT)
+            .apply { YoutubeStreamIdentity.forUrl(target.toString())?.referrer?.let { header("Referer", it) } }
             .build()
         val response = try {
             client.newCall(request).execute()
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (_: Exception) {
-            return false
+        } catch (error: Exception) {
+            return streamProbeFailureVerdict(error)
         }
         response.use {
-            if (it.code in PROBE_REJECT_CODES) return false
+            if (it.code in PROBE_REJECT_CODES) return StreamProbeVerdict.Rejected
             if (it.code in 300..399) {
-                val redirected = it.header("Location")?.let(target::resolve) ?: return false
-                if (redirectCount >= MAX_PROBE_REDIRECTS || !isAllowed(redirected)) return false
+                val redirected = it.header("Location")?.let(target::resolve) ?: return StreamProbeVerdict.Rejected
+                if (redirectCount >= MAX_PROBE_REDIRECTS || !isAllowed(redirected)) return StreamProbeVerdict.Rejected
                 target = redirected
                 return@repeat
             }
-            if (it.code !in 200..299 && it.code != 206) return false
+            if (it.code !in 200..299) return StreamProbeVerdict.Rejected
             val contentType = it.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
             if (
                 contentType.startsWith("text/") ||
                 contentType == "application/json" ||
                 contentType == "application/xml"
-            ) return false
-            return it.peekBody(32L).bytes().isNotEmpty()
+            ) return StreamProbeVerdict.Rejected
+            val sample = try {
+                it.peekBody(32L).bytes()
+            } catch (_: java.io.IOException) {
+                return StreamProbeVerdict.Inconclusive
+            }
+            return if (sample.isNotEmpty()) StreamProbeVerdict.Confirmed else StreamProbeVerdict.Rejected
         }
     }
-    return false
+    return StreamProbeVerdict.Rejected
 }
 
 private const val MAX_PROBE_REDIRECTS = 3

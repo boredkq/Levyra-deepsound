@@ -42,6 +42,30 @@ internal val AppleMusicFont: FontFamily = FontFamily(
     }
 )
 
+internal val AtelierFont: FontFamily = FontFamily(
+    listOf(FontWeight.Light, FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map { weight ->
+        Font(googleFont = GoogleFont("Sora"), fontProvider = googleFontsProvider, weight = weight)
+    }
+)
+
+internal val MonoFont: FontFamily = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(googleFont = GoogleFont("Geist"), fontProvider = googleFontsProvider, weight = weight)
+    }
+)
+
+internal val MonoCodeFont: FontFamily = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium).map { weight ->
+        Font(googleFont = GoogleFont("Geist Mono"), fontProvider = googleFontsProvider, weight = weight)
+    }
+)
+
+internal val QobuzFont: FontFamily = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(googleFont = GoogleFont("Albert Sans"), fontProvider = googleFontsProvider, weight = weight)
+    }
+)
+
 private val defaultTypography = Typography()
 
 private val LevyraLineHeightStyle = LineHeightStyle(

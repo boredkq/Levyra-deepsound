@@ -64,6 +64,7 @@ data class Track(
     val playbackManifest: ResolvedPlaybackManifest? = null,
     val videoSubtitleTracks: List<VideoSubtitleTrack> = emptyList(),
     val playlistEntryId: String = "",
+    val playlistAddedAt: Long = 0L,
     val albumType: String = ""
 ) {
     val hasPlayableStream: Boolean
@@ -126,6 +127,7 @@ object ChartsCatalog {
         ChartRegion("jp", "日本", "🇯🇵", "jp"),
         ChartRegion("kr", "대한민국", "🇰🇷", "kr"),
         ChartRegion("in", "भारत", "🇮🇳", "in"),
+        ChartRegion("pk", "پاکستان", "🇵🇰", "pk"),
         ChartRegion("id", "Indonesia", "🇮🇩", "id"),
         ChartRegion("vn", "Việt Nam", "🇻🇳", "vn"),
         ChartRegion("th", "ประเทศไทย", "🇹🇭", "th"),
@@ -153,8 +155,26 @@ object ChartsCatalog {
 
     fun startupRegion(storedRegionId: String, deviceCountry: String, languageCode: String): ChartRegion =
         supportedRegion(storedRegionId)
+            ?: supportedRegion(LevyraMusicRegion.selectedId)
             ?: supportedRegion(deviceCountry)
             ?: defaultRegionForLanguage(languageCode)
+
+    fun regionAfterLanguageChange(
+        storedRegionId: String,
+        currentRegionId: String,
+        previousLanguageCode: String,
+        languageCode: String,
+        followNewLanguage: Boolean = false
+    ): ChartRegion {
+        if (followNewLanguage) return region(LevyraContentLocales.catalogLocale(languageCode).chartRegionId)
+        val current = supportedRegion(currentRegionId)
+        return when {
+            current == null -> defaultRegionForLanguage(languageCode)
+            supportedRegion(storedRegionId) != null -> current
+            current == defaultRegionForLanguage(previousLanguageCode) -> defaultRegionForLanguage(languageCode)
+            else -> current
+        }
+    }
 
     fun requiresReload(requestedId: String, currentId: String, hasCharts: Boolean, isLoading: Boolean): Boolean =
         requestedId != currentId || (!hasCharts && !isLoading)
@@ -172,6 +192,7 @@ enum class LyricsTranslationState {
     PENDING,
     PROVIDER,
     ON_DEVICE,
+    ONLINE,
     SAME_LANGUAGE,
     MODEL_DOWNLOAD_REQUIRED,
     MODEL_DOWNLOADING,
@@ -257,6 +278,7 @@ enum class LevyraTab {
     Search,
     Explore,
     Library,
+    Radio,
     Player
 }
 
@@ -273,7 +295,8 @@ data class ExploreCategory(
     val title: String,
     val params: String,
     val section: String = "",
-    val sectionIndex: Int = -1
+    val sectionIndex: Int = -1,
+    val stripeColor: Long = 0L
 )
 
 object ExploreCatalog {
@@ -282,7 +305,14 @@ object ExploreCatalog {
 
     fun getZones(strings: LevyraStrings): List<ExploreZone> {
         val locale = LevyraContentLocales.forLanguage(strings.code)
-        val localQuery = strings.localWaveQuery.ifBlank { locale.homeQueries.firstOrNull().orEmpty() }
+        val localQuery = strings.localWaveQuery
+            .takeIf { locale.contentLanguageCode == locale.languageCode }
+            .orEmpty()
+            .ifBlank { locale.homeQueries.firstOrNull().orEmpty() }
+        val localWaveName = ChartsCatalog.supportedRegion(locale.chartRegionId)
+            ?.takeIf { locale.contentLanguageCode != locale.languageCode }
+            ?.let { "${it.label} Wave" }
+            ?: strings.localWaveName
         val newReleaseQuery = "${locale.homeQueries.firstOrNull().orEmpty()} new releases 2026".trim()
         val rapQuery = locale.queryForTaste("rap")
         val popQuery = locale.queryForTaste("pop")
@@ -293,6 +323,7 @@ object ExploreCatalog {
         val latinoQuery = when (locale.languageCode) {
             "es" -> "reggaeton latino música latina nueva 2026"
             "pt" -> "música latina novos êxitos 2026"
+            "pt-BR" -> "música latina novos sucessos 2026"
             else -> "latin music new hits 2026"
         }
         val jpopQuery = when (locale.languageCode) {
@@ -303,7 +334,7 @@ object ExploreCatalog {
         }
         return listOf(
             ExploreZone(NEW_RELEASES_ZONE_ID, strings.exploreNewReleases, "🌊", newReleaseQuery, 0xFF00E5FF.toInt(), 0xFF2979FF.toInt()),
-            ExploreZone(LOCAL_WAVE_ZONE_ID, strings.localWaveName, strings.localWaveEmoji, localQuery, 0xFF00E676.toInt(), 0xFF00B0FF.toInt()),
+            ExploreZone(LOCAL_WAVE_ZONE_ID, localWaveName, strings.localWaveEmoji, localQuery, 0xFF00E676.toInt(), 0xFF00B0FF.toInt()),
             ExploreZone("rap-drill", strings.exploreRapDrill, "🐙", rapQuery, 0xFF9D4EDD.toInt(), 0xFF7C4DFF.toInt()),
             ExploreZone("elettronica", strings.exploreElectronic, "⚡", electroQuery, 0xFF18FFFF.toInt(), 0xFF9D4EDD.toInt()),
             ExploreZone("pop-global", strings.explorePopGlobal, "🌍", popQuery, 0xFFFF4081.toInt(), 0xFF7C4DFF.toInt()),
@@ -353,7 +384,8 @@ data class AppUpdateInfo(
     val assetName: String,
     val directApk: Boolean,
     val isNewer: Boolean,
-    val assetSizeBytes: Long = 0L
+    val assetSizeBytes: Long = 0L,
+    val releaseHighlights: Map<String, List<String>> = emptyMap()
 )
 
 fun Track.smartWeightFor(mood: Mood?): Int {
@@ -404,7 +436,8 @@ data class ArtistProfile(
     val videosParams: String = "",
     val compilations: List<ArtistRelease> = emptyList(),
     val featuredPlaylists: List<PlaylistHit> = emptyList(),
-    val artistPlaylists: List<PlaylistHit> = emptyList()
+    val artistPlaylists: List<PlaylistHit> = emptyList(),
+    val views: String = ""
 ) {
     val bio: String
         get() = biography?.text.orEmpty()
@@ -455,7 +488,8 @@ data class DownloadedTrack(
     val embeddedMetadata: Boolean,
     val savedAt: Long,
     val sizeBytes: Long = 0L,
-    val ownership: DownloadOwnership = DownloadOwnership.MANUAL
+    val ownership: DownloadOwnership = DownloadOwnership.MANUAL,
+    val artworkUrl: String = ""
 )
 
 data class ArtistHit(
@@ -465,7 +499,8 @@ data class ArtistHit(
     val accentStart: Int,
     val accentEnd: Int,
     val browseId: String = "",
-    val officialArtwork: Boolean = false
+    val officialArtwork: Boolean = false,
+    val audienceIsSubscribers: Boolean = false
 )
 
 data class AlbumHit(
@@ -501,7 +536,23 @@ data class AlbumDetail(
     val tracks: List<Track>,
     val otherVersions: List<AlbumHit> = emptyList(),
     val trackCount: Int = tracks.size,
-    val durationMs: Long = tracks.sumOf { it.durationMs }
+    val durationMs: Long = tracks.sumOf { it.durationMs },
+    val footer: String = "",
+    val relatedShelves: List<AlbumRelatedShelf> = emptyList(),
+    val suggestionShelves: List<AlbumSuggestionShelf> = emptyList()
+)
+
+data class AlbumSuggestionShelf(val title: String, val albums: List<AlbumHit>)
+
+data class AlbumRelatedShelf(val title: String, val items: List<AlbumRelatedItem>)
+
+data class AlbumRelatedItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String,
+    val url: String,
+    val playlist: Boolean
 )
 
 data class PlaylistHit(
@@ -517,8 +568,30 @@ data class PlaylistHitPreview(
     val hit: PlaylistHit,
     val tracks: List<Track> = emptyList(),
     val loading: Boolean = true,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    val appleStorefront: String = "",
+    val description: String = "",
+    val stats: String = ""
 )
+
+data class SavedPlaylist(
+    val hit: PlaylistHit,
+    val appleStorefront: String = "",
+    val savedAt: Long = 0L
+) {
+    val key: String get() = savedPlaylistKey(hit.playlistId, appleStorefront)
+}
+
+fun savedPlaylistKey(playlistId: String, appleStorefront: String): String {
+    val id = playlistId.trim()
+    val storefront = appleStorefront.trim().lowercase()
+    return if (storefront.isBlank()) "youtube:$id" else "apple:$storefront:$id"
+}
+
+val PlaylistHitPreview.savedPlaylistKey: String get() = savedPlaylistKey(hit.playlistId, appleStorefront)
+
+val PlaylistHitPreview.canBeSaved: Boolean
+    get() = hit.playlistId.isNotBlank() && !loading && !failed && tracks.isNotEmpty()
 
 fun PlaylistHitPreview.nextTrackAfter(currentTrackId: String?): Track? {
     if (tracks.isEmpty()) return null
@@ -533,7 +606,9 @@ fun PlaylistHitPreview.resolvedWith(
     playlistId: String,
     author: String,
     thumbnailUrl: String,
-    tracks: List<Track>
+    tracks: List<Track>,
+    description: String = "",
+    stats: String = ""
 ): PlaylistHitPreview? =
     if (hit.playlistId != playlistId) {
         null
@@ -545,7 +620,9 @@ fun PlaylistHitPreview.resolvedWith(
             ),
             tracks = tracks,
             loading = false,
-            failed = tracks.isEmpty()
+            failed = tracks.isEmpty(),
+            description = description.ifBlank { this.description },
+            stats = stats.ifBlank { this.stats }
         )
     }
 
@@ -580,7 +657,8 @@ data class SearchArtistDiscography(
     val albums: List<AlbumHit> = emptyList(),
     val singles: List<AlbumHit> = emptyList(),
     val compilations: List<AlbumHit> = emptyList(),
-    val playlists: List<PlaylistHit> = emptyList()
+    val playlists: List<PlaylistHit> = emptyList(),
+    val topSongs: List<Track> = emptyList()
 ) {
     val shelves: List<SearchDiscographyShelf>
         get() = buildList {
@@ -653,6 +731,7 @@ data class Playlist(
     val tags: List<PlaylistTag> = emptyList(),
     val hidden: Boolean = false,
     val coverMode: PlaylistCoverMode = PlaylistCoverMode.AUTO,
+    val albums: List<PlaylistAlbumEntry> = emptyList(),
     // For playlists whose tracks are loaded lazily (e.g. a Yandex playlist shown in the library
     // before it is opened): the known track count from the source. -1 means "use tracks.size".
     val remoteTrackCount: Int = -1

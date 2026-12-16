@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -33,8 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luc4n3x.levyra.data.ArtworkTier
 import com.luc4n3x.levyra.desktop.app.state.LyricsUiState
 import com.luc4n3x.levyra.desktop.app.state.PlaybackUiState
+import com.luc4n3x.levyra.desktop.app.ui.components.listEntrance
 import com.luc4n3x.levyra.desktop.app.ui.components.Artwork
 import com.luc4n3x.levyra.desktop.app.ui.components.EmptyState
 import com.luc4n3x.levyra.desktop.app.ui.components.LoadingRow
@@ -48,22 +56,27 @@ import com.luc4n3x.levyra.desktop.app.ui.theme.LocalAccentColor
 @Composable
 fun NowPlayingScreen(
     state: PlaybackUiState,
+    playbackStateFlow: StateFlow<PlaybackUiState>,
     lyricsState: LyricsUiState,
     actions: TrackActions,
     onBack: () -> Unit,
     onJumpTo: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    outputLatencyOffsetMs: Int = 0
 ) {
+    val upcomingListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val strings = LocalStrings.current
     val accent = LocalAccentColor.current
     val track = state.current
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val artworkWidth = (maxWidth * 0.42f).coerceIn(180.dp, 400.dp)
         if (track != null && track.hasArtwork) {
             Artwork(
                 url = track.artworkUrl,
                 modifier = Modifier.fillMaxSize().blur(70.dp),
-                cornerRadius = 0.dp
+                cornerRadius = 0.dp,
+                artworkTier = ArtworkTier.Thumbnail
             )
         }
         Box(
@@ -106,14 +119,14 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(36.dp)
                 ) {
                     Column(
-                        modifier = Modifier.width(380.dp),
+                        modifier = Modifier.width(artworkWidth),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         Artwork(
                             url = track.artworkUrl,
                             modifier = Modifier
-                                .size(340.dp)
+                                .size((artworkWidth - 40.dp).coerceAtMost(340.dp))
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(
                                     Brush.linearGradient(
@@ -121,7 +134,8 @@ fun NowPlayingScreen(
                                     )
                                 ),
                             cornerRadius = 26.dp,
-                            iconSize = 56.dp
+                            iconSize = 56.dp,
+                            artworkTier = ArtworkTier.Full
                         )
                         Text(
                             text = track.title,
@@ -149,16 +163,19 @@ fun NowPlayingScreen(
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         LyricsPanel(
                             lyricsState = lyricsState,
-                            positionMs = state.positionMs,
+                            playbackStateFlow = playbackStateFlow,
+                            outputLatencyOffsetMs = outputLatencyOffsetMs,
                             modifier = Modifier.weight(1f)
                         )
                         if (state.queue.upcoming.isNotEmpty()) {
                             SectionHeader(title = strings.queueTitle)
                             LazyColumn(
+                                state = upcomingListState,
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                                 contentPadding = PaddingValues(bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                with(listEntrance(this, upcomingListState)) {
                                 itemsIndexed(state.queue.upcoming, key = { index, upcoming -> "$index-${upcoming.id}" }) { offset, upcoming ->
                                     val queuePosition = state.queue.index + 1 + offset
                                     TrackRow(
@@ -172,6 +189,7 @@ fun NowPlayingScreen(
                                         onAddToPlaylist = { actions.onAddToPlaylist(upcoming) }
                                     )
                                 }
+                                }
                             }
                         }
                     }
@@ -184,14 +202,20 @@ fun NowPlayingScreen(
 @Composable
 private fun LyricsPanel(
     lyricsState: LyricsUiState,
-    positionMs: Long,
+    playbackStateFlow: StateFlow<PlaybackUiState>,
+    outputLatencyOffsetMs: Int,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val accent = LocalAccentColor.current
     val lyrics = lyricsState.lyrics
     val listState = rememberLazyListState()
-    val activeIndex = lyrics?.activeIndex(positionMs) ?: -1
+    val activeIndex by remember(lyrics, playbackStateFlow, outputLatencyOffsetMs) {
+        playbackStateFlow.map { lyrics?.activeIndex(compensatedLyricsPosition(it.positionMs, outputLatencyOffsetMs)) ?: -1 }
+            .distinctUntilChanged()
+    }.collectAsState(
+        initial = lyrics?.activeIndex(compensatedLyricsPosition(playbackStateFlow.value.positionMs, outputLatencyOffsetMs)) ?: -1
+    )
 
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0 && !listState.isScrollInProgress) {
@@ -241,3 +265,6 @@ private fun LyricsPanel(
         }
     }
 }
+
+internal fun compensatedLyricsPosition(positionMs: Long, outputLatencyOffsetMs: Int): Long =
+    (positionMs - outputLatencyOffsetMs).coerceAtLeast(0L)

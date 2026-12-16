@@ -87,6 +87,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.luc4n3x.levyra.data.parametricProfileFromJsonText
 import com.luc4n3x.levyra.data.parametricProfileToJson
+import com.luc4n3x.levyra.domain.OrbitEqualizer
+import com.luc4n3x.levyra.domain.OrbitLayout
 import com.luc4n3x.levyra.domain.ParametricBiquad
 import com.luc4n3x.levyra.domain.ParametricEqBand
 import com.luc4n3x.levyra.domain.ParametricEqProfile
@@ -96,6 +98,7 @@ import com.luc4n3x.levyra.domain.ParametricProfiles
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
 import com.luc4n3x.levyra.ui.i18n.ParametricEqCopy
 import com.luc4n3x.levyra.ui.i18n.ParametricProfileCopy
+import com.luc4n3x.levyra.ui.i18n.orbitEqCopy
 import com.luc4n3x.levyra.ui.theme.LevyraBlack
 import com.luc4n3x.levyra.ui.theme.LevyraCyan
 import com.luc4n3x.levyra.ui.theme.LevyraMuted
@@ -108,28 +111,34 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-internal enum class EqualizerEditorMode { GRAPHIC, PARAMETRIC }
+internal enum class EqualizerEditorMode { GRAPHIC, PARAMETRIC, ORBIT }
+
+internal fun activeEqualizerMode(parametricEnabled: Boolean, orbitActive: Boolean): EqualizerEditorMode = when {
+    orbitActive -> EqualizerEditorMode.ORBIT
+    parametricEnabled -> EqualizerEditorMode.PARAMETRIC
+    else -> EqualizerEditorMode.GRAPHIC
+}
 
 @Composable
 internal fun EqualizerModeSelector(
     selected: EqualizerEditorMode,
     copy: ParametricEqCopy,
+    orbitLabel: String,
     onSelect: (EqualizerEditorMode) -> Unit
 ) {
     val modes = listOf(
         EqualizerEditorMode.GRAPHIC to copy.graphicEq,
-        EqualizerEditorMode.PARAMETRIC to copy.parametricEq
+        EqualizerEditorMode.PARAMETRIC to copy.parametricEq,
+        EqualizerEditorMode.ORBIT to orbitLabel
     )
-    Row(
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
+    AudioSegmentStrip {
         modes.forEachIndexed { index, (mode, label) ->
             AudioSegment(
                 label = label,
                 selected = selected == mode,
                 first = index == 0,
                 last = index == modes.lastIndex,
+                showCheck = false,
                 onClick = { onSelect(mode) }
             )
         }
@@ -144,7 +153,8 @@ internal data class ParametricProfileActions(
     val onDuplicate: (ParametricEqProfile, String) -> ParametricEqProfile?,
     val onRename: (String, String) -> Boolean,
     val onDelete: (String) -> Unit,
-    val onAudition: (ParametricEqProfile?) -> Unit
+    val onAudition: (ParametricEqProfile?) -> Unit,
+    val onApplyOrbit: (ParametricEqProfile, OrbitLayout) -> Unit
 )
 
 private sealed interface ParametricProfileDialog {
@@ -209,7 +219,7 @@ internal fun ParametricEqualizerCard(
                 description = profileCopy.responseCurve,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(84.dp)
+                    .height(132.dp)
                     .alpha(if (enabled) 1f else 0.45f)
             )
 
@@ -257,7 +267,13 @@ internal fun ParametricEqualizerCard(
             )
 
             if (externalActive != null) {
-                ProfileSectionTitle(profileCopy.autoEq)
+                ProfileSectionTitle(
+                    if (externalActive.id == OrbitEqualizer.PROFILE_ID) {
+                        LocalLevyraStrings.current.orbitEqCopy().title
+                    } else {
+                        profileCopy.autoEq
+                    }
+                )
                 ParametricProfileRow(
                     name = externalActive.name,
                     detail = "${copy.bands} · ${externalActive.bands.size}",
@@ -419,19 +435,23 @@ private fun ParametricProfileRow(
     }
 }
 
-private data class EditorBand(val key: Long, val band: ParametricEqBand)
+internal data class EditorBand(val key: Long, val band: ParametricEqBand)
 
-private data class ParametricEditorSession(
+internal data class ParametricEditorSession(
     val originalJson: String,
     val isNew: Boolean,
     val id: String,
     val name: String,
     val preampDb: Float,
     val bands: List<EditorBand>,
-    val nextKey: Long
+    val nextKey: Long,
+    val orbitLayout: OrbitLayout? = null
 ) {
     val profile: ParametricEqProfile
-        get() = ParametricEqProfile(id = id, name = name, preampDb = preampDb, bands = bands.map { it.band })
+        get() {
+            val edited = ParametricEqProfile(id = id, name = name, preampDb = preampDb, bands = bands.map { it.band })
+            return edited.copy(orbitLayout = orbitLayout?.takeIf { OrbitEqualizer.restore(edited, it) == it })
+        }
 
     val dirty: Boolean
         get() = isNew || parametricProfileToJson(profile).toString() != originalJson
@@ -457,7 +477,8 @@ private data class ParametricEditorSession(
             name = profile.name,
             preampDb = profile.preampDb,
             bands = profile.bands.mapIndexed { index, band -> EditorBand(index.toLong(), band) },
-            nextKey = profile.bands.size.toLong()
+            nextKey = profile.bands.size.toLong(),
+            orbitLayout = profile.orbitLayout
         )
     }
 }
@@ -636,7 +657,7 @@ private fun ParametricProfileEditor(
                             }
                         }
                     }
-                    items(session.bands, key = { it.key }) { entry ->
+                    items(session.bands, key = { it.key }, contentType = { "ParametricEqualizerPanel-bands" }) { entry ->
                         ParametricBandEditor(
                             number = session.bands.indexOf(entry) + 1,
                             band = entry.band,
@@ -862,7 +883,7 @@ private fun parametricFieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
-private fun ParametricResponseCurve(
+internal fun ParametricResponseCurve(
     profile: ParametricEqProfile,
     description: String,
     modifier: Modifier = Modifier
@@ -949,7 +970,7 @@ private fun ParametricChip(
 }
 
 @Composable
-private fun ParametricAction(
+internal fun ParametricAction(
     label: String,
     icon: ImageVector,
     enabled: Boolean,

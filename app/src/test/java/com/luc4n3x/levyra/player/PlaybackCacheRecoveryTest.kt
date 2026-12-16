@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.player
 
+import com.luc4n3x.levyra.data.PlaybackBlockedException
 import com.luc4n3x.levyra.data.PlaybackFailureKind
 import com.luc4n3x.levyra.data.classifyPlaybackFailureReason
 import android.net.Uri
@@ -36,6 +37,35 @@ class PlaybackCacheRecoveryTest {
         assertFalse(playbackCacheIsComplete(contentLength = 5_000_000L, cachedLength = 384L * 1024L))
         assertFalse(playbackCacheIsComplete(contentLength = 0L, cachedLength = 384L * 1024L))
         assertFalse(playbackCacheIsComplete(contentLength = -1L, cachedLength = 384L * 1024L))
+    }
+
+    @Test
+    fun failedCachedCopyIsDiscardedByTheKeyItWasReadFromForAnyFailure() {
+        val hint = PlaybackCacheHint("abcdefghijk", "levyra:abcdefghijk:stream-v2:itag-251", "audio/webm", 0L)
+        val cachedCopy = playbackCacheOnlyUri(hint)
+        assertTrue(isPlaybackCacheOnlyUri(cachedCopy))
+        assertEquals(
+            setOf("levyra:abcdefghijk:stream-v2:itag-251"),
+            failedPlaybackCacheKeys(cachedCopy, hint.cacheKey, invalidateCache = false) { setOf("levyra:derived") }
+        )
+        assertEquals(
+            setOf("levyra:derived", "levyra:item"),
+            failedPlaybackCacheKeys("https://rr1.googlevideo.com/videoplayback?itag=251", "levyra:item", invalidateCache = true) {
+                setOf("levyra:derived")
+            }
+        )
+        assertTrue(
+            failedPlaybackCacheKeys("https://rr1.googlevideo.com/videoplayback?itag=251", "levyra:item", invalidateCache = false) {
+                setOf("levyra:derived")
+            }.isEmpty()
+        )
+        assertFalse(isPlaybackCacheOnlyUri("https://rr1.googlevideo.com/videoplayback?itag=251"))
+    }
+
+    @Test
+    fun decoderFailuresDropTheCachedBytesTheyWereDecoding() {
+        assertTrue(playbackRecoveryPlanFor(PlaybackFailureKind.Decoder).invalidateCache)
+        assertTrue(playbackRecoveryPlanFor(PlaybackFailureKind.Decoder).rotateCodec)
     }
 
     @Test
@@ -145,6 +175,10 @@ class PlaybackCacheRecoveryTest {
             )
         )
         assertTrue(isTransientNetworkFailure(IOException("isConnected failed: ECONNREFUSED (Connection refused)")))
+        assertTrue(
+            isTransientNetworkFailure(PlaybackBlockedException("Connessione Internet non disponibile", transientNetwork = true))
+        )
+        assertFalse(isTransientNetworkFailure(PlaybackBlockedException("Video unavailable")))
         assertFalse(isTransientNetworkFailure(SocketException("Socket closed")))
         assertFalse(isTransientNetworkFailure(IOException("Canceled", SocketException("Connection reset"))))
         assertFalse(isTransientNetworkFailure(IllegalStateException("Sign in to confirm you're not a bot")))

@@ -27,6 +27,7 @@ internal data class LiveRadioUiState(
     val savingCustom: Boolean = false,
     val searchLimitReached: Boolean = false,
     val customError: CustomRadioError? = null,
+    val customImport: RadioImportResult? = null,
     val recent: List<RadioStation> = emptyList(),
     val countries: List<RadioDirectoryEntry> = emptyList(),
     val languages: List<RadioDirectoryEntry> = emptyList(),
@@ -38,7 +39,10 @@ internal data class LiveRadioUiState(
     val loadingMore: Boolean = false,
     val canLoadMore: Boolean = true,
     val showingCachedCatalog: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val stationListMode: Boolean = false,
+    val favoriteSort: RadioFavoriteSort = RadioFavoriteSort.Default,
+    val favoriteOrder: List<String> = emptyList()
 ) {
     val favoriteIds: Set<String> get() = favorites.mapTo(hashSetOf()) { it.uuid.lowercase(Locale.ROOT) }
 }
@@ -59,6 +63,8 @@ internal class LiveRadioViewModel(
         viewModelScope.launch { repository.observeFavorites().collect { favorites -> _state.update { it.copy(favorites = favorites) } } }
         viewModelScope.launch { repository.observeCustomStations().collect { stations -> _state.update { it.copy(customStations = stations) } } }
         viewModelScope.launch { repository.observeRecent().collect { stations -> _state.update { it.copy(recent = stations) } } }
+        viewModelScope.launch { repository.observeFavoriteSort().collect { sort -> _state.update { it.copy(favoriteSort = sort) } } }
+        viewModelScope.launch { repository.observeFavoriteOrder().collect { order -> _state.update { it.copy(favoriteOrder = order) } } }
     }
 
     fun activate(levyraLanguageCode: String) {
@@ -240,6 +246,33 @@ internal class LiveRadioViewModel(
         }
     }
 
+    fun setStationListMode(enabled: Boolean) {
+        _state.update { it.copy(stationListMode = enabled) }
+    }
+
+    fun setFavoriteSort(sort: RadioFavoriteSort) {
+        if (_state.value.favoriteSort == sort) return
+        _state.update { it.copy(favoriteSort = sort) }
+        viewModelScope.launch { repository.setFavoriteSort(sort) }
+    }
+
+    fun setFavoriteOrder(ids: List<String>) {
+        if (_state.value.favoriteOrder == ids) return
+        _state.update { it.copy(favoriteOrder = ids) }
+        viewModelScope.launch {
+            favoritesMutex.withLock {
+                try {
+                    repository.setFavoriteOrder(ids)
+                } catch (cancelled: CancellationException) { throw cancelled
+                } catch (error: Exception) {
+                    val saved = repository.favoriteOrder()
+                    _state.update { it.copy(favoriteOrder = saved) }
+                    publishCustomFailure(error)
+                }
+            }
+        }
+    }
+
     fun toggleFavorite(station: RadioStation) {
         clearCustomError()
         viewModelScope.launch {
@@ -254,7 +287,7 @@ internal class LiveRadioViewModel(
         }
     }
 
-    fun clearCustomError() { _state.update { it.copy(customError = null) } }
+    fun clearCustomError() { _state.update { it.copy(customError = null, customImport = null) } }
 
     private fun publishCustomFailure(error: Exception) {
         _state.update { it.copy(customError = (error as? CustomRadioException)?.reason ?: CustomRadioError.Storage) }
@@ -272,6 +305,20 @@ internal class LiveRadioViewModel(
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 _state.update { it.copy(savingCustom = false, customError = (error as? CustomRadioException)?.reason ?: CustomRadioError.Storage) }
+            }
+        }
+    }
+
+    fun importCustom(uri: android.net.Uri) {
+        if (_state.value.savingCustom) return
+        _state.update { it.copy(savingCustom = true, customError = null, customImport = null) }
+        viewModelScope.launch {
+            try {
+                val result = repository.importCustom(uri)
+                _state.update { it.copy(savingCustom = false, customImport = result) }
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(savingCustom = false, customError = (error as? CustomRadioException)?.reason ?: CustomRadioError.Playlist) }
             }
         }
     }

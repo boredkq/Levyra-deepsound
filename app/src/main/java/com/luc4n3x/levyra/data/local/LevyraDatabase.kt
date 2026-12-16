@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-const val LEVYRA_DATABASE_VERSION = 26
+const val LEVYRA_DATABASE_VERSION = 36
 
 @Database(
     entities = [
@@ -15,6 +15,7 @@ const val LEVYRA_DATABASE_VERSION = 26
         DownloadEntity::class,
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
+        PlaylistAlbumEntity::class,
         ListenEventEntity::class,
         PlaybackQueueItemEntity::class,
         PlaybackQueueStateEntity::class,
@@ -35,7 +36,14 @@ const val LEVYRA_DATABASE_VERSION = 26
         QueueSpaceEntity::class,
         LocalMediaEntity::class,
         PersonalCollectionEntity::class,
-        PersonalCollectionTrackEntity::class
+        PersonalCollectionTrackEntity::class,
+        PodcastSubscriptionEntity::class,
+        PodcastEpisodeProgressEntity::class,
+        SavedPlaylistEntity::class,
+        PlaylistSyncEntity::class,
+        PendingScrobbleEntity::class,
+        BlockedTrackEntity::class,
+        AiTrackLabelEntity::class
     ],
     version = LEVYRA_DATABASE_VERSION,
     exportSchema = true
@@ -60,6 +68,12 @@ abstract class LevyraDatabase : RoomDatabase() {
     abstract fun recommendationFeedbackDao(): RecommendationFeedbackDao
     abstract fun localMediaDao(): LocalMediaDao
     abstract fun personalCollectionDao(): PersonalCollectionDao
+    abstract fun podcastLibraryDao(): PodcastLibraryDao
+    abstract fun savedPlaylistsDao(): SavedPlaylistsDao
+    abstract fun playlistSyncDao(): PlaylistSyncDao
+    abstract fun pendingScrobblesDao(): PendingScrobblesDao
+    abstract fun blockedTracksDao(): BlockedTracksDao
+    abstract fun aiTrackLabelsDao(): AiTrackLabelsDao
 
     companion object {
         @Volatile private var instance: LevyraDatabase? = null
@@ -833,6 +847,163 @@ abstract class LevyraDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlist_albums (
+                        entryId TEXT NOT NULL PRIMARY KEY,
+                        playlistId TEXT NOT NULL,
+                        albumKey TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        year TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        query TEXT NOT NULL,
+                        browseId TEXT NOT NULL,
+                        artistBrowseId TEXT NOT NULL,
+                        audioPlaylistId TEXT NOT NULL,
+                        explicit INTEGER NOT NULL,
+                        releaseDate TEXT NOT NULL,
+                        upc TEXT NOT NULL,
+                        canonicalUrl TEXT NOT NULL,
+                        metadataProvider TEXT NOT NULL,
+                        metadataConfidence INTEGER NOT NULL,
+                        releaseType TEXT NOT NULL,
+                        tracksJson TEXT NOT NULL,
+                        addedAt INTEGER NOT NULL,
+                        FOREIGN KEY(playlistId) REFERENCES playlists(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_playlist_albums_playlistId ON playlist_albums(playlistId)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_playlist_albums_playlistId_albumKey " +
+                        "ON playlist_albums(playlistId, albumKey)"
+                )
+            }
+        }
+
+        private val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS podcast_subscriptions (
+                        browseId TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        author TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        subscribedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS podcast_episode_progress (
+                        episodeId TEXT NOT NULL PRIMARY KEY,
+                        payload TEXT NOT NULL,
+                        positionMs INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        completed INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_playlists (
+                        playlistKey TEXT NOT NULL PRIMARY KEY,
+                        playlistId TEXT NOT NULL,
+                        browseId TEXT NOT NULL,
+                        appleStorefront TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        author TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        trackCountLabel TEXT NOT NULL,
+                        savedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE motion_artwork ADD COLUMN posterUrl TEXT")
+            }
+        }
+
+        private val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloaded_tracks ADD COLUMN artworkUrl TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_32_33 = object : Migration(32, 33) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloaded_tracks ADD COLUMN sponsorSegmentsJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_31_32 = object : Migration(31, 32) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlist_sync` (`playlistId` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                        "`remotePlaylistId` TEXT NOT NULL, `localTitle` TEXT NOT NULL, `remoteTitle` TEXT NOT NULL, " +
+                        "`videoIds` TEXT NOT NULL, `autoSync` INTEGER NOT NULL, `synced` INTEGER NOT NULL, " +
+                        "`localUpdatedAt` INTEGER NOT NULL, `lastSyncedAt` INTEGER NOT NULL, `lastError` TEXT NOT NULL, " +
+                        "`unmatched` INTEGER NOT NULL, `keptLocal` INTEGER NOT NULL, PRIMARY KEY(`playlistId`), " +
+                        "FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_sync_accountId_remotePlaylistId` " +
+                        "ON `playlist_sync` (`accountId`, `remotePlaylistId`)"
+                )
+            }
+        }
+
+        private val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_media ADD COLUMN deepTagVersion INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_34_35 = object : Migration(34, 35) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending_scrobbles` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`provider` TEXT NOT NULL, `accountKey` TEXT NOT NULL, `trackId` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`artist` TEXT NOT NULL, `album` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `startedAt` INTEGER NOT NULL, " +
+                        "`listenedMs` INTEGER NOT NULL, `queuedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_pending_scrobbles_provider_accountKey_trackId_startedAt` " +
+                        "ON `pending_scrobbles` (`provider`, `accountKey`, `trackId`, `startedAt`)"
+                )
+            }
+        }
+
+        private val MIGRATION_35_36 = object : Migration(35, 36) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `blocked_tracks` (`trackKey` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`artist` TEXT NOT NULL, `artworkUrl` TEXT NOT NULL, `blockedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`trackKey`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ai_track_labels` (`trackKey` TEXT NOT NULL, `label` TEXT NOT NULL, " +
+                        "`primaryArtistId` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`trackKey`))"
+                )
+            }
+        }
+
         internal val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -858,7 +1029,17 @@ abstract class LevyraDatabase : RoomDatabase() {
             MIGRATION_22_23,
             MIGRATION_23_24,
             MIGRATION_24_25,
-            MIGRATION_25_26
+            MIGRATION_25_26,
+            MIGRATION_26_27,
+            MIGRATION_27_28,
+            MIGRATION_28_29,
+            MIGRATION_29_30,
+            MIGRATION_30_31,
+            MIGRATION_31_32,
+            MIGRATION_32_33,
+            MIGRATION_33_34,
+            MIGRATION_34_35,
+            MIGRATION_35_36
         )
 
         fun get(context: Context): LevyraDatabase {

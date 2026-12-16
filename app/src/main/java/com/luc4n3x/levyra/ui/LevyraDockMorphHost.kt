@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -12,8 +13,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -29,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -65,9 +69,10 @@ import com.luc4n3x.levyra.ui.components.levyraCookieLandingShape
 import com.luc4n3x.levyra.ui.i18n.LevyraDockMorphCopy
 import com.luc4n3x.levyra.ui.i18n.LocalLevyraStrings
 import com.luc4n3x.levyra.ui.i18n.dockMorph
+import com.luc4n3x.levyra.ui.theme.LevyraMotion
 
 private const val DockAnchorEmphasis = 2.2f
-private const val DockBadgeScale = 0.92f
+private const val DockBadgeScale = 1f
 private const val DockBadgeSeed = 0.55f
 private const val DockBadgeSpin = -90f
 private val DockEffectOuterCorner = 22.dp
@@ -91,6 +96,33 @@ internal fun rememberMorphedDockLink(link: DockLink, morph: DockMorph?): DockLin
             fuse = link.fuse,
             outerCorner = link.outerCorner
         )
+    }
+}
+
+@Composable
+internal fun rememberMovableSlot(content: @Composable () -> Unit): @Composable () -> Unit {
+    val latest = rememberUpdatedState(content)
+    return remember { movableContentOf { latest.value() } }
+}
+
+@Composable
+internal fun LevyraRetractableDock(
+    retracted: Boolean,
+    animated: Boolean,
+    modifier: Modifier = Modifier,
+    dock: @Composable () -> Unit
+) {
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedVisibility(
+            visible = !retracted,
+            enter = LevyraMotion.dockRevealEnter(animated),
+            exit = LevyraMotion.dockRevealExit(animated)
+        ) { dock() }
+        AnimatedVisibility(
+            visible = retracted,
+            enter = LevyraMotion.dockRevealEnter(animated),
+            exit = LevyraMotion.dockRevealExit(animated)
+        ) { Spacer(modifier = Modifier.navigationBarsPadding()) }
     }
 }
 
@@ -132,7 +164,8 @@ internal class DockSearchRoute(
     val select: (LevyraTab) -> Unit
 ) {
     fun wanted(): Boolean {
-        if (skin != LevyraSkin.Default || selected == LevyraTab.Search) return false
+        if (skin != LevyraSkin.Default) return false
+        if (selected == LevyraTab.Search && navigation.style != NavStyle.Original) return false
         if (navigation.style.separatesSearch) return false
         return navigation.style == NavStyle.Original || LevyraTab.Search in navigation.activeTuning().visibleOrder()
     }
@@ -202,7 +235,7 @@ internal fun DockScrollEffectSkinRow(
 private fun DockSearchBloom(morph: DockMorph, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val entry = rememberLevyraTabEntries().first { it.tab == LevyraTab.Search }
-    val container = scheme.secondaryContainer
+    val container = scheme.surfaceContainerHighest
     Box(
         modifier = Modifier
             .graphicsLayer {
@@ -229,7 +262,7 @@ private fun DockSearchBloom(morph: DockMorph, onClick: () -> Unit) {
         Icon(
             imageVector = entry.selectedIcon,
             contentDescription = null,
-            tint = scheme.onSecondaryContainer,
+            tint = scheme.onSurface,
             modifier = Modifier
                 .size(22.dp)
                 .graphicsLayer { rotationZ = DockBadgeSpin * (1f - morph.fraction) }
@@ -282,7 +315,12 @@ private fun dockEffectLabel(effect: DockScrollEffect, copy: LevyraDockMorphCopy)
 }
 
 @Composable
-internal fun DockScrollEffectGroup(selected: DockScrollEffect, onSelect: (DockScrollEffect) -> Unit) {
+internal fun DockScrollEffectGroup(
+    selected: DockScrollEffect,
+    onSelect: (DockScrollEffect) -> Unit,
+    locked: Boolean = false,
+    mergeAvailable: Boolean = true
+) {
     val copy = LocalLevyraStrings.current.dockMorph()
     MiniStudioGroup(title = copy.title) {
         MiniStudioCaption(copy.subtitle)
@@ -301,6 +339,7 @@ internal fun DockScrollEffectGroup(selected: DockScrollEffect, onSelect: (DockSc
                     selected = effect == selected,
                     first = index == 0,
                     last = index == options.lastIndex,
+                    enabled = !locked && (effect != DockScrollEffect.Merge || mergeAvailable),
                     onClick = { onSelect(effect) }
                 )
             }
@@ -315,6 +354,7 @@ private fun DockScrollEffectOption(
     selected: Boolean,
     first: Boolean,
     last: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -341,7 +381,8 @@ private fun DockScrollEffectOption(
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
             .background(container)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled || selected) 1f else 0.38f }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)

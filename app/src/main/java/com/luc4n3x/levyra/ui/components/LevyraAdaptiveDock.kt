@@ -7,6 +7,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -30,6 +40,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -229,29 +240,85 @@ private fun rememberDockMaterial(): DockMaterial {
 fun LevyraAdaptiveDockSurface(
     glass: GlassBackdropState,
     modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val material = rememberDockMaterial()
-    val shape = remember {
-        RoundedCornerShape(topStart = LevyraPlayerDesign.DockTrayCorner, topEnd = LevyraPlayerDesign.DockTrayCorner)
+    val floatingPill = com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin
+    val shape = remember(floatingPill) {
+        if (floatingPill) {
+            RoundedCornerShape(percent = 50)
+        } else {
+            RoundedCornerShape(topStart = LevyraPlayerDesign.DockTrayCorner, topEnd = LevyraPlayerDesign.DockTrayCorner)
+        }
     }
     val frostBrush = remember(material) { Brush.verticalGradient(listOf(material.frostTop, material.frostBottom)) }
     val solidBrush = remember(material) { Brush.verticalGradient(listOf(material.solidTop, material.solidBottom)) }
     val rimBrush = remember(material) { Brush.verticalGradient(0f to material.rim, 0.35f to Color.Transparent) }
-    Column(
-        modifier = modifier
-            .shadow(material.shadow, shape, clip = true)
+    val surfaceModifier = if (floatingPill) {
+        modifier
+            .padding(horizontal = DefaultDockPillInset)
+            .navigationBarsPadding()
+            .padding(bottom = DefaultDockPillBottom)
+    } else {
+        modifier
+    }
+    val glassModifier: Modifier.(Shape) -> Modifier = { surfaceShape ->
+        shadow(material.shadow, surfaceShape, clip = true)
             .glassFrost(
                 state = glass,
                 blurRadius = DockBlurRadius,
                 groundColor = material.ground,
+                followsLook = true,
                 onDrawFrosted = { drawRect(frostBrush) },
                 onDrawFallback = { drawRect(solidBrush) }
             )
-            .border(LevyraPlayerDesign.Hairline, rimBrush, shape),
-        content = content
-    )
+            .border(LevyraPlayerDesign.Hairline, rimBrush, surfaceShape)
+    }
+    if (floatingPill && trailing != null) {
+        val morph = LocalDockMorph.current
+        val morphFade = if (morph == null) Modifier else Modifier.graphicsLayer {
+            alpha = 1f - morph.fraction
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+        Row(modifier = surfaceModifier, verticalAlignment = Alignment.Bottom) {
+            if (morph == null) {
+                Column(modifier = Modifier.weight(1f).glassModifier(DefaultDockConnectedPillShape), content = content)
+            } else {
+                Box(Modifier.weight(1f)) {
+                    Box(Modifier.matchParentSize().then(morphFade).glassModifier(DefaultDockConnectedPillShape))
+                    Column(modifier = Modifier.fillMaxWidth(), content = content)
+                }
+            }
+            Spacer(Modifier.width(DefaultDockPillGap))
+            Box(
+                modifier = morphFade.glassModifier(DefaultDockConnectedSearchShape),
+                contentAlignment = Alignment.Center
+            ) { trailing() }
+        }
+        return
+    }
+    Column(modifier = surfaceModifier.glassModifier(shape), content = content)
 }
+
+internal val DefaultDockPillInset = 16.dp
+internal val DefaultDockPillBottom = 8.dp
+internal val DefaultDockPillGap = 4.dp
+internal val DefaultDockSearchSize = 68.dp
+internal val DefaultDockSearchCompactSize = 48.dp
+private const val DefaultDockInnerCornerPercent = 18
+private val DefaultDockConnectedPillShape = RoundedCornerShape(
+    topStartPercent = 50,
+    topEndPercent = DefaultDockInnerCornerPercent,
+    bottomEndPercent = DefaultDockInnerCornerPercent,
+    bottomStartPercent = 50
+)
+private val DefaultDockConnectedSearchShape = RoundedCornerShape(
+    topStartPercent = DefaultDockInnerCornerPercent,
+    topEndPercent = 50,
+    bottomEndPercent = 50,
+    bottomStartPercent = DefaultDockInnerCornerPercent
+)
 
 private fun lerpPx(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction.coerceIn(0f, 1f)
@@ -388,11 +455,18 @@ fun Modifier.dockMorphReveal(
             }
     }
 
-fun Modifier.dockMorphTray(morph: DockMorph?, count: Int, index: Int, leading: Dp = 0.dp): Modifier =
+fun Modifier.dockMorphTray(
+    morph: DockMorph?,
+    count: Int,
+    index: Int,
+    leading: Dp = 0.dp,
+    trailing: Dp = DockMorphGap,
+    bottom: Dp = 0.dp
+): Modifier =
     dockMorphReveal(
         morph = morph,
         slots = DockMorphSlots(count = count, index = index),
-        row = DockMorphRow(leading = leading, trailing = DockMorphGap, height = DockMorphTrayRow)
+        row = DockMorphRow(leading = leading, trailing = trailing, height = DockMorphTrayRow, bottom = bottom)
     )
 
 fun Modifier.dockMorphPadding(morph: DockMorph?, start: Dp, end: Dp, top: Dp, bottom: Dp): Modifier =

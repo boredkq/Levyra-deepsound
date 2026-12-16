@@ -52,6 +52,8 @@ SAFE_DYNAMIC_SECRET_MARKERS = (
     "$env",
     "secrets.",
 )
+UNQUOTED_CODE_EXPRESSION_RE = re.compile(r"[(\[;]|->")
+QUOTED_LITERAL_SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".hpp", ".java", ".kt"}
 SAFE_SYNTHETIC_VALUE_RE = re.compile(
     r"(?:^|[_-])(?:dummy|example|placeholder|redacted|test)(?:[_-]|$)"
 )
@@ -60,6 +62,8 @@ ROOT_GRADLE_FILES = {
     "gradle.properties",
     "settings.gradle.kts",
 }
+ANDROID_SOURCE_PREFIXES = ("app/", "providers/youtube/player-analysis/", "skins/")
+ANDROID_PROVIDER_SOURCE = re.compile(r"^providers/[^/]+/android/")
 
 
 @dataclass(frozen=True)
@@ -162,10 +166,10 @@ def classify_changes(paths: Iterable[str]) -> ChangeKinds:
     )
     return ChangeKinds(
         android=root_gradle_changed
-        or any(path.startswith("app/") for path in normalized),
+        or any(path.startswith(ANDROID_SOURCE_PREFIXES) or ANDROID_PROVIDER_SOURCE.match(path) for path in normalized),
         desktop=any(path.startswith("desktop/") for path in normalized),
         extractor=root_gradle_changed
-        or any(path.startswith("third_party/LevyraExtractor/") for path in normalized),
+        or any(path.startswith("providers/youtube/extractor/") for path in normalized),
     )
 
 
@@ -188,6 +192,7 @@ def forbidden_path_findings(paths: Iterable[str], allowlist: set[str]) -> list[s
 
 def scan_added_lines(lines: Iterable[str], source: str) -> list[str]:
     findings: list[str] = []
+    literals_need_quotes = Path(source).suffix.lower() in QUOTED_LITERAL_SOURCE_SUFFIXES
     for line_number, line in enumerate(lines, start=1):
         value = line.strip()
         if value.startswith(("+++", "---")):
@@ -209,7 +214,14 @@ def scan_added_lines(lines: Iterable[str], source: str) -> list[str]:
             assigned = match.group(2).lower()
             is_dynamic = any(marker in assigned for marker in SAFE_DYNAMIC_SECRET_MARKERS)
             is_synthetic = SAFE_SYNTHETIC_VALUE_RE.search(assigned) is not None
-            if not is_dynamic and not is_synthetic:
+            quoted = value[match.end(1):].lstrip().startswith(("\"", "'"))
+            is_code_expression = (
+                literals_need_quotes
+                and not quoted
+                and not any(mark in value[: match.start()] for mark in "\"'")
+                and UNQUOTED_CODE_EXPRESSION_RE.search(assigned) is not None
+            )
+            if not is_dynamic and not is_synthetic and not is_code_expression:
                 findings.append(f"{source}:{line_number}: possible committed credential")
     return findings
 
@@ -229,12 +241,18 @@ def collect_patch(base_commit: str) -> str:
 
 
 def scan_patch(patch: str) -> list[str]:
-    added = [
-        line[1:]
-        for line in patch.splitlines()
-        if line.startswith("+") and not line.startswith("+++")
-    ]
-    return scan_added_lines(added, "git-diff")
+    findings: list[str] = []
+    source = "git-diff"
+    added: list[str] = []
+    for line in patch.splitlines():
+        if line.startswith("+++ "):
+            findings.extend(scan_added_lines(added, source))
+            source = line[6:] if line.startswith("+++ b/") else "git-diff"
+            added = []
+        elif line.startswith("+"):
+            added.append(line[1:])
+    findings.extend(scan_added_lines(added, source))
+    return findings
 
 
 def scan_untracked(paths: Iterable[str], allowlist: set[str] | None = None) -> list[str]:
@@ -264,22 +282,37 @@ def scan_untracked(paths: Iterable[str], allowlist: set[str] | None = None) -> l
     return findings
 
 
+def numstat_binary_paths(output: str) -> list[str]:
+    paths: list[str] = []
+    tokens = output.split("\0")
+    index = 0
+    while index < len(tokens):
+        parts = tokens[index].split("\t", 2)
+        index += 1
+        if len(parts) != 3:
+            continue
+        path = parts[2]
+        if not path and index + 1 < len(tokens):
+            path = tokens[index + 1]
+            index += 2
+        if parts[0] == "-" and parts[1] == "-":
+            paths.append(path)
+    return paths
+
+
 def binary_diff_findings(base_commit: str, allowlist: set[str]) -> list[str]:
     findings: list[str] = []
     for args in (
-        ("diff", "--numstat", f"{base_commit}...HEAD"),
-        ("diff", "--numstat", "--cached"),
-        ("diff", "--numstat"),
+        ("diff", "--numstat", "-z", f"{base_commit}...HEAD"),
+        ("diff", "--numstat", "-z", "--cached"),
+        ("diff", "--numstat", "-z"),
     ):
         result = run_capture(("git", *args))
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or f"git {' '.join(args)} failed")
-        for line in result.stdout.splitlines():
-            parts = line.split("\t", 2)
-            if len(parts) == 3 and parts[0] == "-" and parts[1] == "-":
-                path = parts[2].replace("\\", "/")
-                if path not in allowlist:
-                    findings.append(f"binary change requires an allowlist entry: {path}")
+        for path in numstat_binary_paths(result.stdout):
+            if path not in allowlist:
+                findings.append(f"binary change requires an allowlist entry: {path}")
     return sorted(set(findings))
 
 
@@ -399,6 +432,11 @@ def build_commands(
             commands.extend(
                 (
                     GateCommand(
+                        "Run extraction core tests",
+                        (wrapper, "-p", "providers/youtube/player-analysis", "--no-daemon", "test"),
+                        timeout_seconds=600,
+                    ),
+                    GateCommand(
                         "Check Android runtime compatibility",
                         (python, "scripts/check_android_regex_compatibility.py"),
                     ),
@@ -432,7 +470,7 @@ def build_commands(
                     (
                         gradle_wrapper(),
                         "-p",
-                        "third_party/LevyraExtractor",
+                        "providers/youtube/extractor",
                         "--no-daemon",
                         ":extractor:test",
                     ),

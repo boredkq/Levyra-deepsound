@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import com.luc4n3x.levyra.ui.theme.LevyraIsNocturne
 import com.luc4n3x.levyra.ui.theme.LevyraIsSpotify
 import com.luc4n3x.levyra.ui.theme.Nocturne78Design
@@ -26,7 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,6 +111,10 @@ internal fun HomeCollectionScreen(
             loading = false, failed = false, bottomInset = bottomInset, onDismiss = onDismiss, onPlay = onPlay,
             onPlayAll = onPlayAll, onShuffle = onShuffle, onTrackActions = onTrackActions
         )
+        return
+    }
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsMono) {
+        GlacierCollectionScreen(title, tracks, currentId, isPlaying, onDismiss, onPlay, onPlayAll, onShuffle, onTrackActions, bottomInset)
         return
     }
     if (LevyraIsSpotify) {
@@ -206,7 +211,7 @@ internal fun HomeCollectionScreen(
                                 .aspectRatio(1f)
                         )
                         Text(
-                            text = strings.collectionsTitle.uppercase(),
+                            text = homeCollectionsTitle(strings).uppercase(),
                             color = LevyraText.copy(alpha = 0.72f),
                             style = LevyraType.overline,
                             modifier = Modifier.padding(top = 24.dp)
@@ -247,7 +252,8 @@ internal fun HomeCollectionScreen(
                 }
                 itemsIndexed(
                     items = tracks,
-                    key = { index, track -> "collection-track-$index-${track.id}" }
+                    key = { index, track -> "collection-track-$index-${track.id}" },
+                    contentType = { _, _ -> "HomeCollectionScreen-tracks" }
                 ) { index, track ->
                     val active = track.id == currentId
                     CollectionTrackRow(
@@ -481,7 +487,8 @@ private fun CollectionTrackRow(
             style = LevyraType.contentTitle.copy(fontWeight = FontWeight.Black, fontFeatureSettings = "tnum"),
             textAlign = TextAlign.Center,
             maxLines = 1,
-            modifier = Modifier.width(28.dp)
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 28.dp)
         )
         Box(
             modifier = Modifier
@@ -514,8 +521,8 @@ private fun CollectionTrackRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(LevyraCardDesign.RowLineGap)
         ) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = LevyraText,
                 style = LevyraType.contentTitle.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold),
                 maxLines = 1,
@@ -534,3 +541,6 @@ private fun CollectionTrackRow(
         }
     }
 }
+
+internal fun homeCollectionsTitle(strings: com.luc4n3x.levyra.ui.i18n.LevyraStrings): String =
+    if (LevyraIsSpotify) com.luc4n3x.levyra.ui.i18n.curatedPlaylistsTitle(strings.code) else strings.collectionsTitle

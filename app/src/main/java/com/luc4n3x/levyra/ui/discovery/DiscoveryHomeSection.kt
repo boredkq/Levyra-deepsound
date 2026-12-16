@@ -1,5 +1,7 @@
 package com.luc4n3x.levyra.ui.discovery
 
+import com.luc4n3x.levyra.ui.theme.LevyraCardDesign
+import com.luc4n3x.levyra.ui.components.levyraShimmer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -117,16 +119,24 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import com.luc4n3x.levyra.feature.discovery.BubbleLevel
+import com.luc4n3x.levyra.ui.i18n.SmartMusicCopy
+import com.luc4n3x.levyra.ui.i18n.SmartMusicText
+import com.luc4n3x.levyra.ui.i18n.smartMusicCopy
 
 @Stable
 internal class DiscoveryHomeHandle(
     val state: StateFlow<DiscoveryUiState>,
     val onWarm: () -> Unit,
     val onOpen: () -> Unit,
-    val onRetry: () -> Unit
+    val onRetry: () -> Unit,
+    val onOpenBubble: (BubbleLevel) -> Unit = {},
+    val onPlayDaily: (List<DiscoveryCard>, DiscoveryCard) -> Unit = { _, _ -> }
 )
 
 internal val LocalHomeDiscovery = staticCompositionLocalOf<DiscoveryHomeHandle?> { null }
+
+internal val LocalDailyDiscovery = staticCompositionLocalOf<DiscoveryHomeHandle?> { null }
 
 internal fun LazyListScope.discoverySection(
     handle: DiscoveryHomeHandle?,
@@ -144,6 +154,20 @@ internal fun LazyListScope.discoverySection(
 }
 
 @Composable
+internal fun SkinDiscoverForYou(handle: DiscoveryHomeHandle, animationsEnabled: Boolean) {
+    val ui by handle.state.collectAsStateWithLifecycle()
+    LaunchedEffect(handle) { handle.onWarm() }
+    val spec = remember { com.luc4n3x.levyra.ui.homeStyleSpec(HomeStyle.Original, com.luc4n3x.levyra.domain.HomeDensity.Balanced) }
+    DiscoveryHomeSection(ui, HomeStyle.Original, spec, animationsEnabled, handle)
+}
+
+internal fun LazyListScope.dailyDiscoverySection(style: HomeStyle, spec: HomeStyleSpec) {
+    item(key = "home-daily-discovery", contentType = "home-daily-discovery") {
+        DailyDiscoveryShelf(spec.inset, style, spec)
+    }
+}
+
+@Composable
 private fun DiscoveryHomeSection(
     ui: DiscoveryUiState,
     style: HomeStyle,
@@ -154,40 +178,49 @@ private fun DiscoveryHomeSection(
     val strings = LocalLevyraStrings.current
     val copy = remember(strings.code) { discoveryCopy(strings.code) }
     val teaser = ui.teaser
-    if (teaser.isEmpty() && (ui.status == DiscoveryFeedStatus.Empty || ui.status == DiscoveryFeedStatus.Error)) {
-        DiscoveryHomeNotice(copy, spec.inset, ui.status == DiscoveryFeedStatus.Error, handle)
-        return
-    }
-    val loading = ui.status == DiscoveryFeedStatus.Loading || ui.status == DiscoveryFeedStatus.Idle
-    val model = DiscoveryTeaserModel(teaser, loading, copy, handle.onOpen)
-    when (style) {
-        HomeStyle.Original -> OriginalDiscoveryTeaser(model, spec, animationsEnabled)
-        HomeStyle.ExpressiveMax -> ExpressiveMaxDiscoveryTeaser(model, spec, animationsEnabled)
-        HomeStyle.Flow -> FlowDiscoveryTeaser(model, spec)
-        HomeStyle.Editorial -> EditorialDiscoveryTeaser(model, spec, strings.code)
-        HomeStyle.Minimal -> MinimalDiscoveryTeaser(model, spec)
-        HomeStyle.Immersive -> ImmersiveDiscoveryTeaser(model, spec)
-        HomeStyle.MaterialExpressive -> MaterialExpressiveDiscoveryTeaser(model, spec, animationsEnabled)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (teaser.isEmpty() && (ui.status == DiscoveryFeedStatus.Empty || ui.status == DiscoveryFeedStatus.Error)) {
+            DiscoveryHomeNotice(copy, spec.inset, ui.status == DiscoveryFeedStatus.Error, handle)
+        } else {
+            val loading = ui.status == DiscoveryFeedStatus.Loading || ui.status == DiscoveryFeedStatus.Idle
+            val music = remember(strings.code) { smartMusicCopy(strings.code) }
+            val model = DiscoveryTeaserModel(teaser, loading, copy, music, handle.onOpen)
+            when (style) {
+                HomeStyle.Original -> OriginalDiscoveryTeaser(model, spec, animationsEnabled)
+                HomeStyle.ExpressiveMax -> ExpressiveMaxDiscoveryTeaser(model, spec, animationsEnabled)
+                HomeStyle.Flow -> FlowDiscoveryTeaser(model, spec)
+                HomeStyle.Editorial -> EditorialDiscoveryTeaser(model, spec, strings.code)
+                HomeStyle.Minimal -> MinimalDiscoveryTeaser(model, spec)
+                HomeStyle.Immersive -> ImmersiveDiscoveryTeaser(model, spec)
+                HomeStyle.MaterialExpressive -> MaterialExpressiveDiscoveryTeaser(model, spec, animationsEnabled)
+            }
+        }
     }
 }
 
-private class DiscoveryTeaserModel(
+internal class DiscoveryTeaserModel(
     val cards: List<DiscoveryCard>,
     val loading: Boolean,
     val copy: DiscoveryCopy,
+    val music: SmartMusicCopy,
     val onOpen: () -> Unit
 ) {
     val lead: DiscoveryCard? get() = cards.firstOrNull()
     fun card(index: Int): DiscoveryCard? = cards.getOrNull(index)
 }
 
-internal fun discoveryReasonLabel(card: DiscoveryCard, copy: DiscoveryCopy): String = when (card.reason.kind) {
+internal fun discoveryReasonLabel(card: DiscoveryCard, copy: DiscoveryCopy, music: SmartMusicCopy): String = when (card.reason.kind) {
     DiscoveryReasonKind.SimilarToTrack -> card.reason.seedTitle.takeIf(String::isNotBlank)?.let(copy::reasonBecause) ?: copy.reasonSimilarArtist
     DiscoveryReasonKind.FollowedArtist -> copy.reasonFollowedArtist
     DiscoveryReasonKind.NewRelease -> copy.reasonNewRelease
     DiscoveryReasonKind.SimilarArtist -> copy.reasonSimilarArtist
     DiscoveryReasonKind.Trending -> copy.reasonTrending
     DiscoveryReasonKind.Editorial -> copy.reasonEditorial
+    DiscoveryReasonKind.SecondHop -> music[SmartMusicText.ReasonSecondHop]
+    DiscoveryReasonKind.Scene -> music[SmartMusicText.ReasonScene].replace("{place}", card.reason.place)
+    DiscoveryReasonKind.Country -> music[SmartMusicText.ReasonCountry].replace("{place}", card.reason.place)
+    DiscoveryReasonKind.Decade -> music[SmartMusicText.ReasonDecade].replace("{place}", card.reason.place)
+    DiscoveryReasonKind.City -> music[SmartMusicText.ReasonCity].replace("{place}", card.reason.place)
 }
 
 @Composable
@@ -214,7 +247,7 @@ private fun DiscoveryLeadLine(model: DiscoveryTeaserModel, color: Color, style: 
     Text(
         text = when {
             model.loading && lead == null -> model.copy.loading
-            lead != null -> discoveryReasonLabel(lead, model.copy)
+            lead != null -> discoveryReasonLabel(lead, model.copy, model.music)
             else -> model.copy.lead
         },
         style = style,
@@ -227,20 +260,24 @@ private fun DiscoveryLeadLine(model: DiscoveryTeaserModel, color: Color, style: 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OriginalDiscoveryTeaser(model: DiscoveryTeaserModel, spec: HomeStyleSpec, animationsEnabled: Boolean) {
+    if (com.luc4n3x.levyra.ui.theme.LevyraIsDefaultSkin) {
+        DefaultDiscoveryStack(model, spec.inset, animationsEnabled)
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val isLight = LevyraIsLight
     val accent = discoveryAccent(model.lead)
-    val action = remember(accent, isLight) { discoveryActionRole(accent, isLight) }
-    val shape = LevyraHomeDesign.HeroShape
+    val look = skinDiscoverLook(accent) ?: defaultDiscoverLook(accent, isLight, scheme)
+    val action = look.action
+    val shape = look.shape
     val morph = rememberLevyraPlayMorphShape(playing = false, animated = animationsEnabled)
-    val coverBorder = scheme.surfaceContainer
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = spec.inset)
+            .padding(horizontal = look.inset ?: spec.inset)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(lerp(scheme.surfaceContainer, accent, 0.24f), scheme.surfaceContainer)))
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), shape)
+            .background(look.background)
+            .then(if (look.border != null) Modifier.border(1.dp, look.border, shape) else Modifier)
             .discoveryEntry(model)
             .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -248,8 +285,8 @@ private fun OriginalDiscoveryTeaser(model: DiscoveryTeaserModel, spec: HomeStyle
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 model.copy.title,
-                style = LevyraType.sectionTitle,
-                color = LevyraText,
+                style = look.titleStyle ?: LevyraType.sectionTitle,
+                color = look.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() }
@@ -257,23 +294,145 @@ private fun OriginalDiscoveryTeaser(model: DiscoveryTeaserModel, spec: HomeStyle
             Text(
                 if (model.loading && model.lead == null) model.copy.loading else model.copy.lead,
                 style = LevyraType.metadata,
-                color = LevyraMuted,
+                color = look.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        DiscoveryDeck(model, animationsEnabled, accent, action, coverBorder)
+        if (model.loading && model.cards.isEmpty()) {
+            DiscoveryLoadingStrip(look.muted)
+        } else {
+            DiscoveryDeck(model, animationsEnabled, look.deckAccent, action, look.coverBorder)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(52.dp).clip(morph).background(action.container), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).clip(look.actionShape ?: morph).background(action.container), contentAlignment = Alignment.Center) {
                 if (model.loading && model.lead == null) LevyraLoadingIndicator(Modifier.size(24.dp), action.content)
                 else Icon(Icons.Rounded.PlayArrow, null, tint = action.content, modifier = Modifier.size(28.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(model.copy.start, style = LevyraType.cardTitle.copy(fontWeight = FontWeight.Bold), color = LevyraText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(model.copy.swipeHint, style = MaterialTheme.typography.bodySmall, color = LevyraMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(model.copy.start, style = LevyraType.cardTitle.copy(fontWeight = FontWeight.Bold), color = look.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(model.copy.swipeHint, style = MaterialTheme.typography.bodySmall, color = look.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
+}
+
+@Composable
+private fun DiscoveryLoadingStrip(tone: Color) {
+    Row(
+        Modifier.fillMaxWidth().levyraShimmer(),
+        horizontalArrangement = Arrangement.spacedBy(DiscoveryStripGap)
+    ) {
+        repeat(DiscoveryStripCount) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .aspectRatio(1f)
+                    .clip(LevyraCardDesign.ArtworkShape)
+                    .background(tone.copy(alpha = 0.14f))
+            )
+        }
+    }
+}
+
+private const val DiscoveryStripCount = 4
+private val DiscoveryStripGap = 8.dp
+
+private class DiscoverLook(
+    val background: Brush,
+    val border: Color?,
+    val shape: androidx.compose.ui.graphics.Shape,
+    val text: Color,
+    val muted: Color,
+    val action: DiscoveryActionRole,
+    val actionShape: androidx.compose.ui.graphics.Shape?,
+    val deckAccent: Color,
+    val coverBorder: Color,
+    val titleStyle: androidx.compose.ui.text.TextStyle? = null,
+    val inset: androidx.compose.ui.unit.Dp? = null
+)
+
+private fun defaultDiscoverLook(accent: Color, isLight: Boolean, scheme: androidx.compose.material3.ColorScheme): DiscoverLook = DiscoverLook(
+    background = Brush.verticalGradient(listOf(lerp(scheme.surfaceContainer, accent, 0.24f), scheme.surfaceContainer)),
+    border = scheme.outlineVariant.copy(alpha = 0.35f),
+    shape = LevyraHomeDesign.HeroShape,
+    text = LevyraText,
+    muted = LevyraMuted,
+    action = discoveryActionRole(accent, isLight),
+    actionShape = null,
+    deckAccent = accent,
+    coverBorder = scheme.surfaceContainer
+)
+
+private val SkinDiscoverTitle = androidx.compose.ui.text.TextStyle(
+    fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp),
+    lineHeight = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
+    fontWeight = FontWeight.Bold
+)
+
+private fun skinDiscoverLook(accent: Color): DiscoverLook? = when {
+    com.luc4n3x.levyra.ui.theme.LevyraIsYouTubeMusic -> {
+        val field = com.luc4n3x.levyra.ui.theme.YouTubeMusicDesign.playerField(accent)
+        DiscoverLook(
+            background = Brush.verticalGradient(listOf(field, com.luc4n3x.levyra.ui.theme.YouTubeMusicDesign.playerFieldDeep(field))),
+            border = null,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            text = Color.White,
+            muted = Color.White.copy(alpha = 0.7f),
+            action = DiscoveryActionRole(Color.White, Color.Black),
+            actionShape = androidx.compose.foundation.shape.CircleShape,
+            deckAccent = Color.White,
+            coverBorder = field,
+            titleStyle = SkinDiscoverTitle,
+            inset = com.luc4n3x.levyra.ui.theme.YouTubeMusicDesign.gutter
+        )
+    }
+    com.luc4n3x.levyra.ui.theme.LevyraIsSpotify -> DiscoverLook(
+        background = Brush.verticalGradient(listOf(lerp(Color(0xFF121212), accent, 0.42f), Color(0xFF181818))),
+        border = null,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+        text = Color.White,
+        muted = Color(0xFFB3B3B3),
+        action = DiscoveryActionRole(com.luc4n3x.levyra.ui.theme.SpotifyDesign.green, Color.Black),
+        actionShape = androidx.compose.foundation.shape.CircleShape,
+        deckAccent = com.luc4n3x.levyra.ui.theme.SpotifyDesign.green,
+        coverBorder = Color(0xFF181818),
+        titleStyle = SkinDiscoverTitle,
+        inset = 16.dp
+    )
+    com.luc4n3x.levyra.ui.theme.LevyraIsAppleMusic -> {
+        val apple = com.luc4n3x.levyra.ui.theme.AppleMusicDesign
+        DiscoverLook(
+            background = Brush.verticalGradient(listOf(lerp(apple.raised, apple.accent, 0.18f), apple.raised)),
+            border = null,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            text = apple.label,
+            muted = apple.secondaryLabel,
+            action = DiscoveryActionRole(apple.accent, Color.White),
+            actionShape = androidx.compose.foundation.shape.CircleShape,
+            deckAccent = apple.accent,
+            coverBorder = apple.raised,
+            titleStyle = SkinDiscoverTitle,
+            inset = 20.dp
+        )
+    }
+    com.luc4n3x.levyra.ui.theme.LevyraIsQobuz -> {
+        val qobuz = com.luc4n3x.levyra.ui.theme.QobuzDesign
+        DiscoverLook(
+            background = Brush.verticalGradient(listOf(qobuz.surfaceAccent, qobuz.surfaceSecondary)),
+            border = null,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+            text = qobuz.textPrimary,
+            muted = qobuz.textSecondary,
+            action = DiscoveryActionRole(qobuz.textAccent, qobuz.textInvert),
+            actionShape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+            deckAccent = qobuz.textAccent,
+            coverBorder = qobuz.surfaceSecondary,
+            titleStyle = SkinDiscoverTitle,
+            inset = 16.dp
+        )
+    }
+    else -> null
 }
 
 private class DiscoveryActionRole(val container: Color, val content: Color)
@@ -356,7 +515,7 @@ private fun DiscoveryDeck(
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(14.dp))
                     AnimatedContent(
-                        targetState = discoveryReasonLabel(frontCard, model.copy),
+                        targetState = discoveryReasonLabel(frontCard, model.copy, model.music),
                         transitionSpec = {
                             fadeIn(tween(220, delayMillis = 60)) + slideInVertically(tween(220, delayMillis = 60)) { it / 3 } togetherWith
                                 fadeOut(tween(140))
@@ -506,7 +665,7 @@ private fun FlowDiscoveryTeaser(model: DiscoveryTeaserModel, spec: HomeStyleSpec
         StudioSectionHeader(HomeStyle.Flow, spec, model.copy.title, featured = false, onPlayAll = null)
         Box(Modifier.padding(horizontal = spec.inset)) { DiscoveryLeadLine(model, LevyraMuted) }
         LazyRow(contentPadding = PaddingValues(horizontal = spec.inset), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(cards, key = { index, card -> card?.key ?: "placeholder-$index" }) { index, card ->
+            itemsIndexed(cards, key = { index, card -> card?.key ?: "placeholder-$index" }, contentType = { _, _ -> "DiscoveryHomeSection-cards" }) { index, card ->
                 val width: Dp = if (index == 0) spec.cardWidth + 24.dp else spec.cardWidth - 12.dp * index.coerceAtMost(2)
                 Column(
                     Modifier
@@ -583,7 +742,7 @@ private fun EditorialDiscoveryTeaser(model: DiscoveryTeaserModel, spec: HomeStyl
                 )
                 model.lead?.let { lead ->
                     Text(
-                        discoveryReasonLabel(lead, model.copy).uppercase(locale),
+                        discoveryReasonLabel(lead, model.copy, model.music).uppercase(locale),
                         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
                         color = scheme.primary,
                         maxLines = 2,

@@ -1,0 +1,90 @@
+# Levyra Compose field notes
+
+Hard limits and traps found in Levyra Compose code.
+
+## JVM and ART limits
+- `LevyraAppKt` is at the JVM "Class too large" limit. New composables go in new
+  files under `ui/`; move code out before adding.
+- `LevyraUiState` is at the 255-slot constructor/register limit. Adding a field
+  compiles and then fails at startup with `VerifyError`. Put new state in a
+  separate `StateFlow`; `LevyraUiStateRegisterBudgetTest` guards it.
+- CodeFactor flags methods above about 15 complexity; split helpers early.
+
+## State and lists
+- Many `rememberSaveable` values under one composite key restore by position and
+  crash when early returns change the order. Split screens so each branch owns
+  its saveables.
+- Lazy keys must be unique: deduplicate by the same id the list uses as key.
+- The Default skin Home renders through the classic `HomeScreen` builder in
+  `LevyraApp.kt` and through `studioHomeSections`; add sections to both.
+- In #1597, the release mapping showed a `RememberedCoroutineScope` in the
+  Discovery hand's drag `Animatable` slot. The hand now records deltas in a
+  `FloatState`. The draggable state coordinates the return animation with
+  the next gesture.
+- Shadow elevation on concave expressive shapes caused a RenderThread ANR
+  (`computeConcaveShadow`); avoid shadows on those shapes.
+- Use `absoluteOffset` where the offset must ignore RTL mirroring.
+
+## Platform compatibility
+- ICU on API 26-28 rejects `\p{IsLatin}`; use `Character.UnicodeScript`.
+- Wallpaper-derived color and glass blur need explicit fallbacks below API 31.
+
+## Localization
+- Copy ships in every supported language (41 codes plus explicit pt-BR).
+  `require(keys == supportedLocalizationCodes())` checks fail on a missing code.
+- Portuguese and Brazilian Portuguese are different languages. Data-class copy
+  is not adapted by `LevyraBrazilianPortuguese.adapt`; provide explicit pt-BR
+  values (`.forBrazil(code)`).
+- UI copy never names the provider a skin resembles.
+- `PredictiveBackHandler` cancels its coroutine on `onBackCancelled`, on a new
+  `onBackStarted` and on dispose. Never run the commit animation inside that
+  coroutine: launch the collapse and the cancel-restore in a scope that outlives
+  the gesture (`expansionScope`), or the player can freeze mid-collapse (#1400).
+- In activity-compose 1.13, `setBackEnabled(false)` only cleans up an already
+  finished job; it does not cancel an active one.
+- One-time dialogs ("already done") must `commit` their DataStore flag before
+  continuing; `edit` is async and a crash right after the tap loses it (#1397).
+- Category artwork maps (`exploreCategoryArtwork`) must stay distinct: two moods
+  can share the same first playlist. Exclude artwork already used by another
+  category when resolving, re-check inside the state update, and dedupe
+  persisted snapshots on load.
+- Audio-reactive visuals must detect beats on the waveform peak with an instant
+  attack and a ~170 ms release (fast/slow peak flux), not on the compressed
+  mean level: the old Reactive Aura swelled 0.5% on the default preset and
+  users read it as static. A beat should move scale by roughly 8-20% and add a
+  bloom behind the artwork; a steady level must not fire beats.
+- A lazy row fed by two concatenated catalog lists (`homeAlbums +
+  exploreNewReleases`) must dedupe with the same expression as its `key`: one
+  album present in both lists crashed Settings with "Key ... was already used"
+  (#1493, #1494).
+- App text lives in Android XML under `l10n/` and ships as build-time packs
+  (`gradle/levyra-l10n.gradle.kts`), with Crowdin as the only translation
+  source. When migrating a Kotlin table, dump every accessor for all 47
+  languages before and after and require zero missing or different values:
+  runtime adaptations (Brazilian Portuguese rewrites, lambda templates, enum
+  keyed copies) are invisible in the source tables. XML trims leading and
+  trailing spaces like aapt, so a suffix such as ` : 5 titres` needs
+  `\u0020`. A locale file that lacks a `<plurals>` block must not receive an
+  English copy: the English categories would shadow the fallback rule.
+- Launcher icons switch through `activity-alias` entries (#1550). Never rename
+  or remove the default `.diagnostics.LevyraLauncherActivity` alias: launchers
+  and pinned shortcuts resolve it. Alternate aliases stay
+  `android:enabled="false"` in the manifest and are toggled at runtime with
+  `DONT_KILL_APP`, target first, so the app never has zero launcher entries.
+  `LauncherIconReceiver` re-applies the selected alias on
+  `MY_PACKAGE_REPLACED` to repair a half-applied switch. `adb shell pm
+  enable/default-state` cannot change another app's component state
+  (SecurityException), so restore a test device through the Icon Studio
+  screen. Regenerate the adaptive and desktop icon assets with
+  `scripts/generate_launcher_icons.py`, never by hand. Everything that shows
+  the brand follows the chosen icon through `LauncherIconSwitcher.selection`:
+  draw the in-app logo with `rememberLevyraLogoPainter` or
+  `Modifier.levyraLogoTint` (never `painterResource(R.drawable.levyra_logo)`),
+  and the system splash uses `setSplashScreenTheme`, which Android stores per
+  package for the next cold start. Tinted logos pick the glyph or background
+  colors by surface brightness, so Porcelain stays visible on dark surfaces.
+
+- Settings section labels: `SettingsSectionLabel` lowercases its text in the
+  current locale, so acronyms such as "AI", "KI" or "IA" turn into "Ai". Pass
+  `preserveCase = true` for a label whose translations keep an acronym, and
+  check the rendered label on the emulator, not only the string resource.

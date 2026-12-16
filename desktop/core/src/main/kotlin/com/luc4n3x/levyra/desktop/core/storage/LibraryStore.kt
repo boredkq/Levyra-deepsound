@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.desktop.core.storage
 
+import com.luc4n3x.levyra.desktop.core.model.CollectionRef
 import com.luc4n3x.levyra.desktop.core.model.Track
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,22 @@ class LibraryStore(
         data.copy(favorites = favorites)
     }
 
+    fun toggleFollowArtist(artist: CollectionRef) = mutate { data ->
+        data.copy(followedArtists = data.followedArtists.toggleArtist(artist))
+    }
+
+    fun togglePinnedArtist(artist: CollectionRef) = mutate { data ->
+        data.copy(pinnedArtists = data.pinnedArtists.toggleArtist(artist))
+    }
+
+    fun toggleExcludedArtist(artist: CollectionRef) = mutate { data ->
+        val excluded = data.excludedArtists
+        data.copy(excludedArtists = if (artist.id in excluded) excluded - artist.id else excluded + (artist.id to artist.title))
+    }
+
+    private fun List<CollectionRef>.toggleArtist(artist: CollectionRef): List<CollectionRef> =
+        if (any { it.id == artist.id }) filterNot { it.id == artist.id } else this + artist
+
     fun createPlaylist(name: String): String {
         val trimmed = name.trim().ifBlank { "Nuova playlist" }
         val id = UUID.randomUUID().toString()
@@ -43,6 +60,35 @@ class LibraryStore(
         return id
     }
 
+    fun importTracks(id: String, name: String, favorites: Boolean, tracks: List<Track>): Int {
+        var count = 0
+        mutate { data ->
+            val playlist = data.playlists.firstOrNull { it.id == id }
+            val previous = if (favorites) data.favorites else playlist?.tracks.orEmpty()
+            val ids = previous.mapTo(hashSetOf()) { it.id }
+            val additions = tracks.filter { ids.add(it.id) }.map { it.asLibraryEntry() }
+            count = additions.size
+            when {
+                additions.isEmpty() -> data
+                favorites -> data.copy(favorites = additions + previous)
+                playlist == null -> data.copy(playlists = data.playlists + LocalPlaylist(
+                    id = id, name = name, createdAt = nowMillis(), tracks = additions
+                ))
+                else -> data.copy(playlists = data.playlists.map {
+                    if (it.id == id) it.copy(tracks = com.luc4n3x.levyra.nexus.playlistimport.PlaylistImportReview.mergeRecovered(
+                        previous, tracks.map { candidate -> candidate.asLibraryEntry() }, Track::id
+                    )) else it
+                })
+            }
+        }
+        return count
+    }
+
+    fun ensurePlaylist(playlistId: String, name: String) = mutate { data ->
+        if (data.playlists.any { it.id == playlistId }) data
+        else data.copy(playlists = data.playlists + LocalPlaylist(id = playlistId, name = name.trim(), createdAt = nowMillis()))
+    }
+
     fun renamePlaylist(playlistId: String, name: String) = mutate { data ->
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@mutate data
@@ -54,7 +100,41 @@ class LibraryStore(
     }
 
     fun deletePlaylist(playlistId: String) = mutate { data ->
-        data.copy(playlists = data.playlists.filterNot { it.id == playlistId })
+        data.copy(
+            playlists = data.playlists.filterNot { it.id == playlistId },
+            playlistSyncs = data.playlistSyncs.filterNot { it.playlistId == playlistId }
+        )
+    }
+
+    fun removeTracks(playlistId: String, trackIds: Set<String>) = mutate { data ->
+        if (trackIds.isEmpty()) return@mutate data
+        data.copy(playlists = data.playlists.map { playlist ->
+            if (playlist.id == playlistId) playlist.copy(tracks = playlist.tracks.filterNot { it.id in trackIds }) else playlist
+        })
+    }
+
+    fun saveSyncLink(link: PlaylistSyncLink): Boolean {
+        var saved = false
+        mutate { data ->
+            if (data.playlists.none { it.id == link.playlistId }) return@mutate data
+            val conflict = data.playlistSyncs.any {
+                it.playlistId != link.playlistId && it.accountId == link.accountId && it.remotePlaylistId == link.remotePlaylistId
+            }
+            if (conflict) return@mutate data
+            saved = true
+            data.copy(playlistSyncs = data.playlistSyncs.filterNot { it.playlistId == link.playlistId } + link)
+        }
+        return saved
+    }
+
+    fun updateSyncLink(playlistId: String, accountId: String, remotePlaylistId: String, transform: (PlaylistSyncLink) -> PlaylistSyncLink) = mutate { data ->
+        data.copy(playlistSyncs = data.playlistSyncs.map { link ->
+            if (link.playlistId == playlistId && link.accountId == accountId && link.remotePlaylistId == remotePlaylistId) transform(link) else link
+        })
+    }
+
+    fun removeSyncLink(playlistId: String) = mutate { data ->
+        data.copy(playlistSyncs = data.playlistSyncs.filterNot { it.playlistId == playlistId })
     }
 
     fun addToPlaylist(playlistId: String, tracks: List<Track>) = mutate { data ->
@@ -85,7 +165,8 @@ class LibraryStore(
     }
 
     fun recordPlayback(track: Track) = mutate { data ->
-        val entry = HistoryEntry(track = track, playedAt = nowMillis())
+        val previous = data.history.firstOrNull { it.track.id == track.id }?.playCount ?: 0
+        val entry = HistoryEntry(track = track, playedAt = nowMillis(), playCount = previous + 1)
         val history = (listOf(entry) + data.history.filterNot { it.track.id == track.id })
             .take(MAX_HISTORY)
         data.copy(history = history)
@@ -103,10 +184,28 @@ class LibraryStore(
 
     fun clearRecentSearches() = mutate { data -> data.copy(recentSearches = emptyList()) }
 
+    fun importPhoneLibrary(phone: PhoneLibrary): PhoneImportResult {
+        var result = PhoneImportResult(0, 0, 0)
+        mutate { data ->
+            val (updated, counts) = PhoneLibraryImport.merge(data, phone, MAX_HISTORY, nowMillis()) { UUID.randomUUID().toString() }
+            result = counts
+            updated
+        }
+        return result
+    }
+
     @Synchronized
     private fun mutate(transform: (LibraryData) -> LibraryData) {
-        val updated = transform(state.value)
-        if (updated == state.value) return
+        val previous = state.value
+        val transformed = transform(previous)
+        if (transformed == previous) return
+        val before = previous.playlists.associateBy { it.id }
+        val now = nowMillis()
+        val updated = transformed.copy(playlists = transformed.playlists.map { playlist ->
+            val old = before[playlist.id]
+            if (old != null && old.name == playlist.name && old.tracks == playlist.tracks) playlist
+            else playlist.copy(updatedAt = maxOf(now, playlist.updatedAt))
+        })
         store.write(updated)
         state.value = updated
     }

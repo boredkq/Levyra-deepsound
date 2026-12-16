@@ -39,7 +39,7 @@ class BrandingAndHomeContrastContractTest {
     fun `home header keeps greeting readable over bright artwork in dark theme`() {
         val dayPart = functionBlock("private fun HomeGreetingDayPart(")
         val name = functionBlock("private fun HomeGreetingName(")
-        val headerScrim = functionBlock("private fun Modifier.homeHeroHeaderScrim(")
+        val headerScrim = functionBlock("fun Modifier.homeHeroHeaderScrim(")
 
         assertTrue(dayPart.contains("else -> Color.White.copy(alpha = 0.72f)"))
         assertTrue(name.contains("color = if (LevyraIsLight) LevyraText else Color.White"))
@@ -50,12 +50,13 @@ class BrandingAndHomeContrastContractTest {
     @Test
     fun `home identity header stays transparent and compact`() {
         val greetingBar = functionBlock("private fun GreetingBar(")
-        val logoBadge = functionBlock("internal fun HomeLogoBadge()")
+        val logoBadge = functionBlock("internal fun HomeLogoBadge(")
         val greetingName = functionBlock("private fun HomeGreetingName(")
 
         assertTrue(greetingBar.contains(".heightIn(min = LevyraHomeDesign.SettingsControlHeight)"))
         assertTrue(logoBadge.contains(".size(LevyraHomeDesign.SettingsControlHeight)"))
-        assertTrue(greetingName.contains("fontSize = 26.sp"))
+        assertTrue(greetingName.contains("greetingTitleStyle(GREETING_NAME_SIZE)"))
+        assertTrue(appSource.contains("private val GREETING_NAME_SIZE = 26.sp"))
         assertFalse(greetingBar.contains("cardBackground"))
         assertFalse(greetingBar.contains("LevyraHomeDesign.HeaderShape"))
         assertFalse(greetingBar.contains("text = \"LEVYRA\""))
@@ -97,25 +98,31 @@ class BrandingAndHomeContrastContractTest {
 
     @Test
     fun `short resonance comments are vertically balanced`() {
-        val resonanceCard = functionBlock("private fun ResonanceFeaturedCard(")
+        val resonanceSource = Files.readString(
+            resolveRepoPath(
+                "app/src/main/java/com/luc4n3x/levyra/ui/HomeResonanceCard.kt",
+                "src/main/java/com/luc4n3x/levyra/ui/HomeResonanceCard.kt"
+            )
+        )
+        val resonanceCard = functionBlock("private fun ResonanceComment(", resonanceSource)
 
-        assertTrue(resonanceCard.contains(".weight(1f)"))
+        assertTrue(resonanceCard.contains("Box(Modifier.weight(1f).fillMaxHeight()"))
         assertTrue(resonanceCard.contains("contentAlignment = Alignment.CenterStart"))
         assertTrue(resonanceCard.contains("snippet.text"))
     }
 
-    private fun functionBlock(signature: String): String {
-        val start = appSource.indexOf(signature)
+    private fun functionBlock(signature: String, source: String = appSource): String {
+        val start = source.indexOf(signature)
         require(start >= 0) { "$signature not found" }
-        val bodyStart = appSource.indexOf('{', start)
+        val bodyStart = source.indexOf('{', start)
         require(bodyStart > start) { "$signature body not found" }
         var depth = 0
-        for (index in bodyStart until appSource.length) {
-            when (appSource[index]) {
+        for (index in bodyStart until source.length) {
+            when (source[index]) {
                 '{' -> depth += 1
                 '}' -> {
                     depth -= 1
-                    if (depth == 0) return appSource.substring(start, index + 1)
+                    if (depth == 0) return source.substring(start, index + 1)
                 }
             }
         }

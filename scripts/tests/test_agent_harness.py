@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -66,6 +67,22 @@ class AgentHarnessTest(unittest.TestCase):
         output = self.capture(harness.pre_tool, payload)
         self.assertIn("Scoped app rule", output)
         self.assertIn("fun play() = Unit", output)
+
+    def test_android_source_roots_outside_app_inject_app_agents(self) -> None:
+        app = self.root / "app"
+        app.mkdir()
+        (app / "AGENTS.md").write_text("Scoped app rule", encoding="utf-8")
+        for relative, expected in (
+            ("skins/atelier/src/main/java/Skin.kt", True),
+            ("providers/jiosaavn/android/src/test/java/ProviderTest.kt", True),
+            ("providers/jiosaavn/sync/probe.py", False),
+        ):
+            target = self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("content\n", encoding="utf-8")
+            payload = {"session_id": relative, "tool_name": "Edit", "tool_input": {"file_path": str(target), "old_string": "content"}}
+            output = self.capture(harness.pre_tool, payload)
+            self.assertEqual(expected, "Scoped app rule" in output, relative)
 
     def test_repeated_edit_does_not_reinject_known_context(self) -> None:
         app = self.root / "app"
@@ -139,6 +156,17 @@ class AgentHarnessTest(unittest.TestCase):
         self.assertIn("sample.kt", state["edited_paths"])
         self.assertEqual("Also keep video mode unchanged", state["latest_prompt"])
 
+    def test_hard_contract_reaches_non_claude_runtimes_only(self) -> None:
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            codex = self.capture(harness.user_prompt, {"session_id": "c", "prompt": "Fix playback"})
+            os.environ["CLAUDE_PROJECT_DIR"] = str(self.root)
+            claude = self.capture(harness.user_prompt, {"session_id": "k", "prompt": "Fix playback"})
+        self.assertIn("Levyra hard contract", codex)
+        self.assertIn("Result Card", codex)
+        self.assertNotIn("Levyra hard contract", claude)
+        self.assertIn("Levyra guards active", claude)
+
     def test_compaction_reanchors_latest_task_state(self) -> None:
         self.capture(harness.user_prompt, {"session_id": "s", "prompt": "Fix playback without changing UI"})
         output = self.capture(harness.compact, {"session_id": "s"})
@@ -182,6 +210,16 @@ class AgentHarnessTest(unittest.TestCase):
         hygiene = checkpoint._load_hygiene()
         self.assertEqual(0, hygiene["completed_since_clear"])
         self.assertFalse(hygiene["clear_recommended"])
+
+    def test_completed_boundary_recommends_clear_only_once(self) -> None:
+        checkpoint._reset_hygiene()
+        first = {"goal": "a", "edit_generation": 1, "edited_paths": ["x"]}
+        second = {"goal": "b", "edit_generation": 2, "edited_paths": ["y"]}
+        self.assertFalse(checkpoint._record_completed_boundary(first))
+        self.assertTrue(checkpoint._record_completed_boundary(second))
+        self.assertFalse(checkpoint._record_completed_boundary(second))
+        self.assertFalse(checkpoint._record_completed_boundary(second))
+        self.assertTrue(checkpoint._load_hygiene()["clear_recommended"])
 
     def test_checkpoint_allows_narrow_install_and_denies_broad_upgrade(self) -> None:
         narrow = {

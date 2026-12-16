@@ -79,31 +79,42 @@ class PlayerExpansionTest {
     }
 
     @Test
-    fun `the mini player stays readable deeper into the handoff`() {
+    fun `the mini player hands off quickly`() {
         assertEquals(1f, playerChromeAlpha(0f), 0.0001f)
         assertEquals(1f, playerChromeAlpha(0.02f), 0.0001f)
-        assertTrue(playerChromeAlpha(0.2f) in 0.68f..0.74f)
-        assertTrue(playerChromeAlpha(0.4f) in 0.10f..0.20f)
-        assertEquals(0f, playerChromeAlpha(0.52f), 0.0001f)
+        assertTrue(playerChromeAlpha(0.1f) in 0.78f..0.82f)
+        assertTrue(playerChromeAlpha(0.2f) in 0.27f..0.31f)
+        assertEquals(0f, playerChromeAlpha(0.3f), 0.0001f)
         assertEquals(0f, playerChromeAlpha(1f), 0.0001f)
     }
 
     @Test
-    fun `the full player becomes opaque early so the growing container reads as one surface`() {
+    fun `the full player dissolves across the lower part of its slide`() {
         assertEquals(0f, playerSurfaceAlpha(0f), 0.0001f)
-        assertEquals(0.5f, playerSurfaceAlpha(0.1f), 0.0001f)
-        assertEquals(1f, playerSurfaceAlpha(0.2f), 0.0001f)
+        assertEquals(0.5f, playerSurfaceAlpha(0.225f), 0.0001f)
+        assertEquals(1f, playerSurfaceAlpha(0.45f), 0.0001f)
         assertEquals(1f, playerSurfaceAlpha(1f), 0.0001f)
     }
 
     @Test
-    fun `the player container grows out of the mini player card`() {
+    fun `the player grows out of the mini player while it rises`() {
         val card = Rect(24f, 2400f, 1056f, 2560f)
-        assertEquals(card, playerContainerBounds(0f, card, 1080f, 2400f + 600f))
+        assertEquals(Rect(243f, 2400f, 837f, 4050f), playerContainerBounds(0f, card, 1080f, 3000f))
+        assertEquals(Rect(121.5f, 1200f, 958.5f, 3525f), playerContainerBounds(0.5f, card, 1080f, 3000f))
         assertEquals(Rect(0f, 0f, 1080f, 3000f), playerContainerBounds(1f, card, 1080f, 3000f))
-        assertEquals(Rect(12f, 1200f, 1068f, 2780f), playerContainerBounds(0.5f, card, 1080f, 3000f))
         assertEquals(Rect(0f, 0f, 1080f, 3000f), playerContainerBounds(2f, card, 1080f, 3000f))
-        assertEquals(Rect(0f, 2640f, 1080f, 3000f), playerContainerBounds(0f, null, 1080f, 3000f))
+        assertEquals(Rect(243f, 2640f, 837f, 4290f), playerContainerBounds(0f, null, 1080f, 3000f))
+        assertEquals(Rect(243f, 300f, 837f, 1950f), playerContainerBounds(0f, Rect(0f, 300f, 1080f, 400f), 1080f, 3000f))
+    }
+
+    @Test
+    fun `the classic player keeps its short rise and early fade`() {
+        val card = Rect(24f, 2400f, 1056f, 2560f)
+        assertEquals(Rect(0f, 480f, 1080f, 3480f), playerContainerBounds(0f, card, 1080f, 3000f, classic = true))
+        assertEquals(Rect(0f, 240f, 1080f, 3240f), playerContainerBounds(0.5f, card, 1080f, 3000f, classic = true))
+        assertEquals(Rect(0f, 0f, 1080f, 3000f), playerContainerBounds(1f, card, 1080f, 3000f, classic = true))
+        assertEquals(0.5f, playerSurfaceAlpha(0.2f, classic = true), 0.0001f)
+        assertEquals(1f, playerSurfaceAlpha(0.4f, classic = true), 0.0001f)
     }
 
     @Test
@@ -117,13 +128,12 @@ class PlayerExpansionTest {
 
     @Test
     fun `player anchors follow the container while it travels`() {
-        val container = Rect(12f, 1200f, 1068f, 2780f)
+        val container = playerContainerBounds(0.5f, Rect(24f, 2400f, 1056f, 2560f), 1080f, 3000f)
         val artwork = Rect(108f, 300f, 972f, 1164f)
         val placed = artwork.placedInContainer(container, 1080f)
-        val scale = 1056f / 1080f
-        assertEquals(12f + 108f * scale, placed.left, 0.01f)
-        assertEquals(1200f + 300f * scale, placed.top, 0.01f)
-        assertEquals(artwork.width * scale, placed.width, 0.01f)
+        assertEquals(121.5f + 108f * 0.775f, placed.left, 0.01f)
+        assertEquals(1200f + 300f * 0.775f, placed.top, 0.01f)
+        assertEquals(artwork.width * 0.775f, placed.width, 0.01f)
         assertEquals(artwork, artwork.placedInContainer(Rect(0f, 0f, 1080f, 3000f), 1080f))
         assertEquals(artwork, artwork.placedInContainer(container, 0f))
     }
@@ -141,10 +151,18 @@ class PlayerExpansionTest {
     }
 
     @Test
-    fun `the background depth stays subtle and readable`() {
-        assertEquals(1f, playerBackgroundScale(0f), 0.0001f)
-        assertEquals(0.972f, playerBackgroundScale(1f), 0.0001f)
-        assertTrue(playerBackgroundScale(0.5f) > 0.98f)
+    fun `the background recedes from untouched to hidden as the player opens`() {
+        val rest = playerBackgroundRecede(0f)
+        assertEquals(1f, rest.alpha, 0.0001f)
+        assertEquals(1f, rest.scaleX, 0.0001f)
+        assertEquals(1f, rest.scaleY, 0.0001f)
+        assertEquals(0f, rest.offsetYFraction, 0.0001f)
+        assertEquals(0f, playerBackgroundRecede(1f).alpha, 0.0001f)
+        val half = playerBackgroundRecede(0.5f)
+        assertEquals(1f, half.alpha, 0.0001f)
+        assertTrue(half.scaleX < 1f && half.scaleY < 1f)
+        assertTrue(half.offsetYFraction < 0f)
+        assertEquals(rest, playerBackgroundRecede(Float.NaN))
     }
 
     @Test
@@ -162,5 +180,34 @@ class PlayerExpansionTest {
         anchors.update(PlayerMorphSlot.Stage, stage)
         anchors.updateStageActive(true)
         assertEquals(stage, anchors.idleBounds(1080f))
+    }
+
+    @Test
+    fun `the lifted mini rides the opening card edge while its stored rest bounds stay put`() {
+        var expansion = 0f
+        val anchors = PlayerMorphAnchors { expansion }
+        val rest = Rect(40f, 2000f, 1040f, 2160f)
+        anchors.miniLiftEnabled = true
+        anchors.update(PlayerMorphSlot.MiniCard, rest)
+
+        expansion = 0.2f
+        val lift = anchors.miniLiftPx()
+        assertEquals(-400f, lift, 0.0001f)
+        assertEquals(playerContainerBounds(expansion, rest, 1080f, 2400f).top, rest.top + lift, 0.0001f)
+
+        anchors.update(PlayerMorphSlot.MiniCard, rest.translate(0f, lift))
+        assertEquals(rest, anchors.miniCardBounds)
+
+        expansion = 0.9f
+        assertEquals(-2000f * 0.3f, anchors.miniLiftPx(), 0.0001f)
+    }
+
+    @Test
+    fun `without the lift the mini never moves and bounds are stored as measured`() {
+        val anchors = PlayerMorphAnchors { 0.5f }
+        val measured = Rect(40f, 1800f, 1040f, 1960f)
+        anchors.update(PlayerMorphSlot.MiniCard, measured)
+        assertEquals(0f, anchors.miniLiftPx(), 0f)
+        assertEquals(measured, anchors.miniCardBounds)
     }
 }

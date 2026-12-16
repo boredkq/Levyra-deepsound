@@ -1,5 +1,6 @@
 package com.luc4n3x.levyra.ui.mixlab
 
+import com.luc4n3x.levyra.ui.components.LevyraMediaTitle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -844,7 +845,8 @@ private fun MixLabPreviewContent(
 
         itemsIndexed(
             items = result.tracks,
-            key = { index, track -> "${index}_${track.id}" }
+            key = { index, track -> "${index}_${track.id}" },
+            contentType = { _, _ -> "MixLabScreen-tracks" }
         ) { _, track ->
             MixLabTrackRow(track = track)
         }
@@ -883,8 +885,8 @@ private fun MixLabTrackRow(
                 .background(LevyraInk)
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
+            LevyraMediaTitle(
+                text = track.title, explicit = track.explicit,
                 color = LevyraText,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,

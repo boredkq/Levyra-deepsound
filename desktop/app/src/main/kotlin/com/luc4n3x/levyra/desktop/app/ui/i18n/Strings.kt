@@ -1,10 +1,19 @@
 package com.luc4n3x.levyra.desktop.app.ui.i18n
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.luc4n3x.levyra.desktop.core.model.AppLanguage
 import com.luc4n3x.levyra.domain.LevyraLanguageCatalog
+import com.luc4n3x.levyra.ui.i18n.LevyraL10n
 import com.luc4n3x.levyra.ui.i18n.LevyraStrings as SharedLevyraStrings
 import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class LevyraStrings(
     val languageCode: String,
@@ -201,6 +210,13 @@ data class LevyraStrings(
     val shortcutSeek: String,
     val shortcutVolume: String,
     val miniPlayer: String,
+    val windowMinimize: String,
+    val windowMaximize: String,
+    val windowRestore: String,
+    val customTitleBar: String,
+    val customTitleBarBody: String,
+    val waveformSeekBar: String,
+    val waveformSeekBarBody: String,
     val settingsAudioOutput: String,
     val settingsAudioOutputBody: String,
     val audioOutputSystemDefault: String,
@@ -245,6 +261,12 @@ data class LevyraStrings(
     val save: String,
     val close: String
 ) {
+    val navBack: String
+        get() = SharedLevyraStrings.forCode(languageCode).back
+
+    val moreOptions: String
+        get() = SharedLevyraStrings.forCode(languageCode).options
+
     fun formatPlaylistOverwriteConfirm(fileName: String): String {
         val safeName = fileName.trim().let { name ->
             if (LevyraLanguageCatalog.isRtl(languageCode) && name.isNotBlank()) "\u2068$name\u2069" else name
@@ -253,12 +275,47 @@ data class LevyraStrings(
     }
 }
 
+fun preloadDesktopStrings(language: AppLanguage) {
+    LevyraL10n.preloadApp(language.tag)
+    LevyraL10n.preloadDesktop(language.tag)
+    SharedLevyraStrings.preload(language.tag)
+}
+
+@Composable
+fun rememberDesktopStrings(
+    language: AppLanguage,
+    displayName: String = "",
+    hour: Int = LocalTime.now().hour
+): LevyraStrings? {
+    var loadedLanguage by remember {
+        mutableStateOf(
+            if (LevyraL10n.isAppLoaded(language.tag) && LevyraL10n.isDesktopLoaded(language.tag)) {
+                language
+            } else {
+                null
+            }
+        )
+    }
+    LaunchedEffect(language) {
+        if (loadedLanguage != language) {
+            withContext(Dispatchers.IO) {
+                preloadDesktopStrings(language)
+            }
+            loadedLanguage = language
+        }
+    }
+    val active = loadedLanguage ?: return null
+    return remember(active, displayName, hour) { stringsFor(active, displayName, hour) }
+}
+
 fun stringsFor(
     language: AppLanguage,
     displayName: String = "",
     hour: Int = LocalTime.now().hour
 ): LevyraStrings {
     val shared = SharedLevyraStrings.forCode(language.tag)
+    val regional = com.luc4n3x.levyra.ui.i18n.LevyraRegionalStrings.forCode(language.tag)
+    val appearance = com.luc4n3x.levyra.ui.i18n.LevyraOnboardingAppearanceStrings.forCode(language.tag)
     val extras = DesktopExtras.forTag(language.tag)
     return LevyraStrings(
         languageCode = language.tag,
@@ -402,12 +459,12 @@ fun stringsFor(
         settingsEqualizerReset = shared.clear,
         settingsInterface = shared.design,
         settingsTheme = shared.theme,
-        settingsThemeSystem = shared.app,
-        settingsThemeLight = shared.brightness,
-        settingsThemeDark = shared.atmosphere,
+        settingsThemeSystem = regional.automatic,
+        settingsThemeLight = appearance.light,
+        settingsThemeDark = appearance.dark,
         settingsLanguage = shared.language,
-        settingsCountry = shared.localWaveName,
-        settingsCountryBody = shared.showChartsCountry,
+        settingsCountry = regional.contentCountryTitle,
+        settingsCountryBody = regional.contentCountryBody,
         settingsProfile = shared.smartMusicProfile,
         settingsProfileName = shared.nameQuestion,
         settingsRedoOnboarding = shared.redoQuestionnaire,
@@ -427,7 +484,7 @@ fun stringsFor(
         settingsStorageBody = shared.createDataBackupSubtitle,
         settingsOpenFolder = shared.open,
         settingsAbout = shared.app,
-        settingsAboutBody = "Levyra Desktop · Windows",
+        settingsAboutBody = "Levyra Desktop · ${com.luc4n3x.levyra.desktop.app.DesktopPlatform.displayName}",
         trayShow = "Levyra · ${shared.open}",
         trayPlayPause = "${shared.play} / ${shared.pause}",
         trayNext = shared.next,
@@ -455,6 +512,13 @@ fun stringsFor(
         shortcutSeek = extras.seek,
         shortcutVolume = shared.volume,
         miniPlayer = extras.miniPlayer,
+        windowMinimize = extras.windowMinimize,
+        windowMaximize = extras.windowMaximize,
+        windowRestore = extras.windowRestore,
+        customTitleBar = extras.customTitleBar,
+        customTitleBarBody = extras.customTitleBarBody,
+        waveformSeekBar = extras.waveformSeekBar,
+        waveformSeekBarBody = extras.waveformSeekBarBody,
         settingsAudioOutput = extras.audioOutput,
         settingsAudioOutputBody = extras.audioOutputBody,
         audioOutputSystemDefault = extras.audioOutputSystemDefault,
@@ -501,22 +565,6 @@ fun stringsFor(
     )
 }
 
-private fun localizedSubscriberLabel(tag: String): String = when (tag.substringBefore('-').lowercase()) {
-    "it" -> "iscritti"
-    "es" -> "suscriptores"
-    "fr" -> "abonnés"
-    "de" -> "Abonnenten"
-    "pt" -> "inscritos"
-    "ru" -> "подписчиков"
-    "tr" -> "abone"
-    "ar" -> "مشترك"
-    "hi" -> "सब्सक्राइबर"
-    "ja" -> "登録者"
-    "ko" -> "구독자"
-    "zh" -> "订阅者"
-    "fi" -> "tilaajaa"
-    "et" -> "tellijat"
-    else -> "subscribers"
-}
+private fun localizedSubscriberLabel(tag: String): String = LevyraL10n.desktop(tag)["desktop_artist_subscribers"]
 
 val LocalStrings = staticCompositionLocalOf { stringsFor(AppLanguage.ENGLISH) }

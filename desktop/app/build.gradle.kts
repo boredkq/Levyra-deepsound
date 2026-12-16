@@ -9,20 +9,11 @@ plugins {
     alias(libs.plugins.compose)
 }
 
-val desktopVersionFile = rootProject.file("version.properties")
-val desktopVersionProperties = Properties().apply {
-    require(desktopVersionFile.isFile) {
-        "desktop/version.properties non trovato"
-    }
-    desktopVersionFile.inputStream().use(::load)
-}
-
-val levyraDesktopVersion = providers.gradleProperty("levyraDesktopVersion").getOrElse(
-    desktopVersionProperties.getProperty("levyraDesktopVersion")
-        ?.trim()
-        ?.takeIf { it.isNotBlank() }
-        ?: error("levyraDesktopVersion non trovato in desktop/version.properties")
-)
+val versionFile = rootProject.file("../gradle.properties")
+val levyraDesktopVersion = Properties().apply {
+    versionFile.inputStream().use(::load)
+}.getProperty("levyraVersionName")?.trim()
+    ?: error("levyraVersionName non trovato in gradle.properties")
 
 require(levyraDesktopVersion.matches(Regex("^[0-9]+\\.[0-9]+\\.[0-9]+([-.+][0-9A-Za-z.-]+)?$"))) {
     "Versione Levyra Desktop non valida: $levyraDesktopVersion"
@@ -39,9 +30,37 @@ val generateDesktopVersionResource = tasks.register("generateDesktopVersionResou
     }
 }
 
+apply(from = rootProject.file("../gradle/levyra-l10n.gradle.kts"))
+
+@Suppress("UNCHECKED_CAST")
+val registerLevyraL10nCompile = extra["registerLevyraL10nCompile"] as (
+    String,
+    String,
+    java.io.File,
+    org.gradle.api.provider.Provider<org.gradle.api.file.Directory>
+) -> org.gradle.api.tasks.TaskProvider<out org.gradle.api.Task>
+
+val generatedAppL10nResources = layout.buildDirectory.dir("generated/resources/levyraL10nApp")
+val compileAppL10n = registerLevyraL10nCompile(
+    "compileAppL10n",
+    "app",
+    rootProject.file("../l10n/app"),
+    generatedAppL10nResources
+)
+
+val generatedDesktopL10nResources = layout.buildDirectory.dir("generated/resources/levyraL10nDesktop")
+val compileDesktopL10n = registerLevyraL10nCompile(
+    "compileDesktopL10n",
+    "desktop",
+    rootProject.file("../l10n/desktop"),
+    generatedDesktopL10nResources
+)
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(generateDesktopVersionResource)
+    dependsOn(generateDesktopVersionResource, compileAppL10n, compileDesktopL10n)
     from(generatedVersionResources)
+    from(generatedAppL10nResources)
+    from(generatedDesktopL10nResources)
 }
 
 kotlin {
@@ -51,16 +70,81 @@ kotlin {
             "Android sources shared with Levyra Desktop"
         ).apply {
             srcDir(rootProject.file("../app/src/main/java"))
+            listOf("apple", "jiosaavn", "lastfm", "qobuz", "spotify", "tidal", "youtube").forEach {
+                srcDir(rootProject.file("../providers/$it/android/src/main/java"))
+            }
             include("com/luc4n3x/levyra/ui/i18n/**/*.kt")
+            include("com/luc4n3x/levyra/data/playlistimport/PlaylistImportResolver.kt")
+            include("com/luc4n3x/levyra/data/playlistimport/PlaylistImportSessionStore.kt")
+            include("com/luc4n3x/levyra/data/playlistimport/PlaylistImportBatch.kt")
+            include("com/luc4n3x/levyra/ui/playlistimport/SpotifyLibraryDialog.kt")
+            include("com/luc4n3x/levyra/data/donation/DonationGoal.kt")
+            include("com/luc4n3x/levyra/ui/support/DonationGoalVisuals.kt")
+            include("com/luc4n3x/levyra/ui/update/LevyraReleaseContent.kt")
+            include("com/luc4n3x/levyra/ui/theme/LevyraTypeRhythm.kt")
+            include("com/luc4n3x/levyra/update/AppUpdateProgress.kt")
+            include("com/luc4n3x/levyra/update/ReleaseHighlights.kt")
             include("com/luc4n3x/levyra/domain/LevyraAudio.kt")
+            include("com/luc4n3x/levyra/domain/LevyraAppIcon.kt")
+            include("com/luc4n3x/levyra/domain/SouthAsianMusic.kt")
+            include("com/luc4n3x/levyra/ui/HomeSoundtrackPortraits.kt")
+            include("com/luc4n3x/levyra/ui/CityLandmarks.kt")
+            include("com/luc4n3x/levyra/ui/CityLandmarksWorld.kt")
+            include("com/luc4n3x/levyra/ui/ChartVinyl.kt")
             include("com/luc4n3x/levyra/domain/ParametricEqualizer.kt")
+            include("com/luc4n3x/levyra/domain/OrbitEqualizer.kt")
             include("com/luc4n3x/levyra/domain/PlaylistImportFailureKind.kt")
+            include("com/luc4n3x/levyra/domain/DownloadQualityChoice.kt")
+            include("com/luc4n3x/levyra/domain/NightListening.kt")
+            include("com/luc4n3x/levyra/domain/SmartAudioProfiles.kt")
+            include("com/luc4n3x/levyra/domain/SmartResume.kt")
+            include("com/luc4n3x/levyra/domain/AdaptiveListening.kt")
             include("com/luc4n3x/levyra/domain/LyricsProviderPriority.kt")
+            include("com/luc4n3x/levyra/domain/GoogleArtworkUrl.kt")
+            include("com/luc4n3x/levyra/data/ArtworkResolution.kt")
+            include("com/luc4n3x/levyra/data/ArtworkFetchStrategy.kt")
+            include("com/luc4n3x/levyra/data/YoutubeAvatarFallbackInterceptor.kt")
+            include("com/luc4n3x/levyra/data/editorial/EditorialPicks.kt")
             include("com/luc4n3x/levyra/feature/radio/RadioCategory.kt")
+            include("com/luc4n3x/levyra/feature/radio/RadioFavoriteSort.kt")
+            include("com/luc4n3x/levyra/domain/Models.kt")
+            include("com/luc4n3x/levyra/domain/ArtistIdentity.kt")
+            include("com/luc4n3x/levyra/domain/PlaybackManifest.kt")
+            include("com/luc4n3x/levyra/domain/VideoQuality.kt")
+            include("com/luc4n3x/levyra/domain/LevyraContentLocales.kt")
+            include("com/luc4n3x/levyra/domain/LevyraMusicRegion.kt")
+            include("com/luc4n3x/levyra/domain/SmartOffline.kt")
+            include("com/luc4n3x/levyra/domain/PlaylistOrganization.kt")
+            include("com/luc4n3x/levyra/domain/PlaylistAlbums.kt")
+            include("com/luc4n3x/levyra/viewmodel/PlaybackTitleKey.kt")
+            include("com/luc4n3x/levyra/feature/discovery/BubbleOrbit.kt")
+            include("com/luc4n3x/levyra/feature/discovery/DiscoveryModels.kt")
+            include("com/luc4n3x/levyra/feature/discovery/DiscoveryDeck.kt")
+            include("com/luc4n3x/levyra/feature/discovery/DiscoveryEngine.kt")
+            include("com/luc4n3x/levyra/feature/discovery/DiscoveryRanker.kt")
+            include("com/luc4n3x/levyra/feature/discovery/DiscoveryFilmScores.kt")
+            include("com/luc4n3x/levyra/feature/discovery/DiscoveryInteractionCodec.kt")
+            include("com/luc4n3x/levyra/feature/discovery/MusicBrainzScout.kt")
+            include("com/luc4n3x/levyra/data/lore/ArtistLoreRepository.kt")
+            include("com/luc4n3x/levyra/data/ArtistBiographyRules.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleArtistPage.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleDeveloperTokenProvider.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleExploreCatalog.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleMatchScoring.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleMusicCatalogPage.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleMusicEditorialRepository.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleMusicHomeShelves.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleTitleMatcher.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleTrackMetadata.kt")
+            include("com/luc4n3x/levyra/data/apple/AppleSongDetails.kt")
+            include("com/luc4n3x/levyra/data/local/ArtistLoreEntity.kt")
             exclude("com/luc4n3x/levyra/ui/i18n/LevyraPersonalizedSearchStrings.kt")
             exclude("com/luc4n3x/levyra/ui/i18n/LevyraPersonalCollectionStrings.kt")
             exclude("com/luc4n3x/levyra/ui/i18n/LevyraSmartOfflineCount.kt")
             exclude("com/luc4n3x/levyra/ui/i18n/LevyraRadioLibraryStrings.kt")
+            exclude("com/luc4n3x/levyra/ui/i18n/LevyraHomeCompositionStrings.kt")
+            exclude("com/luc4n3x/levyra/ui/i18n/LevyraMoodStyleStrings.kt")
+            exclude("com/luc4n3x/levyra/ui/i18n/LevyraFreshDiscoveryStrings.kt")
         }
         kotlin.source(sharedAndroidSources)
     }
@@ -69,6 +153,10 @@ kotlin {
 val generatedComposeResources = layout.buildDirectory.dir("generated/composeResources/main")
 val prepareComposeResources = tasks.register<Sync>("prepareComposeResources") {
     from(layout.projectDirectory.file("src/main/resources/icons/levyra.png"))
+    from(layout.projectDirectory.file("src/main/resources/icons/levyra_mark.png"))
+    from(layout.projectDirectory.dir("src/main/launcher-icons"))
+    from(layout.projectDirectory.file("../../app/src/main/res/drawable/levyra_logo.png"))
+    from(layout.projectDirectory.file("../../app/src/main/res/drawable-nodpi/onboarding_levyra_brand.webp"))
     into(generatedComposeResources.map { it.dir("drawable") })
 }
 
@@ -91,8 +179,11 @@ dependencies {
     implementation(libs.okio)
     implementation(libs.jna)
     implementation(libs.jna.platform)
+    implementation(libs.dbus.core)
+    runtimeOnly(libs.dbus.unixsocket)
 
     implementation(libs.slf4j.api)
+    compileOnly(libs.room.common)
 
     runtimeOnly(libs.slf4j.simple)
 
@@ -115,15 +206,25 @@ compose.desktop {
         }
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Exe)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "Levyra"
-            packageVersion = levyraDesktopVersion
+            packageVersion = levyraDesktopVersion.substringBefore('-').substringBefore('+')
             description = "Levyra Desktop"
             copyright = "Copyright (c) LUC4N3X"
             vendor = "LUC4N3X"
-            licenseFile.set(rootProject.file("../LICENSE"))
+            licenseFile.set(rootProject.file("packaging/windows/TERMS.txt"))
             includeAllModules = true
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+
+            linux {
+                iconFile.set(layout.projectDirectory.file("src/main/resources/icons/levyra.png"))
+                packageName = "levyra"
+                shortcut = true
+                menuGroup = "AudioVideo"
+                appCategory = "AudioVideo"
+                debMaintainer = "LUC4N3X"
+                rpmLicenseType = "GPL-3.0-only"
+            }
 
             macOS {
                 bundleID = "com.luc4n3x.levyra.desktop"
@@ -138,7 +239,7 @@ compose.desktop {
                 menu = true
                 menuGroup = "Levyra"
                 shortcut = true
-                dirChooser = false
+                dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "0f3f2d8c-2f1e-4a7b-9a51-6d9c2a1f5b74"
             }

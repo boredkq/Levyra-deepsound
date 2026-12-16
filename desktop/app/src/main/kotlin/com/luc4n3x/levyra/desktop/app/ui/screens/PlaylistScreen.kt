@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,7 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luc4n3x.levyra.desktop.app.ui.components.Artwork
+import com.luc4n3x.levyra.desktop.app.ui.components.ArtworkHeaderBackdrop
 import com.luc4n3x.levyra.desktop.app.ui.components.EmptyState
+import com.luc4n3x.levyra.desktop.app.ui.components.LevyraOption
+import com.luc4n3x.levyra.desktop.app.ui.components.LevyraOptionPicker
 import com.luc4n3x.levyra.desktop.app.ui.components.ScrollableColumn
 import com.luc4n3x.levyra.desktop.app.ui.components.TrackActions
 import com.luc4n3x.levyra.desktop.app.ui.components.TrackRow
@@ -36,7 +40,16 @@ import com.luc4n3x.levyra.desktop.app.ui.components.TrackRowAction
 import com.luc4n3x.levyra.desktop.app.ui.components.tracksTextInputFocus
 import com.luc4n3x.levyra.desktop.app.ui.i18n.LocalStrings
 import com.luc4n3x.levyra.desktop.app.ui.icons.LevyraIcons
+import com.luc4n3x.levyra.desktop.core.model.Track
 import com.luc4n3x.levyra.desktop.core.storage.LocalPlaylist
+import com.luc4n3x.levyra.desktop.core.storage.PlaylistSyncLink
+import com.luc4n3x.levyra.domain.PlaylistSortFields
+import com.luc4n3x.levyra.domain.PlaylistTrackSort
+import com.luc4n3x.levyra.domain.sortPlaylistEntries
+import com.luc4n3x.levyra.ui.i18n.PlaylistSyncText
+import com.luc4n3x.levyra.ui.i18n.label
+import com.luc4n3x.levyra.ui.i18n.playlistSyncCopy
+import com.luc4n3x.levyra.ui.i18n.LevyraStrings as SharedStrings
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -50,6 +63,11 @@ fun PlaylistScreen(
     onDelete: () -> Unit,
     onRemoveTrack: (String) -> Unit,
     onExport: () -> Unit,
+    syncLink: PlaylistSyncLink? = null,
+    syncing: Boolean = false,
+    onOpenSync: () -> Unit = {},
+    sort: PlaylistTrackSort = PlaylistTrackSort.Custom,
+    onSort: (PlaylistTrackSort) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -61,17 +79,20 @@ fun PlaylistScreen(
         return
     }
 
+    val listState = rememberLazyListState()
+    val tracks = remember(playlist.tracks, sort) { sortedPlaylistTracks(playlist.tracks, sort) }
     ScrollableColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        state = listState
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = LevyraIcons.ChevronLeft,
-                        contentDescription = null,
+                        contentDescription = strings.navBack,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -83,72 +104,93 @@ fun PlaylistScreen(
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Artwork(
-                    url = playlist.artworkUrl,
-                    modifier = Modifier.size(160.dp),
-                    cornerRadius = 16.dp,
-                    iconSize = 40.dp
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (renaming) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = draftName,
-                                onValueChange = { draftName = it },
-                                singleLine = true,
-                                label = { Text(strings.playlistName) },
-                                modifier = Modifier.tracksTextInputFocus()
-                            )
-                            Button(
-                                onClick = {
-                                    onRename(draftName)
-                                    renaming = false
-                                },
-                                enabled = draftName.isNotBlank()
-                            ) {
-                                Text(strings.save)
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = playlist.name,
-                            style = MaterialTheme.typography.headlineMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "${playlist.tracks.size} ${strings.playlistTracks}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+        item(key = PLAYLIST_HERO_KEY) {
+            ArtworkHeaderBackdrop(playlist.artworkUrl, Modifier.heroScrollAway(listState, PLAYLIST_HERO_KEY).padding(vertical = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Artwork(
+                        url = playlist.artworkUrl,
+                        modifier = Modifier.size(160.dp),
+                        cornerRadius = 16.dp,
+                        iconSize = 40.dp
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(onClick = onPlayAll, enabled = playlist.tracks.isNotEmpty()) {
-                            Text(strings.playAll)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (renaming) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = draftName,
+                                    onValueChange = { draftName = it },
+                                    singleLine = true,
+                                    label = { Text(strings.playlistName) },
+                                    modifier = Modifier.tracksTextInputFocus()
+                                )
+                                Button(
+                                    onClick = {
+                                        onRename(draftName)
+                                        renaming = false
+                                    },
+                                    enabled = draftName.isNotBlank()
+                                ) {
+                                    Text(strings.save)
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.headlineMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        OutlinedButton(onClick = onShuffleAll, enabled = playlist.tracks.isNotEmpty()) {
-                            Text(strings.shufflePlay)
+                        Text(
+                            text = "${playlist.tracks.size} ${strings.playlistTracks}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (syncLink != null) {
+                            val syncCopy = remember(strings.languageCode) { SharedStrings.forCode(strings.languageCode).playlistSyncCopy }
+                            Text(
+                                text = listOfNotNull(
+                                    syncCopy[PlaylistSyncText.Linked],
+                                    when {
+                                        syncing -> syncCopy[PlaylistSyncText.Syncing]
+                                        syncLink.lastError.isNotBlank() -> null
+                                        syncLink.lastSyncedAt > 0L -> syncCopy.format(PlaylistSyncText.LastSynced, time = desktopSyncTime(syncLink.lastSyncedAt, strings.languageCode))
+                                        else -> syncCopy[PlaylistSyncText.NotSynced]
+                                    }
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (syncLink.lastError.isNotBlank() && !syncing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
                         }
-                        OutlinedButton(onClick = { renaming = !renaming }) {
-                            Text(strings.playlistRename)
-                        }
-                        OutlinedButton(onClick = onExport, enabled = playlist.tracks.isNotEmpty()) {
-                            Text(strings.playlistExport)
-                        }
-                        OutlinedButton(onClick = onDelete) {
-                            Text(strings.playlistDelete)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(onClick = onPlayAll, enabled = playlist.tracks.isNotEmpty()) {
+                                Text(strings.playAll)
+                            }
+                            OutlinedButton(onClick = onShuffleAll, enabled = playlist.tracks.isNotEmpty()) {
+                                Text(strings.shufflePlay)
+                            }
+                            OutlinedButton(onClick = { renaming = !renaming }) {
+                                Text(strings.playlistRename)
+                            }
+                            OutlinedButton(onClick = onExport, enabled = playlist.tracks.isNotEmpty()) {
+                                Text(strings.playlistExport)
+                            }
+                            OutlinedButton(onClick = onOpenSync) {
+                                Text(remember(strings.languageCode) { SharedStrings.forCode(strings.languageCode).playlistSyncCopy[PlaylistSyncText.MenuAction] })
+                            }
+                            OutlinedButton(onClick = onDelete) {
+                                Text(strings.playlistDelete)
+                            }
                         }
                     }
                 }
@@ -159,14 +201,29 @@ fun PlaylistScreen(
             item {
                 EmptyState(icon = LevyraIcons.Playlist, title = strings.playlistEmpty)
             }
+        } else if (playlist.tracks.size > 1) {
+            item(key = PLAYLIST_SORT_KEY) {
+                val sharedStrings = remember(strings.languageCode) { SharedStrings.forCode(strings.languageCode) }
+                val options = remember(sharedStrings) {
+                    PlaylistTrackSort.entries.map { LevyraOption(id = it.name, label = it.label(sharedStrings)) }
+                }
+                LevyraOptionPicker(
+                    label = sharedStrings.librarySortBy,
+                    options = options,
+                    selectedId = sort.name,
+                    contentDescription = sharedStrings.librarySortBy,
+                    onSelect = { id -> onSort(PlaylistTrackSort.fromStorage(id)) },
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
         }
 
-        itemsIndexed(playlist.tracks, key = { _, track -> track.id }) { index, track ->
+        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
             TrackRow(
                 track = track,
                 isCurrent = track.id == actions.currentTrackId,
                 isFavorite = actions.isFavorite(track),
-                onPlay = { actions.onPlay(playlist.tracks, index) },
+                onPlay = { actions.onPlay(tracks, index) },
                 onPlayNext = { actions.onPlayNext(track) },
                 onEnqueue = { actions.onEnqueue(track) },
                 onToggleFavorite = { actions.onToggleFavorite(track) },
@@ -180,3 +237,9 @@ fun PlaylistScreen(
         }
     }
 }
+
+private const val PLAYLIST_HERO_KEY = "playlist-hero"
+private const val PLAYLIST_SORT_KEY = "playlist-sort"
+
+fun sortedPlaylistTracks(tracks: List<Track>, sort: PlaylistTrackSort): List<Track> =
+    sortPlaylistEntries(tracks, sort) { PlaylistSortFields(it.title, it.artist, 0L, it.durationMs) }

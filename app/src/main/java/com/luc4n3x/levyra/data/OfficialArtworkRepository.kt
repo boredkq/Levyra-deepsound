@@ -32,6 +32,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.ZoneId
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -66,7 +68,11 @@ class OfficialArtworkRepository(context: Context) {
     suspend fun find(track: Track, country: String): OfficialArtwork? {
         if (track.title.isBlank() || track.artist.isBlank()) return null
         if (preservesPersonalMetadata(track)) return null
+        val apple = findApple(track, country)
+        if (apple != null && isDecisiveMatch(track, apple)) return apple
         val key = cacheKey(track, country)
+        val appleSeed = apple?.let { ProviderResponse(listOf(it), true) }
+            ?: ProviderResponse(emptyList(), true).takeIf { hasFreshMiss("apple|$key", System.currentTimeMillis()) }
         val preferred = editorialCatalog.cachedSpotifyMetadata(track)?.toSpotifyArtwork()
         if (preferred != null) return mergeArtwork(preferred, readCache(key))
         readCache(key)?.let { return it }
@@ -76,7 +82,7 @@ class OfficialArtworkRepository(context: Context) {
         return keyLock.withLock {
             readCache(key)?.let { return@withLock it }
             if (hasFreshMiss(key, System.currentTimeMillis())) return@withLock null
-            val outcome = searchSlots.withPermit { search(track, country) }
+            val outcome = searchSlots.withPermit { search(track, country, appleSeed) }
             writeOutcome(key, outcome)
             outcome.artwork
         }
@@ -102,7 +108,7 @@ class OfficialArtworkRepository(context: Context) {
         }
     }
 
-    private suspend fun search(track: Track, country: String): SearchOutcome = coroutineScope {
+    private suspend fun search(track: Track, country: String, appleSeed: ProviderResponse?): SearchOutcome = coroutineScope {
         val spotify = async {
             withTimeoutOrNull(3_500L) {
                 val candidates = spotifySearch.search("${track.title} ${track.artist}", 12, country).songs
@@ -125,7 +131,7 @@ class OfficialArtworkRepository(context: Context) {
             if (url?.isHttps == true && url.host.endsWith(".googleusercontent.com") && LevyraPersonalOrbit.hasSquareAlbumArtwork(track)) {
                 SearchOutcome(track.toSpotifyArtwork("YouTube Music"), true)
             } else {
-                searchSecondary(track, country)
+                searchSecondary(track, country, appleSeed)
             }
         }
         val preferred = spotify.await()
@@ -135,11 +141,11 @@ class OfficialArtworkRepository(context: Context) {
         SearchOutcome(mergeArtwork(preferred, supplement), true)
     }
 
-    private suspend fun searchSecondary(track: Track, country: String): SearchOutcome = withContext(Dispatchers.IO) {
+    private suspend fun searchSecondary(track: Track, country: String, appleSeed: ProviderResponse?): SearchOutcome = withContext(Dispatchers.IO) {
         val normalizedCountry = country.trim().uppercase(Locale.ROOT).takeIf { it.length == 2 } ?: "IT"
         coroutineScope {
             val apple = async {
-                fetchProvider(APPLE_TIMEOUT_MS) { fetchAppleWithStorefrontFallback(track, normalizedCountry) }
+                appleSeed ?: fetchProvider(APPLE_TIMEOUT_MS) { fetchAppleWithStorefrontFallback(track, normalizedCountry) }
             }
             val deezer = async {
                 fetchProvider(DEEZER_TIMEOUT_MS) { fetchDeezer(track) }
@@ -307,64 +313,65 @@ class OfficialArtworkRepository(context: Context) {
         val encoded = URLEncoder.encode(primaryQuery(track), StandardCharsets.UTF_8.name()).replace("+", "%20")
         val searchUrl = "https://www.qobuz.com/$locale/search/albums/$encoded"
         val searchHtml = requestText(searchUrl, HTML_ACCEPT) ?: return ProviderResponse(emptyList(), false)
-        val albumLinks = QOBUZ_ALBUM_LINK.findAll(searchHtml)
-            .map { decodeHtml(it.groupValues[1]) }
-            .filter { it.contains("/album/") }
-            .distinct()
+        val items = qobuzSearchAlbums(searchHtml)
             .take(QOBUZ_MAX_ALBUMS)
-            .toList()
-        val items = coroutineScope {
-            albumLinks.map { href ->
-                async {
-                    val absolute = if (href.startsWith("http")) href else "https://www.qobuz.com$href"
-                    val id = extractQobuzAlbumId(absolute) ?: return@async null
-                    val html = requestText(
-                        "https://www.qobuz.com/us-en/album/-/$id",
-                        HTML_ACCEPT,
-                        "en-US,en;q=0.9"
-                    ) ?: return@async null
-                    parseQobuzAlbum(html, id, track)
-                }
-            }.awaitAll().filterNotNull()
-        }
+            .mapNotNull { qobuzArtwork(it, track) }
         return ProviderResponse(items, true)
     }
 
+    private fun qobuzSearchAlbums(html: String): List<JSONObject> =
+        qobuzLiveProps(html)
+            .filter { it.contains(QOBUZ_ALBUMS_KEY) }
+            .map(::decodeQobuzAttribute)
+            .filter { it.contains("\"albums\"") }
+            .map(::qobuzAlbumsOf)
+            .firstOrNull(List<JSONObject>::isNotEmpty)
+            .orEmpty()
 
-    private fun extractQobuzAlbumId(url: String): String? {
-        val segments = url.substringBefore('?').substringBefore('#').split('/').filter(String::isNotBlank)
-        val albumIndex = segments.indexOf("album")
-        if (albumIndex < 0) return null
-        for (index in segments.lastIndex downTo albumIndex + 1) {
-            val candidate = segments[index]
-            if (QOBUZ_ID.matches(candidate)) return candidate
+    private fun qobuzLiveProps(html: String): Sequence<String> = sequence {
+        var from = 0
+        while (true) {
+            val marker = html.indexOf(QOBUZ_LIVE_PROPS_MARKER, from).takeIf { it >= 0 } ?: break
+            val start = marker + QOBUZ_LIVE_PROPS_MARKER.length
+            val end = html.indexOf('"', start).takeIf { it >= 0 } ?: break
+            yield(html.substring(start, end))
+            from = end + 1
         }
-        return null
     }
 
-    private fun parseQobuzAlbum(html: String, id: String, track: Track): OfficialArtwork? {
-        val types = allMeta(html, "og:type")
-        if (types.none { it.equals("music.album", ignoreCase = true) }) return null
-        val ogTitle = firstMeta(html, "og:title") ?: return null
-        val ogImage = firstMeta(html, "og:image") ?: return null
-        val description = firstMeta(html, "og:description").orEmpty()
-        val parsed = parseQobuzTitleArtist(ogTitle, description) ?: return null
-        val score = albumMatchScore(track, parsed.first, parsed.second)
-        val releaseDate = firstNonBlank(
-            firstMeta(html, "music:release_date").orEmpty(),
-            firstMeta(html, "release_date").orEmpty(),
-            QOBUZ_DATE_PUBLISHED.find(html)?.groupValues?.getOrNull(1).orEmpty()
-        )
+    private fun qobuzAlbumsOf(props: String): List<JSONObject> {
+        val albums = when (val value = runCatching { JSONObject(props).opt("albums") }.getOrNull()) {
+            is JSONObject -> value
+            is String -> runCatching { JSONObject(value) }.getOrNull()
+            else -> null
+        } ?: return emptyList()
+        return albums.keys().asSequence().mapNotNull(albums::optJSONObject).toList()
+    }
+
+    private fun qobuzArtwork(album: JSONObject, track: Track): OfficialArtwork? {
+        val id = (album.opt("id") as? String)?.takeIf(String::isNotBlank) ?: return null
+        val title = (album.opt("title") as? String)?.trim()?.takeIf(String::isNotBlank) ?: return null
+        val artist = (album.optJSONArray("artists")?.optJSONObject(0)?.opt("name") as? String)?.trim()
+            ?.takeIf(String::isNotBlank) ?: return null
+        val image = album.optJSONObject("image") ?: return null
+        val cover = listOf("large", "small", "thumbnail")
+            .mapNotNull { (image.opt(it) as? String)?.trim() }
+            .firstOrNull(String::isNotBlank) ?: return null
+        val releaseDate = album.opt("releasedAt")?.toString()?.toLongOrNull()
+            ?.let { seconds ->
+                runCatching { Instant.ofEpochSecond(seconds).atZone(QOBUZ_RELEASE_ZONE).toLocalDate().toString() }.getOrNull()
+            }
+            .orEmpty()
         return OfficialArtwork(
-            thumbnailUrl = ogImage,
-            largeThumbnailUrl = upgradeQobuzArtwork(ogImage),
-            album = parsed.first,
-            score = score,
+            thumbnailUrl = cover,
+            largeThumbnailUrl = upgradeQobuzArtwork(cover),
+            album = title,
+            score = albumMatchScore(track, title, artist),
             provider = "Qobuz",
             canonicalAlbumUrl = "https://play.qobuz.com/album/$id",
             releaseDate = releaseDate,
-            year = releaseDate.take(4).takeIf { it.all(Char::isDigit) }.orEmpty(),
-            upc = extractQobuzUpc(html)
+            year = releaseDate.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }.orEmpty(),
+            upc = id.takeIf(QOBUZ_UPC_ID::matches).orEmpty()
         )
     }
 
@@ -400,31 +407,6 @@ class OfficialArtworkRepository(context: Context) {
                 }
             })
         }
-    }
-
-    private fun parseQobuzTitleArtist(ogTitle: String, description: String): Pair<String, String>? {
-        QOBUZ_DESCRIPTION.find(description)?.let { match ->
-            val title = decodeHtml(match.groupValues[1]).trim()
-            val artist = decodeHtml(match.groupValues[2]).trim()
-            if (title.isNotBlank() && artist.isNotBlank()) return title to artist
-        }
-        val normalized = decodeHtml(ogTitle).replace(QOBUZ_TITLE_SUFFIX, "").trim()
-        val split = normalized.lastIndexOf(',')
-        if (split <= 0 || split >= normalized.lastIndex) return null
-        val title = normalized.substring(0, split).trim()
-        val artist = normalized.substring(split + 1).trim()
-        return (title to artist).takeIf { title.isNotBlank() && artist.isNotBlank() }
-    }
-
-    private fun firstMeta(html: String, property: String): String? = allMeta(html, property).firstOrNull()
-
-    private fun allMeta(html: String, property: String): List<String> {
-        val escaped = Regex.escape(property)
-        val patterns = listOf(
-            Regex("<meta[^>]+(?:property|name)=[\\\"']$escaped[\\\"'][^>]+content=[\\\"']([^\\\"']*)[\\\"'][^>]*>", RegexOption.IGNORE_CASE),
-            Regex("<meta[^>]+content=[\\\"']([^\\\"']*)[\\\"'][^>]+(?:property|name)=[\\\"']$escaped[\\\"'][^>]*>", RegexOption.IGNORE_CASE)
-        )
-        return patterns.flatMap { regex -> regex.findAll(html).map { decodeHtml(it.groupValues[1]) }.toList() }.distinct()
     }
 
     private fun primaryQuery(track: Track): String {
@@ -587,12 +569,6 @@ class OfficialArtworkRepository(context: Context) {
         )
     }
 
-    private fun extractQobuzUpc(html: String): String {
-        return QOBUZ_UPC_PATTERNS.firstNotNullOfOrNull { pattern ->
-            pattern.find(html)?.groupValues?.getOrNull(1)?.filter(Char::isDigit)?.takeIf { it.length in 8..14 }
-        }.orEmpty()
-    }
-
     private fun Track.toSpotifyArtwork(provider: String = "spotify"): OfficialArtwork? {
         if (thumbnailUrl.isBlank()) return null
         return OfficialArtwork(
@@ -677,21 +653,21 @@ class OfficialArtworkRepository(context: Context) {
 
     private fun normalize(value: String): String = removeVersionText(value)
         .lowercase(Locale.ROOT)
-        .replace(Regex("feat\\.?|featuring|ft\\.?"), " ")
-        .replace(Regex("[^a-z0-9àèéìòóùçñäöüß\\s]"), " ")
-        .replace(Regex("\\s+"), " ")
+        .replace(ARTWORK_FEATURE_PATTERN, " ")
+        .replace(ARTWORK_SYMBOL_PATTERN, " ")
+        .replace(ARTWORK_WHITESPACE_PATTERN, " ")
         .trim()
 
     private fun removeVersionText(value: String): String = value
-        .replace(Regex("\\([^)]*(official\\s*(video|audio)|lyrics?|visualizer|music\\s*video)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("\\[[^]]*(official\\s*(video|audio)|lyrics?|visualizer|music\\s*video)[^]]*]", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("\\s+-\\s+(official\\s*(video|audio)|lyrics?|visualizer|music\\s*video).*$", RegexOption.IGNORE_CASE), " ")
+        .replace(ARTWORK_PAREN_VERSION_PATTERN, " ")
+        .replace(ARTWORK_BRACKET_VERSION_PATTERN, " ")
+        .replace(ARTWORK_DASH_VERSION_PATTERN, " ")
         .trim()
 
     private fun queryText(value: String): String = value
-        .replace(Regex("[\\r\\n\\t]+"), " ")
+        .replace(ARTWORK_CONTROL_PATTERN, " ")
         .replace('"', ' ')
-        .replace(Regex("\\s+"), " ")
+        .replace(ARTWORK_WHITESPACE_PATTERN, " ")
         .trim()
 
     private fun resizeAppleArtwork(url: String, size: Int): String = url.replace(APPLE_ARTWORK_SIZE, "${size}x${size}bb")
@@ -708,15 +684,6 @@ class OfficialArtworkRepository(context: Context) {
         "GB" -> "gb-en"
         else -> "us-en"
     }
-
-    private fun decodeHtml(value: String): String = value
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace(Regex("&#(\\d+);")) { match -> match.groupValues[1].toIntOrNull()?.toChar()?.toString().orEmpty() }
 
     private fun cacheKey(track: Track, country: String): String = listOf(
         normalize(track.title),
@@ -792,15 +759,10 @@ class OfficialArtworkRepository(context: Context) {
         const val DEFAULT_ACCEPT_LANGUAGE = "it-IT,it;q=0.9,en;q=0.7"
         val APPLE_ARTWORK_SIZE = Regex("\\d+x\\d+bb")
         val VERSION_TERMS = listOf("live", "remix", "karaoke", "instrumental", "sped up", "slowed", "nightcore", "acoustic")
-        val QOBUZ_ALBUM_LINK = Regex("href=[\\\"']([^\\\"']*/album/[^\\\"']+)[\\\"']", RegexOption.IGNORE_CASE)
-        val QOBUZ_ID = Regex("[A-Za-z0-9]{8,}")
-        val QOBUZ_DESCRIPTION = Regex("download (.+) by (.+) in Hi-Res quality on Qobuz", RegexOption.IGNORE_CASE)
-        val QOBUZ_TITLE_SUFFIX = Regex("\\s*-\\s*Qobuz\\s*$", RegexOption.IGNORE_CASE)
-        val QOBUZ_DATE_PUBLISHED = Regex("\"datePublished\"\\s*:\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
-        val QOBUZ_UPC_PATTERNS = listOf(
-            Regex("\"(?:gtin13|gtin|upc|barcode)\"\\s*:\\s*\"?(\\d{8,14})", RegexOption.IGNORE_CASE),
-            Regex("(?:UPC|EAN|Barcode)\\s*[:\\-]\\s*(\\d{8,14})", RegexOption.IGNORE_CASE)
-        )
+        const val QOBUZ_LIVE_PROPS_MARKER = "data-live-props-value=\""
+        val QOBUZ_UPC_ID = Regex("\\d{12,14}")
+        val QOBUZ_RELEASE_ZONE: ZoneId = ZoneId.of("Europe/Paris")
+        const val QOBUZ_ALBUMS_KEY = "albums"
         val GENERIC_ALBUMS = setOf("album", "single", "unknown album", "music", "youtube music", "youtube")
     }
 }
@@ -820,4 +782,37 @@ internal fun sameAlbumRecordingForArtwork(track: Track, candidates: List<Track>)
                 com.luc4n3x.levyra.domain.primaryArtistSegment(candidate.artist).ifBlank { candidate.artist }
             )
     }
+}
+
+private val ARTWORK_FEATURE_PATTERN = Regex("feat\\.?|featuring|ft\\.?")
+private val ARTWORK_SYMBOL_PATTERN = Regex("[^a-z0-9àèéìòóùçñäöüß\\s]")
+private val ARTWORK_WHITESPACE_PATTERN = Regex("\\s+")
+private val ARTWORK_CONTROL_PATTERN =Regex("[\\r\\n\\t]+")
+private val ARTWORK_PAREN_VERSION_PATTERN = Regex("\\([^)]*(official\\s*(video|audio)|lyrics?|visualizer|music\\s*video)[^)]*\\)", RegexOption.IGNORE_CASE)
+private val ARTWORK_BRACKET_VERSION_PATTERN = Regex("\\[[^]]*(official\\s*(video|audio)|lyrics?|visualizer|music\\s*video)[^]]*]", RegexOption.IGNORE_CASE)
+private val ARTWORK_DASH_VERSION_PATTERN = Regex("\\s+-\\s+(official\\s*(video|audio)|lyrics?|visualizer|music\\s*video).*$", RegexOption.IGNORE_CASE)
+
+private val QOBUZ_ATTRIBUTE_ENTITIES = listOf(
+    "&quot;" to "\"",
+    "&amp;" to "&",
+    "&lt;" to "<",
+    "&gt;" to ">",
+    "&#39;" to "'",
+    "&apos;" to "'"
+)
+
+internal fun decodeQobuzAttribute(value: String): String {
+    var ampersand = value.indexOf('&')
+    if (ampersand < 0) return value
+    val decoded = StringBuilder(value.length)
+    var copiedUntil = 0
+    while (ampersand >= 0) {
+        val entity = QOBUZ_ATTRIBUTE_ENTITIES.firstOrNull { (encoded, _) -> value.startsWith(encoded, ampersand) }
+        if (entity != null) {
+            decoded.append(value, copiedUntil, ampersand).append(entity.second)
+            copiedUntil = ampersand + entity.first.length
+        }
+        ampersand = value.indexOf('&', ampersand + 1)
+    }
+    return decoded.append(value, copiedUntil, value.length).toString()
 }

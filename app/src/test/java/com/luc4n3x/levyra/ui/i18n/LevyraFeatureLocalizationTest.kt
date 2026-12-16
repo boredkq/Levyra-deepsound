@@ -15,7 +15,7 @@ class LevyraFeatureLocalizationTest {
         assertTrue(reference.size >= 26)
         assertEquals(reference, ambientModeLocalizationCodes())
         assertEquals(reference, themeStudioLocalizationCodes())
-        assertEquals(reference, playerDeckLocalizationCodes())
+        assertEquals(supportedLocalizationCodes() + LevyraLanguageCatalog.BRAZILIAN_PORTUGUESE, playerDeckLocalizationCodes())
         assertEquals(reference, playlistStudioLocalizationCodes())
         assertTrue("en" in reference)
         assertTrue("it" in reference)
@@ -191,7 +191,7 @@ class LevyraFeatureLocalizationTest {
     @Test
     fun playerGesturesDoNotFallBackToEnglishForAnyCatalogLanguage() {
         val english = playerGestureLocalizationEntries("en")
-        LevyraLanguageCatalog.languages.map { it.code }.forEach { code ->
+        LevyraLanguageCatalog.selectableLanguages.map { it.code }.forEach { code ->
             val entries = playerGestureLocalizationEntries(code)
             assertEquals("Missing player gesture keys for $code", playerGestureKeys, entries.keys)
             if (code != "en") {

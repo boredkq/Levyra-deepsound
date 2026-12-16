@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="184" height="57.5" viewBox="0 0 160 50" role="img" aria-label="DOWNLOAD FOR Windows">
-  <title>DOWNLOAD FOR Windows</title>
-  <rect x=".75" y=".75" width="158.5" height="48.5" rx="10" fill="#FFFFFF" stroke="#D0D7DE" stroke-width="1.5"/>
-  <g transform="translate(11.5 10.5) scale(0.56)" fill="#0078D4"><rect x="0" y="0" width="24" height="24" rx="2.5"/><rect x="28" y="0" width="24" height="24" rx="2.5"/><rect x="0" y="28" width="24" height="24" rx="2.5"/><rect x="28" y="28" width="24" height="24" rx="2.5"/></g>
-  <text x="49" y="19" fill="#57606A" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="7.5" font-weight="700" letter-spacing=".75">DOWNLOAD FOR</text>
-  <text x="49" y="36" fill="#1F2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="15" font-weight="700">Windows</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="185" height="56" viewBox="0 0 185 56" role="img" aria-label="Download Levyra for Windows">
+<title>Download Levyra for Windows</title>
+<path d="M 11 .8 C 5 .8 .8 5 .8 11 V 30 C .8 44 12 55.2 26 55.2 H 157 C 172 55.2 184.2 43 184.2 28 V 9 C 184.2 4 181 .8 176 .8 Z" fill="#40699B"/>
+<clipPath id="badge"><path d="M 11 .8 C 5 .8 .8 5 .8 11 V 30 C .8 44 12 55.2 26 55.2 H 157 C 172 55.2 184.2 43 184.2 28 V 9 C 184.2 4 181 .8 176 .8 Z"/></clipPath>
+<path d="M 0 0 H 38 C 64 10 67 29 61 48 C 54 55 38 56 H 0 Z" clip-path="url(#badge)" fill="#345C8E" opacity="0.26"/>
+<g transform="translate(9 9) scale(.76)" fill="#FFFFFF"><rect x="0" y="0" width="23" height="23" rx="3"/><rect x="27" y="0" width="23" height="23" rx="3"/><rect x="0" y="27" width="23" height="23" rx="3"/><rect x="27" y="27" width="23" height="23" rx="3"/></g>
+<text x="67" y="36" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="18.3" font-weight="690" letter-spacing="-.35" fill="#FFFFFF">Windows</text>
 </svg>
