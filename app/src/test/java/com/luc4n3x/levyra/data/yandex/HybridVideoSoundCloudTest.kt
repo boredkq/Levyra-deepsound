@@ -11,7 +11,14 @@ import com.luc4n3x.levyra.feature.providers.LevyraProviderMissException
 import com.luc4n3x.levyra.feature.providers.LevyraProviderRouter
 import com.luc4n3x.levyra.feature.source.SourceId
 import com.luc4n3x.levyra.feature.source.includes
+import com.luc4n3x.levyra.ui.player.PlayerSourceBrandKind
+import com.luc4n3x.levyra.ui.player.SoundCloudBrandLightText
+import com.luc4n3x.levyra.ui.player.SoundCloudBrandOrange
+import com.luc4n3x.levyra.ui.player.YandexMusicBrandLightText
+import com.luc4n3x.levyra.ui.player.YandexMusicBrandRed
+import com.luc4n3x.levyra.ui.player.YandexMusicBrandYellow
 import com.luc4n3x.levyra.ui.player.canShowVideoModeSwitch
+import com.luc4n3x.levyra.ui.player.resolvePlayerSourceBrand
 import com.luc4n3x.levyra.viewmodel.isOfficialVideoSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -265,5 +272,36 @@ class HybridVideoSoundCloudTest {
         val scTrack = sampleTrack(id = "soundcloud:99", source = "soundcloud")
         assertTrue(canShowVideoModeSwitch(yandexTrack))
         assertTrue(canShowVideoModeSwitch(scTrack))
+    }
+
+    @Test
+    fun resolvePlayerSourceBrand_mapsYandexAndSoundCloudToBrandTitlesAndColors() {
+        val yandexTrack = sampleTrack(id = "yandex:42", source = "yandex_music")
+        val yandexRu = resolvePlayerSourceBrand(yandexTrack, languageCode = "ru", isLightSurface = false)
+        assertEquals(PlayerSourceBrandKind.YandexMusic, yandexRu.kind)
+        assertTrue(yandexRu.isBranded)
+        assertEquals("Яндекс Музыка", yandexRu.displayName)
+        assertEquals(YandexMusicBrandYellow, yandexRu.primaryColor)
+        assertEquals(YandexMusicBrandRed, yandexRu.secondaryColor)
+
+        val yandexEnLight = resolvePlayerSourceBrand(yandexTrack, languageCode = "en", isLightSurface = true)
+        assertEquals("Yandex Music", yandexEnLight.displayName)
+        assertEquals(YandexMusicBrandLightText, yandexEnLight.primaryColor)
+
+        val scTrack = sampleTrack(id = "soundcloud:99", source = "soundcloud")
+        val scDark = resolvePlayerSourceBrand(scTrack, languageCode = "ru", isLightSurface = false)
+        assertEquals(PlayerSourceBrandKind.SoundCloud, scDark.kind)
+        assertTrue(scDark.isBranded)
+        assertEquals("SoundCloud", scDark.displayName)
+        assertEquals(SoundCloudBrandOrange, scDark.primaryColor)
+
+        val scLight = resolvePlayerSourceBrand(scTrack, languageCode = "ru", isLightSurface = true)
+        assertEquals(SoundCloudBrandLightText, scLight.primaryColor)
+
+        val ytTrack = sampleTrack(id = "dQw4w9WgXcQ", source = "youtube")
+        val ytBrand = resolvePlayerSourceBrand(ytTrack, languageCode = "ru", isLightSurface = false)
+        assertEquals(PlayerSourceBrandKind.Other, ytBrand.kind)
+        assertFalse(ytBrand.isBranded)
+        assertEquals("YouTube Music", ytBrand.displayName)
     }
 }

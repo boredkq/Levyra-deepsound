@@ -31,6 +31,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -60,6 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DeleteOutline
 import com.luc4n3x.levyra.data.hqaudio.AlternativeTrackMatcher
@@ -81,6 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -92,8 +96,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.luc4n3x.levyra.ui.components.LevyraPressScale
@@ -635,14 +642,51 @@ private fun LevyraNowPlayingContent(
                 )
             }
         }
+        val isLightHeaderSurface = surfaces.content.luminance() < 0.4f
+        val sourceBrand = remember(track?.id, track?.source, strings.code, isLightHeaderSurface) {
+            resolvePlayerSourceBrand(
+                track = track,
+                languageCode = strings.code,
+                isLightSurface = isLightHeaderSurface
+            )
+        }
+        val showModeSwitch = canShowVideoModeSwitch(track) && modeSwitchContent != null
         val headerCenter: @Composable () -> Unit = {
-            if (canShowVideoModeSwitch(track)) {
-                modeSwitchContent?.invoke()
+            if (showModeSwitch) {
+                if (compactLandscape) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PlayerSourceEyebrow(
+                            label = strings.playingFrom,
+                            brand = sourceBrand,
+                            surfaces = surfaces,
+                            compact = true
+                        )
+                        modeSwitchContent()
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        PlayerSourceEyebrow(
+                            label = strings.playingFrom,
+                            brand = sourceBrand,
+                            surfaces = surfaces,
+                            compact = true
+                        )
+                        modeSwitchContent()
+                    }
+                }
             } else {
                 PlayerSourceEyebrow(
                     label = strings.playingFrom,
-                    source = track?.source ?: "LEVYRA",
-                    surfaces = surfaces
+                    brand = sourceBrand,
+                    surfaces = surfaces,
+                    compact = compactPlayer
                 )
             }
         }
@@ -722,15 +766,16 @@ private fun LevyraNowPlayingContent(
             }
         }
 
+        val stackedHeaderControls = showModeSwitch && !compactLandscape
         val headerRow: @Composable (Boolean) -> Unit = { centered ->
             if (centered) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(LevyraPlayerDesign.MinimumTouchTarget)
+                        .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget)
                 ) {
                     Row(
-                        modifier = Modifier.align(Alignment.CenterStart),
+                        modifier = Modifier.align(if (stackedHeaderControls) Alignment.TopStart else Alignment.CenterStart),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceXs)
                     ) { headerLeading() }
@@ -741,7 +786,7 @@ private fun LevyraNowPlayingContent(
                         contentAlignment = Alignment.Center
                     ) { headerCenter() }
                     Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
+                        modifier = Modifier.align(if (stackedHeaderControls) Alignment.TopEnd else Alignment.CenterEnd),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceXs)
                     ) { headerTrailing() }
@@ -750,8 +795,8 @@ private fun LevyraNowPlayingContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(LevyraPlayerDesign.MinimumTouchTarget),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .heightIn(min = LevyraPlayerDesign.MinimumTouchTarget),
+                    verticalAlignment = if (stackedHeaderControls) Alignment.Top else Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LevyraPlayerDesign.SpaceXs)
                 ) {
                     headerLeading()
@@ -1273,9 +1318,7 @@ private fun LevyraNowPlayingContent(
             addToPlaylist = onOpenPlaylistDialog,
             status = { errorContent?.invoke() },
             headerTrailing = headerTrailing,
-            modeSwitch = {
-                if (canShowVideoModeSwitch(track)) modeSwitchContent?.invoke()
-            },
+            modeSwitch = headerCenter,
             lyricsPreview = track?.takeIf { (LevyraIsSpotify || com.luc4n3x.levyra.ui.theme.LevyraIsMono) && state.lyrics.isNotEmpty() }?.let { current ->
                 PlayerLyricsPreview(current.id, state.lyrics, state.lyricsSynced, state.positionMs, viewModel::openLyrics)
             },
@@ -2216,31 +2259,161 @@ private fun LevyraNowPlayingContent(
     }
 }
 
+internal enum class PlayerSourceBrandKind {
+    YandexMusic,
+    SoundCloud,
+    Other
+}
+
+@Immutable
+internal data class PlayerSourceBrand(
+    val kind: PlayerSourceBrandKind,
+    val displayName: String,
+    val primaryColor: Color?,
+    val secondaryColor: Color?,
+    val badgeContainerColor: Color?,
+    val badgeBorderStartColor: Color?,
+    val badgeBorderEndColor: Color?
+) {
+    val isBranded: Boolean get() = kind != PlayerSourceBrandKind.Other
+}
+
+internal val YandexMusicBrandYellow = Color(0xFFFFCC00)
+internal val YandexMusicBrandRed = Color(0xFFFC3F1D)
+internal val YandexMusicBrandLightText = Color(0xFFB86B00)
+internal val SoundCloudBrandOrange = Color(0xFFFF5500)
+internal val SoundCloudBrandOrangeHighlight = Color(0xFFFF7700)
+internal val SoundCloudBrandOrangeDeep = Color(0xFFFF3300)
+internal val SoundCloudBrandLightText = Color(0xFFD94400)
+
+internal fun resolvePlayerSourceBrand(
+    track: Track?,
+    languageCode: String = "ru",
+    isLightSurface: Boolean = false
+): PlayerSourceBrand {
+    val id = track?.id.orEmpty().trim()
+    val rawSource = track?.source.orEmpty().trim()
+    val isYandex = id.startsWith("yandex:", ignoreCase = true) ||
+        rawSource.equals("yandex_music", ignoreCase = true) ||
+        rawSource.equals("yandex", ignoreCase = true) ||
+        rawSource.contains("яндекс", ignoreCase = true)
+    if (isYandex) {
+        val cyrillic = languageCode.lowercase(Locale.ROOT) in setOf("ru", "uk", "be", "kk")
+        val title = if (cyrillic) "Яндекс Музыка" else "Yandex Music"
+        return PlayerSourceBrand(
+            kind = PlayerSourceBrandKind.YandexMusic,
+            displayName = title,
+            primaryColor = if (isLightSurface) YandexMusicBrandLightText else YandexMusicBrandYellow,
+            secondaryColor = YandexMusicBrandRed,
+            badgeContainerColor = YandexMusicBrandYellow.copy(alpha = if (isLightSurface) 0.18f else 0.14f),
+            badgeBorderStartColor = (if (isLightSurface) YandexMusicBrandLightText else YandexMusicBrandYellow).copy(alpha = 0.48f),
+            badgeBorderEndColor = YandexMusicBrandRed.copy(alpha = 0.38f)
+        )
+    }
+
+    val isSoundCloud = id.startsWith("soundcloud:", ignoreCase = true) ||
+        rawSource.equals("soundcloud", ignoreCase = true)
+    if (isSoundCloud) {
+        return PlayerSourceBrand(
+            kind = PlayerSourceBrandKind.SoundCloud,
+            displayName = "SoundCloud",
+            primaryColor = if (isLightSurface) SoundCloudBrandLightText else SoundCloudBrandOrange,
+            secondaryColor = SoundCloudBrandOrangeHighlight,
+            badgeContainerColor = SoundCloudBrandOrange.copy(alpha = if (isLightSurface) 0.15f else 0.16f),
+            badgeBorderStartColor = SoundCloudBrandOrangeHighlight.copy(alpha = 0.52f),
+            badgeBorderEndColor = SoundCloudBrandOrangeDeep.copy(alpha = 0.40f)
+        )
+    }
+
+    val cleanName = when {
+        rawSource.isBlank() -> "LEVYRA"
+        rawSource.equals("youtube", ignoreCase = true) ||
+            rawSource.equals("youtube_music", ignoreCase = true) -> "YouTube Music"
+        else -> rawSource
+    }
+    return PlayerSourceBrand(
+        kind = PlayerSourceBrandKind.Other,
+        displayName = cleanName,
+        primaryColor = null,
+        secondaryColor = null,
+        badgeContainerColor = null,
+        badgeBorderStartColor = null,
+        badgeBorderEndColor = null
+    )
+}
+
 @Composable
 private fun PlayerSourceEyebrow(
     label: String,
-    source: String,
-    surfaces: PlayerSurfaceTokens
+    brand: PlayerSourceBrand,
+    surfaces: PlayerSurfaceTokens,
+    compact: Boolean = false
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (brand.isBranded) 2.dp else 0.dp)
+    ) {
         Text(
             text = label,
             color = surfaces.contentFaint,
-            fontSize = 10.sp,
+            fontSize = if (compact) 9.5.sp else 10.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp,
+            letterSpacing = 1.1.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            text = source,
-            color = surfaces.contentMuted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.2.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (brand.isBranded &&
+            brand.primaryColor != null &&
+            brand.badgeContainerColor != null &&
+            brand.badgeBorderStartColor != null &&
+            brand.badgeBorderEndColor != null
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(brand.badgeContainerColor)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.horizontalGradient(
+                            listOf(brand.badgeBorderStartColor, brand.badgeBorderEndColor)
+                        ),
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 9.dp, vertical = 2.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = when (brand.kind) {
+                        PlayerSourceBrandKind.YandexMusic -> Icons.Rounded.GraphicEq
+                        PlayerSourceBrandKind.SoundCloud -> Icons.Rounded.Cloud
+                        PlayerSourceBrandKind.Other -> Icons.Rounded.GraphicEq
+                    },
+                    contentDescription = null,
+                    tint = brand.primaryColor,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = brand.displayName,
+                    color = brand.primaryColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else {
+            Text(
+                text = brand.displayName,
+                color = surfaces.contentMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

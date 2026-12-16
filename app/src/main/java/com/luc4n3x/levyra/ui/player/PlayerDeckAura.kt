@@ -167,6 +167,12 @@ internal fun PlayerAuraDeck(
         ) {
             AuraGrabber(onCollapse = onCollapse)
             Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                slots.modeSwitch()
+            }
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()

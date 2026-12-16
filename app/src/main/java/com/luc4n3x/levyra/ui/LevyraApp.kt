@@ -18928,7 +18928,7 @@ private fun SettingsOverlay(
                                         },
                                         accent = when (source) {
                                             com.luc4n3x.levyra.feature.source.SourceId.HYBRID -> LevyraCyan
-                                            com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> LevyraCyan
+                                            com.luc4n3x.levyra.feature.source.SourceId.YANDEX -> Color(0xFFFFCC00)
                                             com.luc4n3x.levyra.feature.source.SourceId.SOUNDCLOUD -> Color(0xFFFF5500)
                                             else -> LevyraPink
                                         },
